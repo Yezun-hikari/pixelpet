@@ -1,0 +1,171 @@
+import type { FormId, Stage } from './types.ts';
+
+export const MIN = 60_000;
+export const HOUR = 60;
+export const DAY = 24 * HOUR;
+
+/** Minutes a stage lasts before the next evolution (adult → senior and senior → end use the lifespan). */
+export const STAGE_MIN: Partial<Record<Stage, number>> = {
+  egg: 2,
+  baby: 60,
+  child: DAY,
+  teen: 3 * DAY,
+};
+/** Adults become seniors at this age (minutes). */
+export const SENIOR_AT = 14 * DAY;
+/** Base lifespan; good care adds up to LIFESPAN_BONUS. */
+export const LIFESPAN_BASE = 18 * DAY;
+export const LIFESPAN_BONUS = 10 * DAY;
+
+/** Minutes until hunger / happiness drop from full to empty while awake. */
+export const DRAIN: Record<Stage, { hunger: number; happy: number }> = {
+  egg: { hunger: Infinity, happy: Infinity },
+  baby: { hunger: 3 * HOUR, happy: 2.5 * HOUR },
+  child: { hunger: 5 * HOUR, happy: 4 * HOUR },
+  teen: { hunger: 6 * HOUR, happy: 5 * HOUR },
+  adult: { hunger: 7 * HOUR, happy: 6 * HOUR },
+  senior: { hunger: 6 * HOUR, happy: 6 * HOUR },
+  gone: { hunger: Infinity, happy: Infinity },
+};
+
+/** Sleep window in local time [from, to) hours. Babies nap from 20:00. */
+export const SLEEP: Record<Stage, [number, number]> = {
+  egg: [99, 99],
+  baby: [99, 99], // the first hour after hatching: always awake
+  child: [20, 8],
+  teen: [21, 8],
+  adult: [22, 8],
+  senior: [21, 9],
+  gone: [99, 99],
+};
+
+export const BASE_WEIGHT: Record<Stage, number> = {
+  egg: 0,
+  baby: 5,
+  child: 10,
+  teen: 20,
+  adult: 30,
+  senior: 30,
+  gone: 0,
+};
+export const OVERWEIGHT = 20;
+
+/** An unanswered call becomes a care mistake after this many minutes (and again every hour). */
+export const CALL_GRACE = 15;
+export const MAX_POOP = 4;
+export const DAILY_BONUS = 10;
+export const VISIT_REWARDS_PER_DAY = 10;
+
+export interface FormInfo {
+  name: string;
+  stage: Stage;
+  hint: string;
+}
+
+/** All forms, in lexicon order. */
+export const FORMS: Record<FormId, FormInfo> = {
+  egg: { name: 'Ei', stage: 'egg', hint: 'Jedes Leben beginnt hier.' },
+  pip: { name: 'Pip', stage: 'baby', hint: 'Frisch geschlüpft.' },
+  kiko: { name: 'Kiko', stage: 'child', hint: 'Ein gut umsorgtes Baby.' },
+  mopsi: { name: 'Mopsi', stage: 'child', hint: 'Ein Baby, das öfter warten musste.' },
+  flitz: { name: 'Flitz', stage: 'teen', hint: 'Ein gut umsorgtes Kind.' },
+  grummel: { name: 'Grummel', stage: 'teen', hint: 'Ein Kind mit ein paar Pflegefehlern.' },
+  stella: { name: 'Stella', stage: 'adult', hint: 'Fast keine Fehler und sehr gut erzogen.' },
+  pino: { name: 'Pino', stage: 'adult', hint: 'Wenige Fehler und ordentlich erzogen.' },
+  blubb: { name: 'Blubb', stage: 'adult', hint: 'Ganz normal aufgewachsen.' },
+  knurz: { name: 'Knurz', stage: 'adult', hint: 'Viele Pflegefehler.' },
+  schlumpi: { name: 'Schlumpi', stage: 'adult', hint: 'Sehr viele Pflegefehler.' },
+  sprinti: { name: 'Sprinti', stage: 'adult', hint: 'Geheim: als Teenager sehr viel gespielt (60 Spiele).' },
+  mampf: { name: 'Mampf', stage: 'adult', hint: 'Geheim: als Teenager sehr viele Snacks (50).' },
+};
+export const FORM_IDS = Object.keys(FORMS) as FormId[];
+
+export const STAGE_NAME: Record<Stage, string> = {
+  egg: 'Ei',
+  baby: 'Baby',
+  child: 'Kind',
+  teen: 'Teenager',
+  adult: 'Erwachsen',
+  senior: 'Senior',
+  gone: 'Sternenreise',
+};
+
+// ---------- items ----------
+
+export type ItemKind = 'food' | 'toy' | 'hat' | 'bg';
+
+export interface Item {
+  id: string;
+  kind: ItemKind;
+  name: string;
+  price: number;
+  desc: string;
+  /** food: stat changes */
+  hunger?: number;
+  happy?: number;
+  health?: number;
+  weight?: number;
+  /** toy: cooldown in minutes */
+  cooldown?: number;
+}
+
+export const ITEMS: Item[] = [
+  { id: 'apfel', kind: 'food', name: 'Apfel', price: 5, desc: 'Sättigt ein wenig, ohne dick zu machen.', hunger: 15, happy: 5, weight: 0 },
+  { id: 'eis', kind: 'food', name: 'Eis', price: 8, desc: 'Sehr lecker. Macht froh – und rund.', hunger: 5, happy: 35, weight: 2 },
+  { id: 'suppe', kind: 'food', name: 'Suppe', price: 10, desc: 'Warm und gesund. Stärkt die Gesundheit.', hunger: 30, happy: 0, health: 15, weight: 1 },
+  { id: 'kuchen', kind: 'food', name: 'Kuchen', price: 12, desc: 'Für besondere Tage.', hunger: 15, happy: 50, weight: 3 },
+  { id: 'sushi', kind: 'food', name: 'Sushi', price: 15, desc: 'Macht richtig satt.', hunger: 55, happy: 10, weight: 1 },
+  { id: 'ball', kind: 'toy', name: 'Ball', price: 30, desc: 'Spielzeug: macht froh und hält fit. Einmal pro Stunde.', happy: 30, weight: -1, cooldown: 60 },
+  { id: 'kreisel', kind: 'toy', name: 'Kreisel', price: 50, desc: 'Spielzeug: dreht sich und dreht sich. Alle 30 Minuten.', happy: 25, cooldown: 30 },
+  { id: 'teddy', kind: 'toy', name: 'Teddy', price: 80, desc: 'Spielzeug: zum Kuscheln. Alle 2 Stunden, sehr viel Freude.', happy: 50, cooldown: 120 },
+  { id: 'schleife', kind: 'hat', name: 'Schleife', price: 40, desc: 'Ein hübsches Accessoire.' },
+  { id: 'blume', kind: 'hat', name: 'Blume', price: 50, desc: 'Duftet nach Frühling.' },
+  { id: 'muetze', kind: 'hat', name: 'Mütze', price: 60, desc: 'Warm für den Winter.' },
+  { id: 'zylinder', kind: 'hat', name: 'Zylinder', price: 100, desc: 'Sehr vornehm.' },
+  { id: 'krone', kind: 'hat', name: 'Krone', price: 150, desc: 'Für Königinnen und Könige.' },
+  { id: 'punkte', kind: 'bg', name: 'Punkte', price: 30, desc: 'Hintergrund mit Tupfen.' },
+  { id: 'sterne', kind: 'bg', name: 'Sternenhimmel', price: 60, desc: 'Hintergrund mit Sternen.' },
+  { id: 'wiese', kind: 'bg', name: 'Wiese', price: 80, desc: 'Hintergrund mit Gras und Blumen.' },
+  { id: 'wellen', kind: 'bg', name: 'Wellen', price: 80, desc: 'Hintergrund am Meer.' },
+];
+export const ITEM = Object.fromEntries(ITEMS.map((i) => [i.id, i])) as Record<string, Item>;
+
+/** Items that may be sent as gifts (must match the database check in the migration). */
+export const GIFT_ITEMS = ['apfel', 'eis', 'suppe', 'kuchen', 'sushi'];
+
+export const MEAL = { hunger: 25, happy: 0, weight: 1 };
+export const SNACK = { hunger: 5, happy: 20, weight: 2 };
+
+// ---------- achievements ----------
+
+export interface Achievement {
+  id: string;
+  name: string;
+  desc: string;
+  reward: number;
+}
+
+export const ACHIEVEMENTS: Achievement[] = [
+  { id: 'schluepfen', name: 'Hallo Welt', desc: 'Ein Ei ist geschlüpft.', reward: 10 },
+  { id: 'kind', name: 'Erste Schritte', desc: 'Ein Haustier ist zum Kind geworden.', reward: 10 },
+  { id: 'teen', name: 'Wilde Jahre', desc: 'Ein Haustier ist Teenager geworden.', reward: 20 },
+  { id: 'erwachsen', name: 'Groß geworden', desc: 'Ein Haustier ist erwachsen geworden.', reward: 40 },
+  { id: 'senior', name: 'Weise', desc: 'Ein Haustier ist Senior geworden.', reward: 80 },
+  { id: 'sterne', name: 'Ein volles Leben', desc: 'Ein Haustier ist im hohen Alter zu den Sternen gereist.', reward: 100 },
+  { id: 'perfekt', name: 'Perfekte Pflege', desc: 'Stella aufgezogen.', reward: 100 },
+  { id: 'gen3', name: 'Familienchronik', desc: 'Die dritte Generation erreicht.', reward: 50 },
+  { id: 'lexikon6', name: 'Sammler', desc: '6 Formen im Lexikon.', reward: 50 },
+  { id: 'lexikon13', name: 'Alle gefunden', desc: 'Alle Formen im Lexikon.', reward: 300 },
+  { id: 'putz100', name: 'Blitzblank', desc: '100 Mal saubergemacht.', reward: 50 },
+  { id: 'spiel50', name: 'Spielkind', desc: '50 Spiele gewonnen.', reward: 50 },
+  { id: 'reich', name: 'Sparschwein', desc: '500 Münzen auf einmal besessen.', reward: 50 },
+  { id: 'freund', name: 'Gesellig', desc: 'Den ersten Freund hinzugefügt.', reward: 20 },
+  { id: 'besuch', name: 'Auf Besuch', desc: 'Zum ersten Mal ein anderes Haustier besucht.', reward: 20 },
+  { id: 'geschenk', name: 'Großzügig', desc: 'Das erste Geschenk verschickt.', reward: 20 },
+  { id: 'treue7', name: 'Treue Seele', desc: '7 Tage in Folge vorbeigeschaut.', reward: 70 },
+];
+export const ACHIEVEMENT = Object.fromEntries(ACHIEVEMENTS.map((a) => [a.id, a])) as Record<string, Achievement>;
+
+/** Pet names: letters, digits, umlauts, space, _ and -, 3..16 characters (same rule as the server). */
+export const PET_NAME_RE = /^[A-Za-z0-9äöüÄÖÜß_\- ]{3,16}$/;
+export const NAME_IDEAS = ['Bobo', 'Lumi', 'Kiki', 'Momo', 'Pepe', 'Nala', 'Tofu', 'Mochi', 'Fips', 'Rubi', 'Zuzu', 'Olli', 'Pünktchen', 'Krümel', 'Wolke'];

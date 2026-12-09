@@ -1,0 +1,132 @@
+/** Friends, visits, gifts and the leaderboard (tables and RPCs of the tamagotchi migration). */
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { ACHIEVEMENTS, FORM_IDS } from '../game/rules.ts';
+import { hearts } from '../game/sim.ts';
+import type { FormId, Game, Stage } from '../game/types.ts';
+
+export interface Profile {
+  user_id: string;
+  username: string;
+  pet_name: string;
+  form: FormId;
+  stage: Stage;
+  hat: string | null;
+  bg: string | null;
+  age_min: number;
+  generation: number;
+  lexicon: number;
+  achievements: number;
+  coins: number;
+  mood: number;
+  hunger: number;
+  sick: boolean;
+  asleep: boolean;
+  daycare: boolean;
+  updated_at: string;
+}
+
+const COLS =
+  'user_id, username, pet_name, form, stage, hat, bg, age_min, generation, lexicon, achievements, coins, mood, hunger, sick, asleep, daycare, updated_at';
+
+export type Board = 'age_min' | 'generation' | 'lexicon' | 'coins';
+
+export const STICKERS = ['Hallo!', 'Gute Besserung!', 'Alles Gute!', 'Guten Appetit!', 'Du bist toll!', 'Danke!', 'Bis bald!', 'Hab dich lieb!'];
+
+/** The public summary of a game, as the Edge Function tamagotchi-profile expects it. */
+export function profileBody(g: Game): Record<string, unknown> {
+  const p = g.pet;
+  return {
+    petName: p.name,
+    form: FORM_IDS.includes(p.form) ? p.form : 'egg',
+    stage: p.stage,
+    hat: g.hat,
+    bg: g.bg,
+    ageMin: Math.floor(p.ageMin),
+    generation: p.generation,
+    lexicon: g.lexicon.length,
+    achievements: g.achievements.filter((a) => ACHIEVEMENTS.some((x) => x.id === a)).length,
+    coins: Math.max(0, Math.floor(g.coins)),
+    mood: hearts(p.happy),
+    hunger: hearts(p.hunger),
+    sick: p.sick > 0,
+    asleep: p.asleep,
+    daycare: g.daycare,
+    listed: g.settings.listed,
+  };
+}
+
+/** Fields whose change is worth publishing right away (the rest goes out every few minutes). */
+export const profileKey = (g: Game) =>
+  JSON.stringify([g.pet.id, g.pet.name, g.pet.form, g.pet.stage, g.hat, g.bg, g.pet.sick > 0, g.pet.asleep, g.daycare, g.settings.listed, g.lexicon.length]);
+
+export class Social {
+  constructor(private readonly db: SupabaseClient) {}
+
+  async publish(g: Game): Promise<void> {
+    const { error } = await this.db.functions.invoke('tamagotchi-profile', { body: profileBody(g) });
+    if (error) throw error;
+  }
+
+  async leaderboard(board: Board): Promise<Profile[]> {
+    const { data, error } = await this.db
+      .from('tamagotchi_profiles')
+      .select(COLS)
+      .eq('listed', true)
+      .order(board, { ascending: false })
+      .order('updated_at', { ascending: false })
+      .limit(25);
+    if (error) throw error;
+    return (data ?? []) as Profile[];
+  }
+
+  async profile(userId: string): Promise<Profile | null> {
+    const { data, error } = await this.db.from('tamagotchi_profiles').select(COLS).eq('user_id', userId).maybeSingle();
+    if (error) throw error;
+    return data as Profile | null;
+  }
+
+  async friends(userId: string): Promise<Profile[]> {
+    const { data, error } = await this.db.from('tamagotchi_friends').select('friend_id').eq('user_id', userId);
+    if (error) throw error;
+    const ids = (data ?? []).map((r) => r.friend_id as string);
+    if (!ids.length) return [];
+    const res = await this.db.from('tamagotchi_profiles').select(COLS).in('user_id', ids).order('username');
+    if (res.error) throw res.error;
+    return (res.data ?? []) as Profile[];
+  }
+
+  async addFriend(username: string): Promise<string> {
+    const { data, error } = await this.db.rpc('tamagotchi_add_friend', { p_username: username });
+    if (error) throw error;
+    return data as string;
+  }
+
+  async removeFriend(userId: string, friendId: string): Promise<void> {
+    const { error } = await this.db.from('tamagotchi_friends').delete().eq('user_id', userId).eq('friend_id', friendId);
+    if (error) throw error;
+  }
+
+  /** True for the first visit of this host today. */
+  async visit(hostId: string): Promise<boolean> {
+    const { data, error } = await this.db.rpc('tamagotchi_visit', { p_host: hostId });
+    if (error) throw error;
+    return data === true;
+  }
+
+  async collectVisits(): Promise<{ username: string; pet_name: string; visited_at: string }[]> {
+    const { data, error } = await this.db.rpc('tamagotchi_collect_visits');
+    if (error) throw error;
+    return (data ?? []) as { username: string; pet_name: string; visited_at: string }[];
+  }
+
+  async sendGift(to: string, item: string, sticker: number): Promise<void> {
+    const { error } = await this.db.rpc('tamagotchi_send_gift', { p_to: to, p_item: item, p_sticker: sticker });
+    if (error) throw error;
+  }
+
+  async claimGifts(): Promise<{ item: string; sticker: number; username: string; pet_name: string; sent_at: string }[]> {
+    const { data, error } = await this.db.rpc('tamagotchi_claim_gifts');
+    if (error) throw error;
+    return (data ?? []) as { item: string; sticker: number; username: string; pet_name: string; sent_at: string }[];
+  }
+}

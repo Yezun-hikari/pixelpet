@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Pixelpet</title>
+    <meta name="description" content="Dein Taschen-Haustier im Browser: füttern, spielen, erziehen – und online Freunde besuchen." />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f3e7d3" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#1d1b22" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="./">Pixelpet</a>
+      <div class="right"></div>
+    </header>
+    <main id="app"></main>
+    <div id="toast" class="toast" role="status" aria-live="polite" aria-hidden="true"></div>
+    <noscript>Pixelpet braucht JavaScript.</noscript>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

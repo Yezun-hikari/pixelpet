@@ -1,0 +1,76 @@
+# Pixelpet – dein Taschen-Haustier im Browser
+
+Ein virtuelles Haustier mit eigenen Figuren, das in Echtzeit lebt – auch wenn die Seite zu ist.
+Läuft auf GitHub Pages unter <https://yezun.de/tamagotchi/> und nutzt das gemeinsame yezun.de-Konto
+([`@yezun/konto`](https://github.com/Yezun-hikari/konto)): angemeldet ist das Haustier auf allen Geräten dabei
+und kann Freunde besuchen.
+
+## Was man machen kann
+
+**Wie beim Handheld**
+- Ei ausbrüten, Namen geben, großziehen: Baby → Kind → Teenager → Erwachsen → Senior
+- 13 Formen: welche dein Haustier wird, hängt von Pflegefehlern und Disziplin ab (plus zwei geheime Formen)
+- Füttern (Mahlzeit, Snack), Licht aus zum Schlafen, Putzen, Medizin, Erziehen (Schimpfen bei Launen, Loben)
+- Statusseiten: Hunger, Laune, Disziplin, Gesundheit, Alter, Gewicht
+- Häufchen, Krankheiten, Übergewicht, Schlafenszeiten, Rufe – unbeantwortete Rufe sind Pflegefehler
+- Vier Minispiele: *Wohin?*, *Hoch oder tief*, *Sternenfang*, *Hüpfen*
+- Im hohen Alter reist es zu den Sternen und hinterlässt ein Erbe für die nächste Generation
+
+**Mehr als beim Handheld** (damit es nicht nach einer Stunde langweilig wird)
+- Münzen aus Spielen, Tagesbonus mit Serie, Erfolgen und Besuchen
+- Laden: Essen mit eigenen Wirkungen, Spielzeug, Hüte, Hintergründe
+- Lexikon aller entdeckten Formen, 17 Erfolge, Tagebuch und Ahnengalerie
+- Tagesstätte: Zeit anhalten, z. B. im Urlaub
+- Spielstand herunterladen / laden, installierbar als App (PWA), offline spielbar, Benachrichtigungen
+
+**Online** (mit bestätigtem yezun.de-Konto)
+- Spielstand im Konto, auf allen Geräten synchron (zwei Geräte überschreiben sich nicht gegenseitig)
+- Freunde per Benutzername hinzufügen und ihr Haustier besuchen (einmal am Tag gibt es Münzen und gute Laune – für beide)
+- Essen mit einer kleinen Nachricht verschenken
+- Bestenlisten: ältestes Haustier, Generationen, Lexikon, Münzen
+- Sichtbarkeit abschaltbar (Optionen)
+
+Ohne Konto läuft alles außer den Online-Funktionen im Browser. Beim ersten Anmelden zieht das Haustier ins Konto um;
+gibt es dort schon eins, wird gefragt, welches bleibt.
+
+## Steuerung
+
+| | |
+|---|---|
+| **A** (oder ←, 1) | nächstes Symbol / nächster Menüpunkt / im Spiel: links |
+| **B** (oder →, 2, Enter) | OK / im Spiel: rechts |
+| **C** (oder Esc, 3) | zurück |
+
+Symbole und Menüzeilen lassen sich auch direkt antippen; in Spielen die linke bzw. rechte Bildschirmhälfte.
+
+## Entwicklung
+
+```sh
+npm install
+cp .env.example .env.local   # optional: URL + anon key des konto-Projekts (öffentliche Werte)
+npm run dev                  # http://localhost:5173/tamagotchi/
+npm test                     # vitest: Simulation, Aktionen, Sync
+npm run build                # Typprüfung + Build nach dist/
+```
+
+Ohne `.env.local` läuft das Spiel im Offline-Modus (nur Browser).
+
+| Ordner | Inhalt |
+|---|---|
+| `src/game/` | Regeln und Echtzeit-Simulation (rein, deterministisch, getestet) |
+| `src/art/` | Pixelgrafik (eigene Figuren), LCD-Renderer, Szene |
+| `src/minigames/` | die vier Minispiele |
+| `src/online/` | Konto, Cloud-Spielstand, Freunde/Besuche/Geschenke/Bestenliste |
+| `src/ui/` | Gerät, Panel, Dialoge |
+| `supabase/` | Migration + Edge Function – **gehören ins `konto`-Repo**, siehe [`supabase/README.md`](supabase/README.md) |
+
+## Deployment
+
+1. Backend ins `konto`-Repo übernehmen (siehe [`supabase/README.md`](supabase/README.md)); dessen Workflow
+   `supabase.yml` spielt Migration und Edge Function ein.
+2. Dieses Repo: Settings → Pages → Source **GitHub Actions**.
+3. Settings → Secrets and variables → Actions → **Variables**: `VITE_SUPABASE_URL` und `VITE_SUPABASE_ANON_KEY`
+   (dieselben öffentlichen Werte wie im `konto`- und `handwriting`-Repo).
+4. Push auf `main` → `.github/workflows/deploy.yml` testet, baut und veröffentlicht unter `https://yezun.de/tamagotchi/`.
+
+Das Repo muss öffentlich sein (oder ein Plan mit Pages für private Repos), damit GitHub Pages es ausliefert.
