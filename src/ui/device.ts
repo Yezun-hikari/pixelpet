@@ -15,6 +15,7 @@ import { GAMES, type MiniGame, type Result } from '../minigames/games.ts';
 import { h } from './dom.ts';
 import { icon } from './icons.ts';
 import { haptic, sfx } from './sound.ts';
+import { BEZEL, EGG_PATH, ICONS_BOTTOM, ICONS_TOP, KEY_HIT, KEYS, LCD, place, SEAM_PATH, VIEW, WORDMARK } from './shell-geometry.ts';
 
 export interface DeviceHost {
   game(): Game;
@@ -49,6 +50,8 @@ const KEY_INFO: Record<Key, { cap: string; label: string }> = {
   c: { cap: 'Zurück', label: 'Taste C: zurück' },
 };
 const IDLE_MS = 125;
+const COACH_KEY = 'pixelpet-coach';
+const COACH_TEXT = 'So geht’s: A wählt ein Symbol, B bestätigt, C geht zurück. Oder tippe ein Symbol direkt an.';
 const IDLE_HINT = 'A wählt ein Symbol, B bestätigt, C geht zurück – C ohne Auswahl zeigt die Uhr.';
 
 interface MenuItem extends MenuEntry {
@@ -70,6 +73,8 @@ export class Device {
   private readonly keys = new Map<Key, HTMLButtonElement>();
   private readonly keyDownAt = new Map<Key, number>();
   private readonly bubble: HTMLElement;
+  /** The speech bubble; placed by the page (below the device, or next to it in landscape). */
+  readonly talk: HTMLElement;
   private readonly msg: HTMLElement;
   private selected = -1;
   private mode: Mode = { kind: 'room' };
@@ -94,6 +99,7 @@ export class Device {
         b.append(h('span', { class: 'icon-glyph' }, icon(id)), h('span', { class: 'icon-label', text: ICON_LABEL[id] }));
         b.addEventListener('click', () => {
           this.touch();
+          this.coachDone();
           sfx.click();
           haptic();
           if (id === 'call') {
@@ -113,7 +119,7 @@ export class Device {
     const key = (k: Key) => {
       const info = KEY_INFO[k];
       const b = h('button', { type: 'button', class: `key k${k}`, 'aria-label': info.label, 'aria-keyshortcuts': { a: '1 ArrowLeft', b: '2 ArrowRight Enter', c: '3 Escape' }[k] });
-      b.append(h('span', { class: 'key-face', 'aria-hidden': 'true', text: k.toUpperCase() }));
+      b.append(h('span', { class: 'key-face', 'aria-hidden': 'true' }, h('span', { class: 'key-letter', text: k.toUpperCase() })));
       let pointer: number | null = null;
       b.addEventListener('pointerdown', (e) => {
         if (e.button !== 0 || pointer !== null) return;
@@ -140,28 +146,45 @@ export class Device {
           this.press(k, false);
         }
       });
+      const g = KEYS[k];
+      place(b, { x: g.cx - KEY_HIT, y: g.cy - KEY_HIT, w: 2 * KEY_HIT, h: 2 * KEY_HIT });
+      // the visible cap is smaller than the touch area
+      b.style.setProperty('--cap-inset', `${((KEY_HIT - g.r) / (2 * KEY_HIT)) * 100}%`);
       this.keys.set(k, b);
-      return h('div', { class: `key-slot s${k}` }, b, h('span', { class: 'key-cap', 'aria-hidden': 'true', text: info.cap }));
+      return b;
     };
 
     this.canvas.addEventListener('pointerdown', (e) => this.tap(e));
 
-    const screen = h('div', { class: 'screen' }, h('div', { class: 'screen-lcd' }, this.canvas, h('div', { class: 'glass', 'aria-hidden': 'true' })));
+    const top = iconRow(['feed', 'light', 'play', 'medicine'], 'top');
+    const bottom = iconRow(['clean', 'status', 'discipline', 'call'], 'bottom');
+    place(top, ICONS_TOP);
+    place(bottom, ICONS_BOTTOM);
+    const screen = h('div', { class: 'screen-lcd' }, this.canvas);
+    place(screen, LCD);
+    const mark = h('div', { class: 'wordmark', 'aria-hidden': 'true', text: 'Pixelpet' });
+    place(mark, WORDMARK);
     this.el = h(
       'section',
       { class: 'device', 'aria-label': 'Pixelpet-Handheld' },
-      h(
-        'div',
-        { class: 'egg' },
-        h('div', { class: 'lug', 'aria-hidden': 'true' }, h('span', { class: 'ring' })),
-        h('div', { class: 'egg-gloss', 'aria-hidden': 'true' }),
-        h('div', { class: 'face' }, iconRow(['feed', 'light', 'play', 'medicine'], 'top'), screen, iconRow(['clean', 'status', 'discipline', 'call'], 'bottom')),
-        h('div', { class: 'wordmark', 'aria-hidden': 'true' }, h('span', { text: 'Pixelpet' })),
-        h('div', { class: 'keys', role: 'group', 'aria-label': 'Tasten' }, key('a'), key('b'), key('c')),
-        h('div', { class: 'speaker', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i')),
-      ),
-      this.bubble,
+      shellSvg(),
+      mark,
+      top,
+      screen,
+      bottom,
+      h('div', { class: 'keys', role: 'group', 'aria-label': 'Tasten A, B und C' }, key('a'), key('b'), key('c')),
     );
+    this.talk = this.bubble;
+
+    // first visit: the keys pulse and the bubble explains them, until the first use
+    try {
+      if (!localStorage.getItem(COACH_KEY)) {
+        this.el.classList.add('coach');
+        this.say(COACH_TEXT);
+      }
+    } catch {
+      /* storage blocked */
+    }
 
     window.addEventListener('keydown', (e) => {
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -252,8 +275,19 @@ export class Device {
     setTimeout(() => b.classList.remove('pressed'), wait);
   }
 
+  private coachDone(): void {
+    if (!this.el.classList.contains('coach')) return;
+    this.el.classList.remove('coach');
+    try {
+      localStorage.setItem(COACH_KEY, '1');
+    } catch {
+      /* ignore */
+    }
+  }
+
   private press(k: Key, down: boolean): void {
     this.touch();
+    if (down) this.coachDone();
     this.showKey(k, down);
     if (down) haptic();
     const m = this.mode;
@@ -482,7 +516,7 @@ export class Device {
 
   /** Without fresh news (12 s), the bubble quietly shows what the pet needs next. */
   private idleLine(g: Game, now: number): void {
-    if (now - this.idleAt < 1000 || Date.now() - this.saidAt < 12_000) return;
+    if (now - this.idleAt < 1000 || Date.now() - this.saidAt < 12_000 || this.el.classList.contains('coach')) return;
     this.idleAt = now;
     // mostly what the pet needs; every third slot of 8 s the controls (incl. the clock on C)
     const text = (this.selected >= 0 && this.mode.kind === 'room') || Math.floor(now / 8000) % 3 === 2 ? '' : nextNeed(g.pet, g);
@@ -545,4 +579,54 @@ export function miniLcd(look: Look, scale = 4): { el: HTMLElement; stop: () => v
 export function itemIcon(id: string, scale = 4): HTMLCanvasElement | null {
   const s = FOOD[id] ?? TOY[id];
   return s ? spriteCanvas(s, scale) : null;
+}
+
+const NS = 'http://www.w3.org/2000/svg';
+function svgEl(tag: string, attrs: Record<string, string | number>, ...kids: SVGElement[]): SVGElement {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
+  e.append(...kids);
+  return e;
+}
+
+/** The molded shell: matte egg with speckles and a seam, key ring, recessed LCD bezel and key wells. */
+function shellSvg(): SVGElement {
+  const stop = (o: number, cls: string) => svgEl('stop', { offset: o, class: cls });
+  const speckle = svgEl(
+    'pattern',
+    { id: 'pp-speckle', width: 9, height: 9, patternUnits: 'userSpaceOnUse' },
+    svgEl('circle', { cx: 1.5, cy: 2, r: 0.32, class: 'sp-l' }),
+    svgEl('circle', { cx: 6.2, cy: 1.1, r: 0.22, class: 'sp-d' }),
+    svgEl('circle', { cx: 4.1, cy: 5.3, r: 0.28, class: 'sp-l' }),
+    svgEl('circle', { cx: 8.1, cy: 7.4, r: 0.3, class: 'sp-d' }),
+    svgEl('circle', { cx: 2.4, cy: 8.2, r: 0.2, class: 'sp-l' }),
+    // our printed motif: tiny pixel plus signs
+    svgEl('path', { d: 'M6.9 4.3h.5v-.5h.5v.5h.5v.5h-.5v.5h-.5v-.5h-.5z', class: 'sp-m' }),
+  );
+  const defs = svgEl(
+    'defs',
+    {},
+    svgEl('radialGradient', { id: 'pp-body', cx: 0.4, cy: 0.32, r: 0.78 }, stop(0, 'st-hi'), stop(0.55, 'st-a'), stop(1, 'st-b')),
+    svgEl('radialGradient', { id: 'pp-rim', cx: 0.5, cy: 0.5, r: 0.56 }, stop(0.78, 'st-rim0'), stop(1, 'st-rim1')),
+    svgEl('linearGradient', { id: 'pp-bezel', x1: 0, y1: 0, x2: 0, y2: 1 }, stop(0, 'st-bz0'), stop(1, 'st-bz1')),
+    speckle,
+  );
+  const ks = (['a', 'b', 'c'] as const).map((k) => svgEl('circle', { cx: KEYS[k].cx, cy: KEYS[k].cy + 0.6, r: KEYS[k].r + 1.3, class: 'key-well' }));
+  return svgEl(
+    'svg',
+    { class: 'shell-svg', viewBox: `${VIEW.x} ${VIEW.y} ${VIEW.w} ${VIEW.h}`, 'aria-hidden': 'true', focusable: 'false' },
+    defs,
+    // key ring lug and ring
+    svgEl('rect', { x: 43, y: 2.5, width: 14, height: 10, rx: 4, class: 'lug' }),
+    svgEl('rect', { x: 47, y: 4.5, width: 6, height: 3, rx: 1.5, class: 'lug-hole' }),
+    svgEl('circle', { cx: 50, cy: 1.2, r: 5.4, class: 'ring' }),
+    svgEl('path', { d: EGG_PATH, class: 'egg-body', id: 'pp-egg' }),
+    svgEl('path', { d: EGG_PATH, class: 'egg-speckle' }),
+    svgEl('path', { d: EGG_PATH, class: 'egg-rim' }),
+    svgEl('path', { d: SEAM_PATH, class: 'egg-seam' }),
+    svgEl('rect', { x: BEZEL.x - 1.2, y: BEZEL.y - 1.2, width: BEZEL.w + 2.4, height: BEZEL.h + 2.4, rx: 6.6, class: 'bezel-lip' }),
+    svgEl('rect', { x: BEZEL.x, y: BEZEL.y, width: BEZEL.w, height: BEZEL.h, rx: 5.4, class: 'bezel' }),
+    svgEl('rect', { x: LCD.x - 0.6, y: LCD.y - 0.6, width: LCD.w + 1.2, height: LCD.h + 1.2, rx: 1.6, class: 'lcd-well' }),
+    ...ks,
+  );
 }

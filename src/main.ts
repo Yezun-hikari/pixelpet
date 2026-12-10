@@ -26,7 +26,10 @@ document.querySelector('.topbar .right')!.append(coins, chip);
 // banner below the device (pet gone, daycare)
 const banner = h('div', { class: 'banner', role: 'status' });
 
-const play = h('div', { class: 'play' }, app.device.el, banner);
+// the speech bubble, the banner and short messages (toasts) live below the device, never on top of the LCD
+const toastEl = document.getElementById('toast')!;
+const talk = h('div', { class: 'talk' }, app.device.talk, banner, toastEl);
+const play = h('div', { class: 'play' }, app.device.el, talk);
 const root = document.querySelector<HTMLElement>('#app')!;
 root.append(play, panel.el);
 let bannerKey: string | null = null;

@@ -37,6 +37,9 @@ export function toast(msg: string, kind?: IconName): void {
     kind ?? (/Münze/.test(msg) ? 'coin' : /Erfolg|geschafft/i.test(msg) ? 'star' : /nicht|fehlgeschlagen|Fehler|ungültig/i.test(msg) ? 'info' : 'check');
   el.replaceChildren(h('span', { class: `toast-ico ${ico}` }, icon(ico)), h('span', { class: 'toast-text', text: msg }));
   el.classList.remove('show');
+  // normally over the speech bubble below the device; if that is scrolled away, at the bottom of the window
+  const host = el.parentElement?.getBoundingClientRect();
+  el.classList.toggle('float', !host || host.bottom < 0 || host.top > window.innerHeight - 40);
   void el.offsetWidth;
   el.classList.add('show');
   el.setAttribute('aria-hidden', 'false');

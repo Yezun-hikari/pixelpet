@@ -8,13 +8,13 @@ export interface ShellColor {
 }
 
 export const SHELLS: ShellColor[] = [
-  { id: 'koralle', name: 'Koralle', swatch: '#ef6f5e' },
-  { id: 'minze', name: 'Minze', swatch: '#5fc2a6' },
-  { id: 'himmel', name: 'Himmel', swatch: '#5b9be6' },
-  { id: 'lavendel', name: 'Lavendel', swatch: '#a68ae0' },
-  { id: 'sonne', name: 'Sonne', swatch: '#f2c14e' },
-  { id: 'perle', name: 'Perle', swatch: '#e9e4da' },
-  { id: 'nacht', name: 'Nacht', swatch: '#3a3d4a' },
+  { id: 'koralle', name: 'Koralle', swatch: '#ee745b' },
+  { id: 'minze', name: 'Minze', swatch: '#92d6bd' },
+  { id: 'himmel', name: 'Himmel', swatch: '#86b6e9' },
+  { id: 'lavendel', name: 'Lavendel', swatch: '#bba9e7' },
+  { id: 'sonne', name: 'Sonne', swatch: '#f6d062' },
+  { id: 'perle', name: 'Perle', swatch: '#eee8dd' },
+  { id: 'nacht', name: 'Nacht', swatch: '#4a4e60' },
 ];
 
 const KEY = 'pixelpet-shell';

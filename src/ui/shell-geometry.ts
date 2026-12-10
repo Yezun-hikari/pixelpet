@@ -1,0 +1,51 @@
+/**
+ * Geometry of the handheld in one coordinate system (SVG user units, viewBox VIEW).
+ * The egg outline and every part on the face (icons, LCD bezel, keys) are placed here,
+ * so the whole device scales as one unit and nothing can stick out of the shell.
+ * Half-width of the egg at height y (for reference): y 30 → 33.7, y 42 → 39.5, y 82 → 47, y 104 → 43.5, y 122 → 31.5.
+ */
+import { H, W } from '../art/lcd.ts';
+
+export const VIEW = { x: 0, y: -6, w: 100, h: 142 };
+
+/** The egg: narrow top, widest at y≈84, flat-ish bottom. */
+export const EGG_PATH = 'M50 8C80 8 97 46 97 84C97 114 76 134 50 134C24 134 3 114 3 84C3 46 20 8 50 8Z';
+/** Molded seam, a little inside the outline. */
+export const SEAM_PATH = 'M50 11.2C78 11.2 93.8 47 93.8 84C93.8 112 74.4 130.8 50 130.8C25.6 130.8 6.2 112 6.2 84C6.2 47 22 11.2 50 11.2Z';
+
+export interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** LCD: the screen keeps the art's aspect ratio (W:H). */
+const LCD_W = 58;
+const LCD_H = (LCD_W * H) / W;
+const BEZEL_PAD = 4;
+export const BEZEL: Box = { x: 50 - LCD_W / 2 - BEZEL_PAD, y: 42, w: LCD_W + 2 * BEZEL_PAD, h: LCD_H + 2 * BEZEL_PAD };
+export const LCD: Box = { x: BEZEL.x + BEZEL_PAD, y: BEZEL.y + BEZEL_PAD, w: LCD_W, h: LCD_H };
+
+export const WORDMARK: Box = { x: 32, y: 19, w: 36, h: 7 };
+export const ICONS_TOP: Box = { x: 20, y: 28.5, w: 60, h: 12.5 };
+export const ICONS_BOTTOM: Box = { x: 14, y: BEZEL.y + BEZEL.h + 1, w: 72, h: 12.5 };
+
+/** Keys: centre and radius. B sits a little lower (thumb arc). */
+const KEY_Y = ICONS_BOTTOM.y + ICONS_BOTTOM.h + 10;
+export const KEYS: Record<'a' | 'b' | 'c', { cx: number; cy: number; r: number }> = {
+  a: { cx: 30, cy: KEY_Y, r: 8.2 },
+  b: { cx: 50, cy: KEY_Y + 3.5, r: 8.2 },
+  c: { cx: 70, cy: KEY_Y, r: 8.2 },
+};
+
+/** Touch area of each key (radius): bigger than the visible cap, neighbours just don't overlap. */
+export const KEY_HIT = 10;
+
+/** CSS for an absolutely positioned box in % of the device (which has the viewBox's aspect ratio). */
+export function place(el: HTMLElement, b: Box): void {
+  el.style.left = `${((b.x - VIEW.x) / VIEW.w) * 100}%`;
+  el.style.top = `${((b.y - VIEW.y) / VIEW.h) * 100}%`;
+  el.style.width = `${(b.w / VIEW.w) * 100}%`;
+  el.style.height = `${(b.h / VIEW.h) * 100}%`;
+}
