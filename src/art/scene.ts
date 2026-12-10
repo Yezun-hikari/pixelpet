@@ -779,7 +779,7 @@ export function petPortrait(look: Look, scale = 3, frame: FrameName = 'idle0', p
   const lcd = new Lcd(c, Math.max(1, Math.round(scale)), b.w + 2 * pad, b.h + 2 * pad);
   lcd.clear();
   drawPet(lcd, look, pad - b.x, pad - b.y, frame, false);
-  lcd.flush(false);
+  lcd.flushFlat();
   c.className = 'pix portrait';
   c.dataset.w = String(lcd.w);
   c.dataset.h = String(lcd.h);

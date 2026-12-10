@@ -198,7 +198,7 @@ export class Panel {
   private itemPreview(id: string, kind: ItemKind): Node {
     if (kind === 'hat' || kind === 'bg') {
       const g = this.app.g;
-      return kind === 'hat' ? portrait({ form: previewForm(g), hat: id, bg: null, senior: false }) : lookCanvas({ form: previewForm(g), hat: null, bg: id, senior: false }, 3);
+      return kind === 'hat' ? portrait({ form: previewForm(g), hat: id, bg: null, senior: false }, SHOP_PORTRAIT_SCALE) : lookCanvas({ form: previewForm(g), hat: null, bg: id, senior: false }, 2);
     }
     return itemIcon(id, ITEM_SCALE) ?? h('span');
   }
@@ -245,7 +245,7 @@ export class Panel {
         const b = h(
           'button',
           { type: 'button', class: 'tile', 'aria-pressed': String(on), 'data-focus': `${kind}-${id ?? 'none'}` },
-          h('span', { class: `tile-art ${kind}` }, kind === 'hat' ? portrait({ ...look, bg: null }) : lookCanvas(look, 2)),
+          h('span', { class: `tile-art ${kind}` }, kind === 'hat' ? portrait({ ...look, bg: null }, 4) : lookCanvas(look, 2)),
           h('span', { class: 'tile-name', text: id ? ITEM[id].name : 'Keins' }),
           on ? h('span', { class: 'tile-check' }, icon('check')) : null,
         );
@@ -1048,10 +1048,11 @@ function petChips(f: Profile): HTMLElement {
 
 /** One fixed integer scale for all pet pictures on cards (crisp pixels), and for item icons. */
 const PORTRAIT_SCALE = 3;
+const SHOP_PORTRAIT_SCALE = 5;
 const ITEM_SCALE = 5;
 
-function portrait(look: Look): HTMLCanvasElement {
-  const c = petPortrait(look, PORTRAIT_SCALE);
+function portrait(look: Look, scale = PORTRAIT_SCALE): HTMLCanvasElement {
+  const c = petPortrait(look, scale);
   c.setAttribute('aria-hidden', 'true');
   return c;
 }
@@ -1078,7 +1079,7 @@ function lookCanvas(look: Look, scale: number, zoom = false): HTMLCanvasElement 
   const x = Math.round((W - sw) / 2);
   const y = Math.max(0, H - s.length - Math.max(1, Math.round(H / 14)));
   drawPet(lcd, look, x, y, 0, false);
-  lcd.flush(false);
+  lcd.flushFlat();
   if (!zoom) return c;
   const cw = Math.round(W / 2) * scale;
   const ch = Math.round(H / 2) * scale;

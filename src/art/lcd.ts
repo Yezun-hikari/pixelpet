@@ -189,6 +189,28 @@ export class Lcd {
     this.canvas.height = this.h * want;
   }
 
+  /**
+   * Paints the buffer as a flat picture: solid pixels without grid gaps, shadows or ghost cells, at the fixed scale
+   * the canvas was created with. For pictures on cards (shop, wardrobe, lists) where the LCD grid would look like gaps.
+   */
+  flushFlat(): void {
+    const { ctx, scale, buf } = this;
+    const c = this.readColors();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = c.bg;
+    ctx.fillRect(0, 0, this.w * scale, this.h * scale);
+    for (let y = 0; y < this.h; y++)
+      for (let x = 0; x < this.w; x++) {
+        const v = buf[y * this.w + x];
+        if (!v) continue;
+        // flat cards have no grid to carry the half tone, so it is drawn a little stronger than on the screen
+        ctx.fillStyle = c.on;
+        ctx.globalAlpha = v === 1 ? 1 : 0.58;
+        ctx.fillRect(x * scale, y * scale, scale, scale);
+      }
+    ctx.globalAlpha = 1;
+  }
+
   /** Paints the buffer. `dark` = lights off: dark screen, the pixels glow faintly. */
   flush(dark = false): void {
     this.fitScale();
