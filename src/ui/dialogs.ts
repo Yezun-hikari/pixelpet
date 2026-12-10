@@ -2,7 +2,8 @@
 import { FORMS, NAME_IDEAS, PET_NAME_RE, STAGE_NAME } from '../game/rules.ts';
 import type { Game } from '../game/types.ts';
 import { miniLcd } from './device.ts';
-import { button, formatAge, h, modal } from './dom.ts';
+import { ageText } from '../game/info.ts';
+import { button, h, modal } from './dom.ts';
 
 export function askName(current: string): Promise<string | null> {
   return modal<string | null>(
@@ -61,7 +62,7 @@ function petCard(g: Game, title: string): { el: HTMLElement; stop: () => void } 
     h(
       'dl',
       { class: 'facts' },
-      fact('Alter', formatAge(p.ageMin)),
+      fact('Alter', ageText(p)),
       fact('Generation', String(p.generation)),
       fact('Münzen', String(g.coins)),
       fact('Lexikon', String(g.lexicon.length)),

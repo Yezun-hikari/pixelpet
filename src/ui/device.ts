@@ -8,7 +8,8 @@ import { drawClock, drawMenu, drawStatus, lcdText, menuRowAt, STATUS_PAGES, type
 import { ANIM_MS, drawPet, drawRoom, newSceneState, type Anim, type AnimKind, type Look } from '../art/scene.ts';
 import { FOOD, PETS, TOY } from '../art/sprites.ts';
 import { ITEM } from '../game/rules.ts';
-import { hatched, needsCare } from '../game/sim.ts';
+import { calling, nextNeed } from '../game/info.ts';
+import { hatched } from '../game/sim.ts';
 import type { Game } from '../game/types.ts';
 import { GAMES, type MiniGame, type Result } from '../minigames/games.ts';
 import { h } from './dom.ts';
@@ -75,6 +76,8 @@ export class Device {
   private readonly scene = newSceneState();
   private raf = 0;
   private iconState = '';
+  private saidAt = 0;
+  private idleAt = 0;
 
   constructor(private readonly host: DeviceHost) {
     this.canvas = h('canvas', { class: 'lcd', role: 'img', 'aria-label': 'Bildschirm des Haustiers' });
@@ -191,6 +194,7 @@ export class Device {
   }
 
   say(text: string): void {
+    this.saidAt = text ? Date.now() : 0;
     this.msg.textContent = text || IDLE_HINT;
     this.msg.classList.toggle('idle', !text);
     // restart the little pop-in animation
@@ -393,7 +397,7 @@ export class Device {
       medicine: live && p.sick > 0,
       clean: live && p.poop > 0,
       discipline: awake && !!p.whim,
-      call: live && (needsCare(p) || !!p.whim),
+      call: calling(g),
     };
     const key = Object.entries(on)
       .map(([k, v]) => (v ? k : ''))
@@ -433,6 +437,18 @@ export class Device {
     }
     lcd.flush(dark);
     this.paintState(g);
+    this.idleLine(g, now);
+  }
+
+  /** Without fresh news (12 s), the bubble quietly shows what the pet needs next. */
+  private idleLine(g: Game, now: number): void {
+    if (now - this.idleAt < 1000 || Date.now() - this.saidAt < 12_000) return;
+    this.idleAt = now;
+    const text = this.selected >= 0 && this.mode.kind === 'room' ? '' : nextNeed(g.pet, g);
+    const line = text || IDLE_HINT;
+    if (this.msg.textContent === line && this.msg.classList.contains('idle')) return;
+    this.msg.textContent = line;
+    this.msg.classList.add('idle');
   }
 }
 

@@ -1163,21 +1163,24 @@ main {
   position: relative;
   display: grid;
   place-items: center;
-  aspect-ratio: 4 / 3;
+  aspect-ratio: 16 / 10;
   border-radius: 12px;
   background: var(--tile-lcd);
   box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.18);
   overflow: hidden;
 }
 .item-art canvas.pix {
-  width: 44%;
-  height: auto;
-  max-height: 70%;
-  object-fit: contain;
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: auto;
+  height: min(48%, 76px);
+  max-width: 70%;
 }
 .item-art canvas.lcd {
   width: 100%;
   height: 100%;
+  object-fit: cover;
 }
 .badge {
   position: absolute;
@@ -1460,8 +1463,11 @@ ul.stock li {
   box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.16);
 }
 .slot-art canvas {
-  max-width: 78%;
-  max-height: 78%;
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  max-width: 76%;
+  max-height: 76%;
 }
 .slot-q {
   position: absolute;
@@ -1498,44 +1504,44 @@ ul.stock li {
   background: var(--surface-3);
   color: var(--fg-2);
 }
-.stage-chip.baby {
+.stage-chip.st-baby {
   background: #fde7ef;
   color: #8a2a4b;
 }
-.stage-chip.child {
+.stage-chip.st-child {
   background: #fff0cf;
   color: #7a5208;
 }
-.stage-chip.teen {
+.stage-chip.st-teen {
   background: #dff2ff;
   color: #1e5a86;
 }
-.stage-chip.adult {
+.stage-chip.st-adult {
   background: #e3f5e4;
   color: #26652d;
 }
-.stage-chip.senior {
+.stage-chip.st-senior {
   background: #ece6fb;
   color: #4f3a8f;
 }
 @media (prefers-color-scheme: dark) {
-  .stage-chip.baby {
+  .stage-chip.st-baby {
     background: #43263a;
     color: #ffc3d8;
   }
-  .stage-chip.child {
+  .stage-chip.st-child {
     background: #40341b;
     color: #ffdc8d;
   }
-  .stage-chip.teen {
+  .stage-chip.st-teen {
     background: #1d3346;
     color: #a8d8ff;
   }
-  .stage-chip.adult {
+  .stage-chip.st-adult {
     background: #1f3a24;
     color: #a6e3ad;
   }
-  .stage-chip.senior {
+  .stage-chip.st-senior {
     background: #30294a;
     color: #cfc0ff;
   }
@@ -1544,6 +1550,7 @@ ul.stock li {
 /* achievements */
 ul.achievements {
   display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
   gap: 8px;
   margin: 0;
   padding: 0;
@@ -1790,6 +1797,7 @@ ol.timeline::before {
 /* friends */
 .form-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   margin-top: var(--s4);
   padding: 16px;
@@ -1800,7 +1808,9 @@ ol.timeline::before {
   align-items: center;
 }
 .field-row input {
-  flex: 1;
+  flex: 1 1 0;
+  width: 0;
+  min-width: 0;
 }
 .my-name {
   display: flex;
@@ -1812,7 +1822,7 @@ ol.timeline::before {
   color: var(--fg);
 }
 .grid.friends {
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr));
 }
 .card.friend {
   display: flex;
@@ -1943,7 +1953,7 @@ ol.board li[role='button']:hover {
 }
 .board-art {
   flex: none;
-  width: 52px;
+  width: 64px;
   border-radius: 8px;
   overflow: hidden;
   background: var(--tile-lcd);
@@ -2306,7 +2316,7 @@ select {
 input[type='text']:focus,
 select:focus {
   outline: none;
-  background: var(--surface);
+  background-color: var(--surface);
   box-shadow:
     inset 0 0 0 2px var(--accent),
     0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent);
@@ -2488,9 +2498,7 @@ dl.facts dd {
   margin: 0;
   font-weight: 750;
   font-variant-numeric: tabular-nums;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 /* visit */
@@ -2590,6 +2598,7 @@ dl.facts dd {
   display: flex;
   align-items: center;
   gap: 10px;
+  width: max-content;
   max-width: min(calc(100vw - 24px), 460px);
   padding: 10px 18px 10px 10px;
   border-radius: 18px;
@@ -2661,5 +2670,101 @@ dl.facts dd {
   }
   .icon[data-icon='call'].on .icon-glyph {
     animation: none;
+  }
+}
+
+/* ---------- friendship & marriage ---------- */
+.tab {
+  position: relative;
+}
+.tab-badge {
+  position: absolute;
+  top: 5px;
+  right: calc(50% - 22px);
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font-size: 0.7rem;
+  font-weight: 800;
+  line-height: 18px;
+  box-shadow: 0 0 0 2px var(--surface-2);
+}
+.chip-s.friend-lv {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #fde7ef;
+  color: #8a2a4b;
+}
+.chip-s.friend-lv .ico {
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
+}
+@media (prefers-color-scheme: dark) {
+  .chip-s.friend-lv {
+    background: #43263a;
+    color: #ffc3d8;
+  }
+}
+.friend-line {
+  display: grid;
+  gap: 6px;
+  padding-bottom: 4px;
+}
+.friend-line-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.friend-line .progress > span {
+  background: linear-gradient(90deg, #f59ab4, #e2483d);
+}
+.marry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+.marry p {
+  flex: 1 1 200px;
+}
+.grid.proposal-list {
+  grid-template-columns: 1fr;
+}
+.card.proposal {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 10px 12px;
+  background: linear-gradient(90deg, color-mix(in srgb, #f59ab4 16%, var(--surface)), var(--surface) 70%);
+}
+.proposal-body {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+.proposal-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+.btn.wide {
+  flex: 1;
+}
+.pet-card .mini-screen {
+  align-self: center;
+  width: calc(100% - 12px);
+  max-width: 240px;
+}
+@container panel (max-width: 460px) {
+  .segmented {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
   }
 }

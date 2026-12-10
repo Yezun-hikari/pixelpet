@@ -64,6 +64,7 @@ export const ICON = {
   trash: [P('M4.5 7h15M9.5 7V4.8h5V7'), P('M6.5 7l.9 12.2a1.6 1.6 0 0 0 1.6 1.5h6a1.6 1.6 0 0 0 1.6-1.5L17.5 7'), P('M10.3 10.6v6.4M13.7 10.6v6.4', { 'stroke-width': 1.5 })],
   sun: [['circle', { cx: 12, cy: 12, r: 4 }], P('M12 2.8v2M12 19.2v2M2.8 12h2M19.2 12h2M5.5 5.5l1.4 1.4M17.1 17.1l1.4 1.4M5.5 18.5l1.4-1.4M17.1 6.9l1.4-1.4')],
   dice: [['rect', { x: 4, y: 4, width: 16, height: 16, rx: 3.5 }], DOT(8.6, 8.6, 1.3), DOT(15.4, 8.6, 1.3), DOT(12, 12, 1.3), DOT(8.6, 15.4, 1.3), DOT(15.4, 15.4, 1.3)],
+  ring: [['circle', { cx: 12, cy: 14.6, r: 6 }], P('M9.2 4.2h5.6l1.8 2.4L12 9.4 7.4 6.6z')],
   pause: [['circle', { cx: 12, cy: 12, r: 8.6 }], P('M10 9v6M14 9v6')],
 } satisfies Record<string, Shape[]>;
 

@@ -37,7 +37,7 @@ export function textWidth(s: string, font: Font = 'big'): number {
 export class Lcd {
   readonly buf = new Uint8Array(W * H);
   private readonly ctx: CanvasRenderingContext2D;
-  private readonly scale: number;
+  private scale: number;
   private readonly canvas: HTMLCanvasElement;
   private colors = DEFAULTS;
   private colorsAt = -1e9;
@@ -168,8 +168,24 @@ export class Lcd {
     return this.colors;
   }
 
+  /**
+   * Keeps the canvas resolution at a whole multiple of the LCD that matches its size on screen, so the pixel grid
+   * stays crisp at any size and device pixel ratio (no uneven gaps from scaling).
+   */
+  private fitScale(): void {
+    const el = this.canvas as HTMLCanvasElement & { clientWidth?: number };
+    const cw = el.clientWidth ?? 0;
+    if (!cw || typeof window === 'undefined') return;
+    const want = Math.max(2, Math.min(24, Math.round((cw * (window.devicePixelRatio || 1)) / W)));
+    if (want === this.scale) return;
+    this.scale = want;
+    this.canvas.width = W * want;
+    this.canvas.height = H * want;
+  }
+
   /** Paints the buffer. `dark` = lights off: dark screen, the pixels glow faintly. */
   flush(dark = false): void {
+    this.fitScale();
     const { ctx, scale, buf } = this;
     const c = this.readColors();
     const gap = Math.max(1, Math.round(scale / 7));

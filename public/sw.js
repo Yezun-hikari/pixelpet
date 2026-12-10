@@ -1,6 +1,6 @@
 // Offline support: the app shell is cached on first use. Pages: network first (new versions arrive right away),
 // hashed assets: cache first. Supabase requests are never cached.
-const CACHE = 'pixelpet-v1';
+const CACHE = 'pixelpet-v2';
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => {

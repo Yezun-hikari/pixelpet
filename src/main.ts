@@ -1,5 +1,6 @@
 import './style.css';
 import { App } from './app.ts';
+import { goneText } from './game/info.ts';
 import { accountUrl, chipLabel, loginUrl } from './online/account.ts';
 import { button, h } from './ui/dom.ts';
 import { icon, logoMark } from './ui/icons.ts';
@@ -58,10 +59,9 @@ function renderHeader(): void {
   const p = g.pet;
   let content: Node[] = [];
   if (p.stage === 'gone') {
-    const cause = { hunger: 'Es hatte zu lange Hunger.', krankheit: 'Es war zu lange krank.', alter: 'Es hatte ein langes, schönes Leben.' }[p.cause ?? 'alter'];
     content = [
       h('span', { class: 'banner-ico' }, icon('star')),
-      h('p', { text: `${p.name} ist zu den Sternen gereist. ${cause}` }),
+      h('p', { text: goneText(p) }),
       button('Neues Ei', () => app.newEgg(), { class: 'btn primary' }),
     ];
   } else if (g.daycare) {

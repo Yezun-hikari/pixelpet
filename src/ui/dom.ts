@@ -77,7 +77,7 @@ export function modal<T>(
     } else dlg.setAttribute('aria-label', opts.label);
     const x = h('button', { type: 'button', class: 'dialog-close', 'aria-label': 'Schließen', title: 'Schließen' }, icon('close'));
     x.addEventListener('click', () => close(opts.onCancel));
-    dlg.append(x, body);
+    dlg.append(body, x);
     dlg.addEventListener('cancel', (e) => {
       e.preventDefault();
       close(opts.onCancel);
