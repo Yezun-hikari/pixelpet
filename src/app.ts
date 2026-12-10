@@ -212,7 +212,13 @@ export class App {
           break;
         case 'marry':
           this.device.reset();
-          this.device.animate('happy');
+          {
+            const old = g.history[0];
+            this.device.animate('marry', undefined, {
+              look: old ? { form: old.form, hat: g.hat, bg: g.bg, senior: false } : undefined,
+              partner: { form: e.partner.form, hat: null, bg: null, senior: false },
+            });
+          }
           sfx.hatch();
           this.device.say(`Hochzeit! Dein Haustier und ${e.partner.petName} (von ${e.partner.username}) ziehen zusammen aus.`);
           break;

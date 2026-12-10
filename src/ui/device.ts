@@ -5,8 +5,8 @@
  */
 import { H, Lcd, spriteCanvas, W } from '../art/lcd.ts';
 import { drawClock, drawMenu, drawStatus, lcdText, menuRowAt, STATUS_PAGES, type MenuEntry } from '../art/screens.ts';
-import { ANIM_MS, drawPet, drawRoom, newSceneState, type Anim, type AnimKind, type Look } from '../art/scene.ts';
-import { FOOD, PETS, TOY } from '../art/sprites.ts';
+import { drawVisit, ANIM_MS, drawRoom, newSceneState, type Anim, type AnimKind, type Look } from '../art/scene.ts';
+import { FOOD, TOY } from '../art/sprites.ts';
 import { ITEM } from '../game/rules.ts';
 import { calling, nextNeed } from '../game/info.ts';
 import { hatched } from '../game/sim.ts';
@@ -203,8 +203,8 @@ export class Device {
     this.bubble.classList.add('pop');
   }
 
-  animate(kind: AnimKind, item?: string): void {
-    this.anim = { kind, start: Date.now(), item };
+  animate(kind: AnimKind, item?: string, extra: Pick<Anim, 'look' | 'partner'> = {}): void {
+    this.anim = { kind, start: Date.now(), item, ...extra };
   }
 
   get playing(): boolean {
@@ -457,30 +457,15 @@ export function miniLcd(look: Look, scale = 4): { el: HTMLElement; stop: () => v
   const canvas = h('canvas', { class: 'lcd mini', role: 'img', 'aria-label': 'Haustier' });
   const el = h('div', { class: 'mini-screen' }, canvas, h('div', { class: 'glass', 'aria-hidden': 'true' }));
   const lcd = new Lcd(canvas, scale);
-  const sprite = PETS[look.form] ?? PETS.egg;
-  const sw = Math.max(...sprite.map((r) => r.length));
-  const sh = sprite.length;
-  const margin = Math.max(2, Math.round(W / 12));
-  const minX = margin;
-  const maxX = Math.max(minX, W - sw - margin);
-  const y = Math.max(0, H - sh - Math.max(1, Math.round(H / 14)));
-  const mid = Math.round((W - sw) / 2);
   const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const st = newSceneState();
   let raf = 0;
-  let x = mid;
-  let dir = 1;
-  let next = 0;
   const loop = (t: number) => {
-    const now = performance.timeOrigin + t;
-    lcd.clear();
-    if (now > next && !still) {
-      next = now + 600;
-      if (Math.random() < 0.2 || x + dir * 2 < minX || x + dir * 2 > maxX) dir = -dir;
-      x = Math.max(minX, Math.min(maxX, x + dir * 2));
-    }
-    drawPet(lcd, look, look.form === 'egg' ? mid : x, y, still ? 0 : Math.floor(now / 500), dir < 0);
+    // reduced motion: a single still frame
+    const now = still ? 0 : performance.timeOrigin + t;
+    drawVisit(lcd, look, st, now);
     lcd.flush(false);
-    raf = requestAnimationFrame(loop);
+    if (!still) raf = requestAnimationFrame(loop);
   };
   raf = requestAnimationFrame(loop);
   return { el, stop: () => cancelAnimationFrame(raf) };

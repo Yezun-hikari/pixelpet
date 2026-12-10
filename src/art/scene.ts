@@ -38,6 +38,9 @@ export interface Anim {
   kind: AnimKind;
   start: number;
   item?: string;
+  /** 'marry': the pet that moves out and its partner (the room already holds the new egg). */
+  look?: Look;
+  partner?: Look;
 }
 
 export const ANIM_MS: Record<AnimKind, number> = {
@@ -326,7 +329,7 @@ export function drawRoom(lcd: Lcd, g: Game, st: SceneState, anim: Anim | null, n
     return { dark: false };
   }
   if (a?.kind === 'marry') {
-    drawMarry(lcd, look, at, now);
+    drawMarry(lcd, a.look ?? look, at, now, a.partner);
     return { dark: false };
   }
 
@@ -560,12 +563,12 @@ function drawEvolve(lcd: Lcd, look: Look, prev: FormId, at: number, now: number)
   }
 }
 
-function drawMarry(lcd: Lcd, look: Look, at: number, now: number): void {
+function drawMarry(lcd: Lcd, look: Look, at: number, now: number, partnerLook?: Look): void {
   // the pet and its partner meet under an arch of hearts, then walk off together
   const t = at / ANIM_MS.marry;
   const meet = Math.min(1, t / 0.35);
   const leave = Math.max(0, (t - 0.7) / 0.3);
-  const partner: Look = { ...look, hat: null, form: look.form === 'egg' ? 'pip' : look.form };
+  const partner: Look = partnerLook ?? { ...look, hat: null, form: look.form === 'egg' ? 'pip' : look.form };
   const gap = 10 + Math.round((1 - ease(meet)) * 14);
   const off = Math.round(ease(leave) * 50);
   for (let i = 0; i < 7; i++) {
