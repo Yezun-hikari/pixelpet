@@ -176,6 +176,30 @@ export function drawBackground(lcd: Lcd, bg: string | null, t: number): void {
     for (let x = 0; x < W; x += 3) if (hash(x, 9) < 0.6) lcd.sprite(['#.#', '.#.'], x, 43 + (hash(x, 3) < 0.5 ? 1 : 0), { value: 2 });
     for (let x = 1; x < W; x += 5) if (hash(x, 4) < 0.5) lcd.px(x, 37 + Math.floor(hash(x, 5) * 3), 2);
     for (const fx of [3, 44]) lcd.sprite(['.#.', '#.#', '.#.', '.#.'], fx, 36, { value: 2 });
+  } else if (bg === 'schloss') {
+    // a castle on the horizon: two towers with waving flags, battlements, a gate
+    const castle = [
+      '.#.....................#.',
+      '.##....................##',
+      '.#.....................#.',
+      '###...................###',
+      '#.#...................#.#',
+      '#####.#.#.#.#.#.#.#.#####',
+      '#...#################...#',
+      '#.#.#...............#.#.#',
+      '#...#.......#.......#...#',
+      '#...#......###......#...#',
+      '#...#.....#...#.....#...#',
+      '#...#.....#...#.....#...#',
+      '#...#.....#...#.....#...#',
+    ];
+    const wave = Math.floor(t / 400) % 2;
+    const cx0 = 20;
+    lcd.sprite(castle, cx0, 18, { value: 2 });
+    lcd.sprite(wave ? ['##', '#.'] : ['#.', '##'], cx0 + 2, 18, { value: 2 });
+    lcd.sprite(wave ? ['##', '#.'] : ['#.', '##'], cx0 + 24, 18, { value: 2 });
+    for (let x = 0; x < W; x++) lcd.px(x, 31, 2);
+    for (let i = 0; i < 6; i++) lcd.px(Math.floor(hash(i, 21) * W), 4 + Math.floor(hash(i, 22) * 10), 2);
   } else if (bg === 'wellen') {
     // beach: sun, birds, the sea on the horizon, the pet stands on the sand
     lcd.sprite(['.###.', '#####', '#####', '#####', '.###.'], 6, 4, { value: 2 });
@@ -424,13 +448,27 @@ export function drawRoom(lcd: Lcd, g: Game, st: SceneState, anim: Anim | null, n
           frame = Math.floor(at / 400) % 2 ? 'happy' : 'idle0';
         } else if (toy === 'teddy') {
           // a hug: teddy next to the pet, hearts rise
-          lcd.sprite(TOY.teddy, cx + half - 2, GROUND - 7);
+          lcd.sprite(TOY.teddy, cx + half - 2, GROUND - TOY.teddy.length + 1);
           frame = 'happy';
           if (Math.floor(at / 500) !== Math.floor((at - dt * 1000) / 500)) addFx(st, now, cx, GROUND - h - 2, HEART_SMALL, (Math.random() - 0.5) * 8, -10, 1400);
+        } else if (toy === 'trampolin') {
+          // the pet bounces on a trampoline: the mat dips when it lands
+          const hop = Math.abs(Math.sin(at / 260));
+          const up = Math.round(hop * 12);
+          const dip = up < 2 ? 1 : 0;
+          const mx0 = Math.round(cx - half - 3);
+          const mx1 = Math.round(cx + half + 3);
+          const my = GROUND - 3 + dip;
+          for (let x = mx0; x <= mx1; x++) lcd.px(x, x === mx0 || x === mx1 ? GROUND - 3 : my, 1);
+          for (let x = mx0 + 1; x < mx1; x += 2) lcd.px(x, GROUND - 2, 2);
+          for (const lx of [mx0 + 1, mx1 - 1]) for (let y = GROUND - 2; y <= GROUND + 1; y++) lcd.px(lx, y, 1);
+          lift = 4 + up - dip;
+          frame = up > 6 ? 'happy' : 'idle1';
+          if (up > 10 && st.fx.length < 4) addFx(st, now, cx + (Math.random() - 0.5) * w, GROUND - h - lift, NOTE, 0, -8, 900, 2);
         } else {
           // the ball bounces back and forth, the pet jumps after it
           const bx = tx + Math.round(Math.sin(at / 260) * 6);
-          const by = GROUND - 7 - Math.abs(Math.round(Math.sin(at / 180) * 10));
+          const by = GROUND - TOY.ball.length + 1 - Math.abs(Math.round(Math.sin(at / 180) * 10));
           lcd.sprite(TOY.ball, bx, by);
           lift = Math.abs(Math.round(Math.sin(at / 230) * 4));
           frame = lift > 1 ? 'happy' : 'idle0';
