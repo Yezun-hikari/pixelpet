@@ -139,8 +139,6 @@
   --sh-lo: #a7392b;
   --sh-print: #4a150f;
   --sh-sel: #ffe6d8;
-  --speck-l: #ffd9c9;
-  --speck-d: #9c2f22;
   --key-hi: #fff6dc;
   --key-a: #ffe39a;
   --key-b: #f3c24f;
@@ -160,8 +158,6 @@
   --sh-lo: #357f68;
   --sh-print: #123d31;
   --sh-sel: #e7fbf3;
-  --speck-l: #ecfff7;
-  --speck-d: #2f7560;
   --key-hi: #fff1ec;
   --key-a: #ffb7a6;
   --key-b: #ee7a65;
@@ -181,8 +177,6 @@
   --sh-lo: #2f5e9a;
   --sh-print: #112a50;
   --sh-sel: #e8f2ff;
-  --speck-l: #eef6ff;
-  --speck-d: #2b558c;
   --key-hi: #fffbe6;
   --key-a: #ffe7a0;
   --key-b: #f2c446;
@@ -202,8 +196,6 @@
   --sh-lo: #5c4a9b;
   --sh-print: #271a55;
   --sh-sel: #f3eeff;
-  --speck-l: #f6f1ff;
-  --speck-d: #54428f;
   --key-hi: #effff8;
   --key-a: #bdeed9;
   --key-b: #7fd2b2;
@@ -223,8 +215,6 @@
   --sh-lo: #a97810;
   --sh-print: #452e02;
   --sh-sel: #fff7d8;
-  --speck-l: #fff6d4;
-  --speck-d: #9a6b08;
   --key-hi: #fff1ec;
   --key-a: #ffb7a6;
   --key-b: #ee7a65;
@@ -244,8 +234,6 @@
   --sh-lo: #978e80;
   --sh-print: #3a342d;
   --sh-sel: #fffdf8;
-  --speck-l: #ffffff;
-  --speck-d: #a49a8b;
   --key-hi: #fff0ec;
   --key-a: #ffb3a4;
   --key-b: #ea715d;
@@ -265,8 +253,6 @@
   --sh-lo: #1b1c26;
   --sh-print: #ece6d6;
   --sh-sel: #35384b;
-  --speck-l: #8d92a8;
-  --speck-d: #14151c;
   --key-hi: #fff3e4;
   --key-a: #ffcf9f;
   --key-b: #f19a58;
@@ -484,9 +470,16 @@ canvas.lcd {
 .ach-reward .ico {
   color: var(--gold);
 }
+.coin-ico {
+  display: flex;
+  align-items: center;
+}
 .coin-ico .ico {
   width: 22px;
   height: 22px;
+}
+.coins .n {
+  line-height: 1;
 }
 .coins.bump {
   animation: bump 0.5s var(--ease-spring);
@@ -670,21 +663,6 @@ main {
 }
 .egg-body {
   fill: url(#pp-body);
-}
-.egg-speckle {
-  fill: url(#pp-speckle);
-  opacity: 0.75;
-}
-.sp-l {
-  fill: var(--speck-l);
-}
-.sp-d {
-  fill: var(--speck-d);
-  opacity: 0.7;
-}
-.sp-m {
-  fill: var(--sh-print);
-  opacity: 0.14;
 }
 .egg-rim {
   fill: url(#pp-rim);

@@ -589,27 +589,15 @@ function svgEl(tag: string, attrs: Record<string, string | number>, ...kids: SVG
   return e;
 }
 
-/** The molded shell: matte egg with speckles and a seam, key ring, recessed LCD bezel and key wells. */
+/** The molded shell: matte egg with a seam, key ring, recessed LCD bezel and key wells. */
 function shellSvg(): SVGElement {
   const stop = (o: number, cls: string) => svgEl('stop', { offset: o, class: cls });
-  const speckle = svgEl(
-    'pattern',
-    { id: 'pp-speckle', width: 9, height: 9, patternUnits: 'userSpaceOnUse' },
-    svgEl('circle', { cx: 1.5, cy: 2, r: 0.32, class: 'sp-l' }),
-    svgEl('circle', { cx: 6.2, cy: 1.1, r: 0.22, class: 'sp-d' }),
-    svgEl('circle', { cx: 4.1, cy: 5.3, r: 0.28, class: 'sp-l' }),
-    svgEl('circle', { cx: 8.1, cy: 7.4, r: 0.3, class: 'sp-d' }),
-    svgEl('circle', { cx: 2.4, cy: 8.2, r: 0.2, class: 'sp-l' }),
-    // our printed motif: tiny pixel plus signs
-    svgEl('path', { d: 'M6.9 4.3h.5v-.5h.5v.5h.5v.5h-.5v.5h-.5v-.5h-.5z', class: 'sp-m' }),
-  );
   const defs = svgEl(
     'defs',
     {},
     svgEl('radialGradient', { id: 'pp-body', cx: 0.4, cy: 0.32, r: 0.78 }, stop(0, 'st-hi'), stop(0.55, 'st-a'), stop(1, 'st-b')),
     svgEl('radialGradient', { id: 'pp-rim', cx: 0.5, cy: 0.5, r: 0.56 }, stop(0.78, 'st-rim0'), stop(1, 'st-rim1')),
     svgEl('linearGradient', { id: 'pp-bezel', x1: 0, y1: 0, x2: 0, y2: 1 }, stop(0, 'st-bz0'), stop(1, 'st-bz1')),
-    speckle,
   );
   const ks = (['a', 'b', 'c'] as const).map((k) => svgEl('circle', { cx: KEYS[k].cx, cy: KEYS[k].cy + 0.6, r: KEYS[k].r + 1.3, class: 'key-well' }));
   return svgEl(
@@ -621,7 +609,6 @@ function shellSvg(): SVGElement {
     svgEl('rect', { x: 47, y: 4.5, width: 6, height: 3, rx: 1.5, class: 'lug-hole' }),
     svgEl('circle', { cx: 50, cy: 1.2, r: 5.4, class: 'ring' }),
     svgEl('path', { d: EGG_PATH, class: 'egg-body', id: 'pp-egg' }),
-    svgEl('path', { d: EGG_PATH, class: 'egg-speckle' }),
     svgEl('path', { d: EGG_PATH, class: 'egg-rim' }),
     svgEl('path', { d: SEAM_PATH, class: 'egg-seam' }),
     svgEl('rect', { x: BEZEL.x - 1.2, y: BEZEL.y - 1.2, width: BEZEL.w + 2.4, height: BEZEL.h + 2.4, rx: 6.6, class: 'bezel-lip' }),
