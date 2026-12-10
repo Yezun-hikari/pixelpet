@@ -434,7 +434,7 @@ export const ART: Record<FormId, FormArt> = {
       '....#############....',
       '...####.......####...',
     ],
-    face: { eye: 'bead', mouth: 'beak', ex: 6, ey: 5, rx: 12, mx: 8, my: 8, cheeks: [[4, 8], [15, 8]] },
+    face: { eye: 'bead', mouth: 'beak', ex: 6, ey: 4, rx: 12, mx: 8, my: 8, cheeks: [[4, 8], [15, 8]] },
     hat: [10, 0],
     squash: 10,
   },
