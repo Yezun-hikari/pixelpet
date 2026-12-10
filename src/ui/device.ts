@@ -48,6 +48,7 @@ const KEY_INFO: Record<Key, { cap: string; label: string }> = {
   b: { cap: 'OK', label: 'Taste B: OK' },
   c: { cap: 'Zurück', label: 'Taste C: zurück' },
 };
+const IDLE_MS = 125;
 const IDLE_HINT = 'A wählt ein Symbol, B bestätigt, C geht zurück.';
 
 interface MenuItem extends MenuEntry {
@@ -76,6 +77,7 @@ export class Device {
   private readonly scene = newSceneState();
   private raf = 0;
   private iconState = '';
+  private dirty = true;
   private saidAt = 0;
   private idleAt = 0;
 
@@ -91,6 +93,7 @@ export class Device {
         const b = h('button', { type: 'button', class: 'icon', 'data-icon': id, title: ICON_LABEL[id], 'aria-label': ICON_LABEL[id] });
         b.append(h('span', { class: 'icon-glyph' }, icon(id)), h('span', { class: 'icon-label', text: ICON_LABEL[id] }));
         b.addEventListener('click', () => {
+          this.touch();
           sfx.click();
           haptic();
           if (id === 'call') {
@@ -173,20 +176,36 @@ export class Device {
       if (!e.repeat) this.press(k, true);
     });
     window.addEventListener('keyup', (e) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
       const map: Record<string, Key> = { ArrowLeft: 'a', ArrowRight: 'b', '1': 'a', '2': 'b', '3': 'c', Escape: 'c', Backspace: 'c', Enter: 'b' };
       const k = map[e.key];
       if (!k) return;
-      if (k === 'c' || e.key === 'Enter') this.showKey(k, false);
-      else this.press(k, false);
+      this.press(k, false);
     });
   }
 
+  /**
+   * Redraws every frame only while a game or an animation runs (or right after input);
+   * otherwise at a calm ~8 fps, which is plenty for the idle room. Nothing while the tab is hidden.
+   */
   start(): void {
-    const loop = (now: number) => {
-      this.draw(performance.timeOrigin + now);
+    let last = 0;
+    const loop = (t: number) => {
       this.raf = requestAnimationFrame(loop);
+      if (document.hidden) return;
+      const now = performance.timeOrigin + t;
+      const busy = this.mode.kind === 'game' || this.anim !== null;
+      if (!busy && !this.dirty && now - last < IDLE_MS) return;
+      last = now;
+      this.dirty = false;
+      this.draw(now);
     };
     this.raf = requestAnimationFrame(loop);
+  }
+
+  /** Redraw on the next frame (input, new message, new animation). */
+  private touch(): void {
+    this.dirty = true;
   }
 
   stop(): void {
@@ -194,6 +213,7 @@ export class Device {
   }
 
   say(text: string): void {
+    this.touch();
     this.saidAt = text ? Date.now() : 0;
     this.msg.textContent = text || IDLE_HINT;
     this.msg.classList.toggle('idle', !text);
@@ -213,6 +233,7 @@ export class Device {
 
   /** Back to the room (e.g. the pet fell asleep or a new save was loaded). */
   reset(): void {
+    this.touch();
     this.mode = { kind: 'room' };
   }
 
@@ -232,6 +253,7 @@ export class Device {
   }
 
   private press(k: Key, down: boolean): void {
+    this.touch();
     this.showKey(k, down);
     if (down) haptic();
     const m = this.mode;
@@ -278,6 +300,7 @@ export class Device {
   }
 
   private tap(e: PointerEvent): void {
+    this.touch();
     const r = this.canvas.getBoundingClientRect();
     const x = ((e.clientX - r.left) / r.width) * W;
     const y = ((e.clientY - r.top) / r.height) * H;
@@ -285,11 +308,14 @@ export class Device {
     if (m.kind === 'game') {
       const k = x < W / 2 ? 'a' : 'b';
       m.game.press(k, true, Date.now());
-      const up = () => {
+      const up = (ev: PointerEvent) => {
+        if (ev.pointerId !== e.pointerId) return;
         m.game.press(k, false, Date.now());
         window.removeEventListener('pointerup', up);
+        window.removeEventListener('pointercancel', up);
       };
       window.addEventListener('pointerup', up);
+      window.addEventListener('pointercancel', up);
       this.checkGame();
     } else if (m.kind === 'menu') {
       const row = menuRowAt(y, m.index, m.items.length);
@@ -452,23 +478,53 @@ export class Device {
   }
 }
 
+interface MiniEntry {
+  canvas: HTMLCanvasElement;
+  draw: (now: number) => void;
+  seen: boolean;
+}
+const minis = new Set<MiniEntry>();
+let miniRaf = 0;
+let miniLast = 0;
+
+/** One shared, throttled (~8 fps) loop for all mini LCDs; draws only connected, visible ones and drops removed ones. */
+function miniLoop(t: number): void {
+  miniRaf = minis.size ? requestAnimationFrame(miniLoop) : 0;
+  if (document.hidden || t - miniLast < IDLE_MS) return;
+  miniLast = t;
+  const now = performance.timeOrigin + t;
+  const vh = window.innerHeight;
+  for (const m of minis) {
+    if (!m.canvas.isConnected) {
+      if (m.seen) minis.delete(m);
+      continue;
+    }
+    m.seen = true;
+    const r = m.canvas.getBoundingClientRect();
+    if (r.bottom < 0 || r.top > vh || r.width === 0) continue;
+    m.draw(now);
+  }
+}
+
 /** A small, animated LCD of another pet (visits, friends list). */
 export function miniLcd(look: Look, scale = 4): { el: HTMLElement; stop: () => void } {
   const canvas = h('canvas', { class: 'lcd mini', role: 'img', 'aria-label': 'Haustier' });
   const el = h('div', { class: 'mini-screen' }, canvas, h('div', { class: 'glass', 'aria-hidden': 'true' }));
   const lcd = new Lcd(canvas, scale);
-  const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const st = newSceneState();
-  let raf = 0;
-  const loop = (t: number) => {
-    // reduced motion: a single still frame
-    const now = still ? 0 : performance.timeOrigin + t;
+  const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let drawn = false;
+  const draw = (now: number) => {
+    if (still && drawn) return;
+    drawn = true;
     drawVisit(lcd, look, st, now);
     lcd.flush(false);
-    if (!still) raf = requestAnimationFrame(loop);
   };
-  raf = requestAnimationFrame(loop);
-  return { el, stop: () => cancelAnimationFrame(raf) };
+  draw(Date.now());
+  const entry: MiniEntry = { canvas, draw, seen: false };
+  minis.add(entry);
+  if (!miniRaf) miniRaf = requestAnimationFrame(miniLoop);
+  return { el, stop: () => minis.delete(entry) };
 }
 
 export function itemIcon(id: string, scale = 4): HTMLCanvasElement | null {

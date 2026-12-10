@@ -39,9 +39,9 @@ Die zweite Migration (Heirat, wie bei den Handhelds mit Verbindung):
 
 | Tabelle / Funktion | Zweck | Zugriff |
 |---|---|---|
-| `tamagotchi_profiles.pet_id` | Id des aktuellen Haustiers (von der Edge Function geschrieben, UUID geprüft) | wie das Profil |
+| `tamagotchi_profiles.pet_id` | Id des aktuellen Haustiers (von der Edge Function geschrieben, UUID geprüft, eindeutig: eine fremde Pet-Id ergibt 409 `pet_taken`) | wie das Profil |
 | `tamagotchi_marriages` | Heiratsanträge und ihr Ausgang (`open`, `accepted`, `declined`, `void`) mit Namen beider Haustiere | nur über die RPCs |
-| `tamagotchi_propose_marriage(to, my_pet, their_pet)` | Antrag: beide Haustiere erwachsen/Senior, nicht in der Tagesstätte, sichtbar, noch nicht verheiratet, Pet-Ids = aktuelle Profile; Antragsteller folgt dem Ziel; max. 3 offene Anträge; einer pro Paar | bestätigte Konten |
+| `tamagotchi_propose_marriage(to, my_pet, their_pet)` | Antrag: beide Haustiere erwachsen/Senior, nicht in der Tagesstätte, sichtbar, noch nicht verheiratet, Pet-Ids = aktuelle Profile; Antragsteller folgt dem Ziel; max. 3 offene und 10 Anträge pro Tag; einer pro Paar; nach einer Ablehnung 24 h Pause für dieses Paar | bestätigte Konten |
 | `tamagotchi_marriage_proposals(my_pet)` | eingehende offene Anträge für genau dieses Haustier (7 Tage gültig, nur solange beide Haustiere noch dieselben sind) | bestätigte Konten |
 | `tamagotchi_accept_marriage(id, my_pet)` | Annehmen: prüft alles erneut (Sperre auf beide Haustiere, damit kein Haustier zweimal heiratet), alle anderen offenen Anträge beider Haustiere verfallen, der Annehmende folgt dem Antragsteller zurück; liefert den Partner | nur das Ziel |
 | `tamagotchi_decline_marriage(id)` | Ablehnen | nur das Ziel |
@@ -61,7 +61,8 @@ Freunde/Besuche/Geschenke inkl. Limits, Gäste und unbestätigte Konten abgewies
 Heirat: Antrag, Annehmen, Ablehnen, falsche/veraltete Pet-Ids (auf beiden Seiten), Kind/Tagesstätte/schon
 verheiratet abgewiesen, Doppelanträge (auch in Gegenrichtung), max. 3 offene Anträge, Ablauf nach 7 Tagen,
 keine direkte Tabellen-/Hilfsfunktions-Rechte, Gäste/unbestätigt/anon abgewiesen, zwei gleichzeitige Annahmen für
-dasselbe Haustier (nur eine gelingt), Cascade.
+dasselbe Haustier (nur eine gelingt), fremde Pet-Id nicht veröffentlichbar und nie blockierend (Heirat an Konto + Pet gebunden),
+Tageslimit trotz wechselnder Pet-Ids, 24-h-Pause nach Ablehnung, Cascade.
 
 ## Grenzen
 

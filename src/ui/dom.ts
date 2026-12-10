@@ -51,7 +51,7 @@ let dialogSeq = 0;
 /** A modal dialog; resolves with the value passed to close(). */
 export function modal<T>(
   build: (close: (v: T) => void) => (Node | null | false)[],
-  opts: { label: string; onCancel: T; wide?: boolean; icon?: IconName },
+  opts: { label: string; onCancel: T; wide?: boolean; icon?: IconName; /** No close button, Escape or backdrop: only an explicit choice closes it. */ explicit?: boolean },
 ): Promise<T> {
   return new Promise((resolve) => {
     const dlg = h('dialog', { class: opts.wide ? 'dialog wide' : 'dialog' });
@@ -77,14 +77,15 @@ export function modal<T>(
     } else dlg.setAttribute('aria-label', opts.label);
     const x = h('button', { type: 'button', class: 'dialog-close', 'aria-label': 'Schließen', title: 'Schließen' }, icon('close'));
     x.addEventListener('click', () => close(opts.onCancel));
-    dlg.append(body, x);
+    dlg.append(body);
+    if (!opts.explicit) dlg.append(x);
     dlg.addEventListener('cancel', (e) => {
       e.preventDefault();
-      close(opts.onCancel);
+      if (!opts.explicit) close(opts.onCancel);
     });
     // click on the backdrop closes like Escape
     dlg.addEventListener('pointerdown', (e) => {
-      if (e.target === dlg) close(opts.onCancel);
+      if (e.target === dlg && !opts.explicit) close(opts.onCancel);
     });
     document.body.append(dlg);
     dlg.showModal();

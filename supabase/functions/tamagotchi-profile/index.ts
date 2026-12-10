@@ -4,7 +4,8 @@
 // Confirmed accounts only. The username comes from the account (app_metadata.username), the pet name goes through
 // the shared nickname filter. { listed: false } hides the profile (friends cannot find or visit it any more).
 // petId (UUID of the current pet, column pet_id of the marriage migration) ties marriage proposals to one pet;
-// missing or malformed → null (that pet cannot marry until a current client publishes it).
+// missing or malformed → null (that pet cannot marry until a current client publishes it). A pet id already used
+// by another account's profile → 409 pet_taken (unique index), so nobody can pose as someone else's pet.
 import { checkNickname } from '../_shared/profanity.ts';
 import { HttpError, serve } from '../_server/http.ts';
 
@@ -72,6 +73,12 @@ serve(async ({ userId, user, body, db }) => {
     updated_at: new Date().toISOString(),
   };
   const { error } = await db.from('tamagotchi_profiles').upsert(row);
-  if (error) throw error;
+  if (error) {
+    // unique pet_id: this pet is already published by another account (e.g. an imported backup)
+    if (error.code === '23505' && row.pet_id && /tamagotchi_profiles_pet\b|\(pet_id\)/.test(`${error.message} ${error.details ?? ''}`)) {
+      throw new HttpError(409, 'pet_taken', 'Dieses Haustier ist schon in einem anderen Konto veröffentlicht.');
+    }
+    throw error;
+  }
   return { ok: true };
 });

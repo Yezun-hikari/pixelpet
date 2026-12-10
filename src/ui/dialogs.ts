@@ -88,7 +88,7 @@ export function choosePet(browser: Game, account: Game): Promise<'browser' | 'ac
         h('div', { class: 'toolbar' }, button('Browser-Haustier übernehmen', () => done('browser')), button('Konto-Haustier behalten', () => done('account'), { class: 'btn primary' })),
       ];
     },
-    { label: 'Haustier wählen', onCancel: 'account', wide: true, icon: 'freunde' },
+    { label: 'Haustier wählen', onCancel: 'account', wide: true, icon: 'freunde', explicit: true },
   );
 }
 

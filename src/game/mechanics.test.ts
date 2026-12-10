@@ -207,3 +207,33 @@ describe('old saves', () => {
     expect(n.pet.burnMin).toBe(0);
   });
 });
+
+describe('review fixes', () => {
+  it('friendship works for usernames like constructor and __proto__', () => {
+    const g = pet('adult');
+    for (const u of ['constructor', 'tostring', '__proto__', 'hasownproperty']) {
+      befriend(g, u, 2, []);
+      befriend(g, u, 1, []);
+      expect(friendLevel(g.friendship[u]).points).toBe(3);
+    }
+    const back = normalize(JSON.parse(JSON.stringify(g)), Date.now())!;
+    expect(Object.getPrototypeOf(back.friendship)).toBeNull();
+    expect(Object.prototype.hasOwnProperty.call(back.friendship, '__proto__')).toBe(true);
+    befriend(back, '__proto__', 1, []);
+    expect(back.friendship['__proto__' as string]).toBe(4);
+    expect(normalize({ ...JSON.parse(JSON.stringify(g)), friendship: { bob: 'x', eve: 2 } }, Date.now())!.friendship).toEqual(Object.assign(Object.create(null), { eve: 2 }));
+  });
+
+  it('a clock going backwards does not simulate any minute twice', () => {
+    const g = pet('adult');
+    const age = g.pet.ageMin;
+    advance(g, at(11)); // +60
+    advance(g, at(10)); // clock back one hour
+    advance(g, at(11, 30)); // only the 30 new minutes count
+    expect(g.pet.ageMin).toBe(age + 90);
+    // a clock that was days in the future and got fixed is accepted
+    advance(g, at(11, 30, 12));
+    advance(g, at(12));
+    expect(g.lastTick).toBe(at(12));
+  });
+});

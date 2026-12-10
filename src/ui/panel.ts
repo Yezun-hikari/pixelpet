@@ -1,7 +1,7 @@
 /** Everything next to / below the device: shop, wardrobe, lexicon, achievements, diary, friends, leaderboard, options. */
 import type { App } from '../app.ts';
 import { H, Lcd, spriteCanvas, W } from '../art/lcd.ts';
-import { drawBackground, drawPet, type Look } from '../art/scene.ts';
+import { drawBackground, drawPet, petPortrait, type Look } from '../art/scene.ts';
 import { PETS, silhouette } from '../art/sprites.ts';
 import * as A from '../game/actions.ts';
 import { ACHIEVEMENTS, FORM_IDS, FORMS, GIFT_ITEMS, ITEM, ITEMS, STAGE_NAME, type ItemKind } from '../game/rules.ts';
@@ -58,6 +58,8 @@ export class Panel {
   private tab: Tab = 'laden';
   private board: Board = 'age_min';
   private stops: (() => void)[] = [];
+  /** Bumped on every render: late network answers for an older render are ignored. */
+  private req = 0;
 
   constructor(private readonly app: App) {
     const list = h('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Bereiche' });
@@ -136,6 +138,7 @@ export class Panel {
     const focusKey = active instanceof HTMLElement && this.body.contains(active) ? active.dataset.focus : undefined;
     this.stops.forEach((s) => s());
     this.stops = [];
+    this.req++;
     const nodes = this[this.tab]();
     this.body.replaceChildren(...nodes);
     this.body.dataset.tab = this.tab;
@@ -172,7 +175,7 @@ export class Panel {
               owned
                 ? kind === 'toy'
                   ? h('span', { class: 'small ok strong', text: 'Gekauft – im Spiel-Menü' })
-                  : button('Im Schrank anziehen', () => this.show('schrank'), { class: 'btn small ghost wide', 'data-focus': `use-${item.id}` })
+                  : button('Anziehen', () => this.show('schrank'), { class: 'btn small ghost wide', 'aria-label': `${item.name} im Schrank anziehen`, 'data-focus': `use-${item.id}` })
                 : price(item.price),
               owned
                 ? null
@@ -195,9 +198,9 @@ export class Panel {
   private itemPreview(id: string, kind: ItemKind): Node {
     if (kind === 'hat' || kind === 'bg') {
       const g = this.app.g;
-      return lookCanvas({ form: previewForm(g), hat: kind === 'hat' ? id : null, bg: kind === 'bg' ? id : null, senior: false }, kind === 'hat' ? 6 : 3, kind === 'hat');
+      return kind === 'hat' ? portrait({ form: previewForm(g), hat: id, bg: null, senior: false }) : lookCanvas({ form: previewForm(g), hat: null, bg: id, senior: false }, 3);
     }
-    return itemIcon(id, 5) ?? h('span');
+    return itemIcon(id, ITEM_SCALE) ?? h('span');
   }
 
   private schrank(): Node[] {
@@ -242,7 +245,7 @@ export class Panel {
         const b = h(
           'button',
           { type: 'button', class: 'tile', 'aria-pressed': String(on), 'data-focus': `${kind}-${id ?? 'none'}` },
-          h('span', { class: 'tile-art' }, lookCanvas(look, kind === 'hat' ? 4 : 2, kind === 'hat')),
+          h('span', { class: `tile-art ${kind}` }, kind === 'hat' ? portrait({ ...look, bg: null }) : lookCanvas(look, 2)),
           h('span', { class: 'tile-name', text: id ? ITEM[id].name : 'Keins' }),
           on ? h('span', { class: 'tile-check' }, icon('check')) : null,
         );
@@ -280,10 +283,8 @@ export class Panel {
     const grid = h('ol', { class: 'grid album' });
     FORM_IDS.forEach((f, i) => {
       const known = g.lexicon.includes(f);
-      const sprite = PETS[f];
-      const w = Math.max(...sprite.map((r) => r.length));
-      const scale = Math.max(2, Math.floor(72 / Math.max(w, sprite.length)));
-      const pic = spriteCanvas(known ? sprite : silhouette(sprite), scale, { color: '#23301f' });
+      const pic = known ? portrait({ form: f, hat: null, bg: null, senior: false }) : spriteCanvas(silhouette(PETS[f]), PORTRAIT_SCALE, { color: '#23301f' });
+      if (!known) pic.classList.add('silhouette');
       grid.append(
         h(
           'li',
@@ -390,14 +391,14 @@ export class Panel {
                 h(
                   'li',
                   { class: 'card ancestor', title: historyText(e) },
-                  h('div', { class: 'item-art' }, lookCanvas({ form: e.form, hat: null, bg: null, senior: false }, 3, true)),
+                  h('div', { class: 'item-art' }, portrait({ form: e.form, hat: null, bg: null, senior: false })),
                   h(
                     'div',
                     {},
                     h('span', { class: 'eyebrow', text: `Generation ${e.generation}` }),
                     h('strong', { text: e.name }),
                     h('p', { class: 'small muted', text: `${FORMS[e.form]?.name ?? '?'} · ${ageText(e)}` }),
-                    h('p', { class: 'small', text: e.cause === 'hochzeit' && e.partner ? `Hat ${e.partner.petName} (von ${e.partner.username}) geheiratet` : CAUSE_TEXT[e.cause] }),
+                    h('p', { class: 'small', text: e.cause === 'hochzeit' && e.partner ? `Hat ${e.partner.petName} (von ${e.partner.username}) geheiratet` : cap(CAUSE_TEXT[e.cause]) }),
                   ),
                 ),
               ),
@@ -488,19 +489,24 @@ export class Panel {
       );
     };
     showProposals(app.proposals);
-    void app.marriageProposals().then(showProposals, () => {});
+    void app.marriageProposals().then((l) => props.isConnected && showProposals(l), () => {});
 
     const list = h('div', { class: 'grid friends' }, h('p', { class: 'muted loading', text: 'Lade Freunde …' }));
     out.push(h('section', { class: 'group' }, h('div', { class: 'group-head' }, h('h3', { text: 'Deine Freunde' })), list));
+    const token = ++this.req;
     void app.social.friends(me).then(
       (friends) => {
+        if (token !== this.req || !list.isConnected) return;
         if (!friends.length) {
           list.replaceChildren(empty('Noch keine Freunde. Füge jemanden über den Benutzernamen hinzu.', 'freunde'));
           return;
         }
         list.replaceChildren(...friends.map((f) => this.friendCard(f, true)));
       },
-      async (e) => list.replaceChildren(h('p', { class: 'error', text: await errorMessage(e, 'Freunde konnten nicht geladen werden.') })),
+      async (e) => {
+        const text = await errorMessage(e, 'Freunde konnten nicht geladen werden.');
+        if (token === this.req) list.replaceChildren(h('p', { class: 'error', text }));
+      },
     );
     return out;
   }
@@ -548,7 +554,7 @@ export class Panel {
     return h(
       'article',
       { class: 'card proposal' },
-      h('span', { class: 'board-art' }, lookCanvas({ form: (PETS[pr.form] ? pr.form : 'egg') as FormId, hat: null, bg: null, senior: false }, 2, true)),
+      h('span', { class: 'board-art' }, petPortrait({ form: (PETS[pr.form] ? pr.form : 'egg') as FormId, hat: null, bg: null, senior: false }, 2)),
       h(
         'div',
         { class: 'proposal-body' },
@@ -602,9 +608,12 @@ export class Panel {
         const sel = h('select', { id: 'gift-item' }, ...giftItems.map((i) => h('option', { value: i, text: `${ITEM[i].name} (${app.g.inventory[i]})` })));
         const sticker = h('select', { id: 'gift-msg' }, ...STICKERS.map((s, i) => h('option', { value: String(i), text: s })));
         const msg = h('p', { role: 'status', class: 'small visit-msg' });
+        let sending = false;
         const send = async () => {
           const item = sel.value;
-          if (!item || !(app.g.inventory[item] > 0)) return;
+          if (sending || !item || !(app.g.inventory[item] > 0)) return;
+          sending = true;
+          sendBtn.disabled = true;
           try {
             await app.social!.sendGift(f.user_id, item, Number(sticker.value));
             app.act(A.giftSent(app.g, item, f.username));
@@ -614,8 +623,12 @@ export class Panel {
           } catch (e) {
             msg.textContent = await errorMessage(e, 'Senden fehlgeschlagen.');
             msg.className = 'small visit-msg error';
+          } finally {
+            sending = false;
+            sendBtn.disabled = false;
           }
         };
+        const sendBtn = button('Schicken', () => void send(), { class: 'btn primary' });
         const remove = async () => {
           if (!(await confirmDialog('Freund entfernen?', `${f.username} aus deiner Freundesliste entfernen?`, 'Entfernen', true))) return;
           try {
@@ -688,7 +701,7 @@ export class Panel {
                   { class: 'gift-row' },
                   h('label', { for: 'gift-item', class: 'field' }, h('span', { class: 'small muted', text: 'Essen' }), sel),
                   h('label', { for: 'gift-msg', class: 'field' }, h('span', { class: 'small muted', text: 'Nachricht' }), sticker),
-                  button('Schicken', () => void send(), { class: 'btn primary' }),
+                  sendBtn,
                 ),
               )
             : !own
@@ -764,7 +777,7 @@ export class Panel {
             'li',
             { class: `${i < 3 ? `top top${i + 1}` : ''}${me ? ' me' : ''}` },
             h('span', { class: 'rank', 'aria-label': `Platz ${i + 1}`, text: String(i + 1) }),
-            h('span', { class: 'board-art' }, lookCanvas({ form: (PETS[r.form] ? r.form : 'egg') as FormId, hat: r.hat, bg: null, senior: false }, 2, true)),
+            h('span', { class: 'board-art' }, petPortrait({ form: (PETS[r.form] ? r.form : 'egg') as FormId, hat: r.hat, bg: null, senior: false }, 2)),
             h('span', { class: 'who' }, h('strong', { text: r.pet_name }), h('span', { class: 'small muted', text: r.username }), me ? h('span', { class: 'me-chip', text: 'Du' }) : null),
             h('span', { class: 'val', text: value(r) }),
           );
@@ -1032,6 +1045,18 @@ function petChips(f: Profile): HTMLElement {
   }
   return h('div', { class: 'chips' }, ...chips.map(([t, c]) => h('span', { class: `chip-s ${c}`, text: t })));
 }
+
+/** One fixed integer scale for all pet pictures on cards (crisp pixels), and for item icons. */
+const PORTRAIT_SCALE = 3;
+const ITEM_SCALE = 4;
+
+function portrait(look: Look): HTMLCanvasElement {
+  const c = petPortrait(look, PORTRAIT_SCALE);
+  c.setAttribute('aria-hidden', 'true');
+  return c;
+}
+
+const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 /** A form to show in previews: the own pet, or the baby while still an egg. */
 function previewForm(g: Game): FormId {

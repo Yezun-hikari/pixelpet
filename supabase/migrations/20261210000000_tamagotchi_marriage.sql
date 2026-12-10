@@ -4,7 +4,8 @@
 --                               is tied to exactly one pet on each side: a new pet (new egg) makes it void.
 -- * tamagotchi_marriages        proposals and their outcome. No direct access, only through the RPCs below:
 --     tamagotchi_propose_marriage(to, my_pet, their_pet)  adult/senior pets, not in daycare, listed; the proposer
---                                                         follows the target; max. 3 open proposals per sender
+--                                                         follows the target; max. 3 open proposals and 10 per day
+--                                                         per sender; after a decline 24 h pause for that pair
 --     tamagotchi_marriage_proposals(my_pet)               incoming open proposals for that pet (valid 7 days)
 --     tamagotchi_accept_marriage(id, my_pet)              both pets move out; returns the partner
 --     tamagotchi_decline_marriage(id)
@@ -15,6 +16,8 @@
 -- Only registered accounts with a confirmed email take part. Account deletion removes everything (ON DELETE CASCADE).
 
 alter table public.tamagotchi_profiles add column pet_id uuid;
+-- a pet id belongs to one account: nobody can publish someone else's pet id and marry "as" that pet
+create unique index tamagotchi_profiles_pet on public.tamagotchi_profiles (pet_id) where pet_id is not null;
 
 create table public.tamagotchi_marriages (
   id bigint generated always as identity primary key,
@@ -40,8 +43,10 @@ create index tamagotchi_marriages_target_all on public.tamagotchi_marriages (tar
 -- one open proposal per pair of pets (either direction); every pet marries at most once
 create unique index tamagotchi_marriages_pair on public.tamagotchi_marriages
   (least(proposer_pet, target_pet), greatest(proposer_pet, target_pet)) where status = 'open';
-create unique index tamagotchi_marriages_once_p on public.tamagotchi_marriages (proposer_pet) where status = 'accepted';
-create unique index tamagotchi_marriages_once_t on public.tamagotchi_marriages (target_pet) where status = 'accepted';
+-- (bound to the owner too: a pet id seen elsewhere can never block someone else's pet)
+create unique index tamagotchi_marriages_once_p on public.tamagotchi_marriages (proposer, proposer_pet) where status = 'accepted';
+create unique index tamagotchi_marriages_once_t on public.tamagotchi_marriages (target, target_pet) where status = 'accepted';
+create index tamagotchi_marriages_declined on public.tamagotchi_marriages (proposer, target, decided_at) where status = 'declined';
 
 alter table public.tamagotchi_marriages enable row level security;
 revoke all on public.tamagotchi_marriages from public, anon, authenticated;
@@ -57,7 +62,7 @@ language sql stable security definer set search_path = '' as $$
     )
     and not exists (
       select 1 from public.tamagotchi_marriages
-       where status = 'accepted' and (proposer_pet = p_pet or target_pet = p_pet)
+       where status = 'accepted' and ((proposer = p_user and proposer_pet = p_pet) or (target = p_user and target_pet = p_pet))
     )
 $$;
 revoke execute on function public.tamagotchi_marriage_ready(uuid, uuid) from public, anon, authenticated;
@@ -86,6 +91,16 @@ begin
   end if;
   if not exists (select 1 from public.tamagotchi_friends where user_id = me and friend_id = p_to) then
     raise exception 'Füge das Haustier zuerst als Freund hinzu.' using errcode = 'check_violation', hint = 'tamagotchi_not_friends';
+  end if;
+  if (select count(*) from public.tamagotchi_marriages where proposer = me and created_at > now() - interval '1 day') >= 10 then
+    raise exception 'Höchstens 10 Heiratsanträge am Tag.' using errcode = 'check_violation', hint = 'tamagotchi_quota';
+  end if;
+  if exists (
+    select 1 from public.tamagotchi_marriages
+     where proposer = me and target = p_to and status = 'declined' and decided_at > now() - interval '1 day'
+  ) then
+    raise exception 'Dein letzter Antrag wurde abgelehnt. Warte einen Tag, bevor du es noch einmal versuchst.'
+      using errcode = 'check_violation', hint = 'tamagotchi_cooldown';
   end if;
   -- proposals of an earlier pet of mine, and expired ones, no longer count
   update public.tamagotchi_marriages set status = 'void', decided_at = now()

@@ -361,3 +361,22 @@ describe('two open devices', () => {
     expect((db.rows.get('u1')!.state as Game).coins).toBe(4242);
   });
 });
+
+describe('import', () => {
+  it('an old backup does not marry a second time', async () => {
+    const db = new FakeDb();
+    const adult = hatchedGame('Bobo');
+    adult.pet.stage = 'adult';
+    adult.pet.form = 'pino';
+    db.rows.set('u1', { state: adult, rev: 1 });
+    const { sync } = setup({ db });
+    await sync.setAccount(active());
+    const backup = JSON.parse(JSON.stringify(sync.game)) as Game;
+    const op = { id: 'marriage:3', kind: 'marry' as const, pet: adult.pet.id, partner: { username: 'bob', petName: 'Lumi', form: 'pino' as const } };
+    expect(sync.mail(op)).not.toBeNull();
+    sync.replace(backup);
+    expect(sync.game.pet.stage).toBe('adult');
+    expect(sync.mail(op)).toBeNull(); // the next poll lists the marriage again
+    expect(sync.game.pet.name).toBe('Bobo');
+  });
+});
