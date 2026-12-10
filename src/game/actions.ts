@@ -305,7 +305,7 @@ export function dailyBonus(g: Game, now: number): GameEvent[] {
   const yesterday = addDays(today, -1); // not now − 24 h: days around daylight saving have 23 or 25 hours
   g.bonusStreak = g.bonusDay === yesterday ? g.bonusStreak + 1 : 1;
   g.bonusDay = today;
-  earn(g, DAILY_BONUS + Math.min(g.bonusStreak - 1, 6) * 2, `Tagesbonus (Tag ${g.bonusStreak})`, ev);
+  earn(g, DAILY_BONUS + Math.min(g.bonusStreak - 1, 6) * 2, `Tagesbonus, Tag ${g.bonusStreak}`, ev);
   if (g.bonusStreak >= 7) unlock(g, 'treue7', ev);
   touch(g);
   return ev;
