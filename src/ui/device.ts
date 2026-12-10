@@ -484,7 +484,8 @@ export class Device {
   private idleLine(g: Game, now: number): void {
     if (now - this.idleAt < 1000 || Date.now() - this.saidAt < 12_000) return;
     this.idleAt = now;
-    const text = this.selected >= 0 && this.mode.kind === 'room' ? '' : nextNeed(g.pet, g);
+    // mostly what the pet needs; every third slot of 8 s the controls (incl. the clock on C)
+    const text = (this.selected >= 0 && this.mode.kind === 'room') || Math.floor(now / 8000) % 3 === 2 ? '' : nextNeed(g.pet, g);
     const line = text || IDLE_HINT;
     if (this.msg.textContent === line && this.msg.classList.contains('idle')) return;
     this.msg.textContent = line;

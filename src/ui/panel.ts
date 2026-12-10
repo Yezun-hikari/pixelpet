@@ -1048,7 +1048,7 @@ function petChips(f: Profile): HTMLElement {
 
 /** One fixed integer scale for all pet pictures on cards (crisp pixels), and for item icons. */
 const PORTRAIT_SCALE = 3;
-const ITEM_SCALE = 4;
+const ITEM_SCALE = 5;
 
 function portrait(look: Look): HTMLCanvasElement {
   const c = petPortrait(look, PORTRAIT_SCALE);

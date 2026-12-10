@@ -2,7 +2,11 @@
 import {
   DAILY_BONUS,
   DAY,
+  DISCIPLINE_SCOLD,
   FRIEND_LEVELS,
+  GAME_MAX_COINS,
+  GAMES_COUNTED,
+  GAMES_FULL_REWARD,
   ITEM,
   MARRIAGE_COINS,
   MARRIAGE_DISCIPLINE,
@@ -135,7 +139,7 @@ export function medicine(g: Game): GameEvent[] {
     g.stats.healed++;
     ev.push({ kind: 'heal' });
     log(g, Date.now(), `${p.name} ist wieder gesund.`);
-  } else ev.push({ kind: 'refuse', why: 'Noch eine Dosis nötig.' });
+  } else ev.push({ kind: 'info', text: `Das hilft schon. Noch ${p.sick} ${p.sick === 1 ? 'Dosis' : 'Dosen'} nötig.` });
   touch(g);
   return ev;
 }
@@ -155,8 +159,9 @@ export function scold(g: Game): GameEvent[] {
   if (!canInteract(g, ev) || !awake(g, ev)) return ev;
   if (p.whim) {
     p.whim = false;
-    p.discipline = clamp(p.discipline + 25);
+    p.discipline = clamp(p.discipline + DISCIPLINE_SCOLD);
     ev.push({ kind: 'happy' });
+    ev.push({ kind: 'info', text: `${p.name} hat verstanden! Disziplin ${Math.round(p.discipline)} %` });
     log(g, Date.now(), `${p.name} hat sich benommen. Disziplin: ${Math.round(p.discipline)} %`);
   } else {
     p.happy = clamp(p.happy - 15);
@@ -180,24 +185,36 @@ export function praise(g: Game): GameEvent[] {
   } else {
     p.happy = clamp(p.happy + 5);
     ev.push({ kind: 'happy' });
+    ev.push({ kind: 'info', text: `${p.name} freut sich.` });
   }
   touch(g);
   return ev;
 }
 
-/** Result of a minigame. */
+/**
+ * Result of a minigame. Only the first GAMES_FULL_REWARD games of a day pay the full coins (then 1 coin), and only
+ * the first GAMES_COUNTED count for secret forms and the spiel50 achievement – so they take several days.
+ */
 export function playResult(g: Game, won: boolean, coins: number): GameEvent[] {
   const ev: GameEvent[] = [];
   const p = g.pet;
+  const today = localDay(g.lastTick);
+  if (g.gamesToday[0] !== today) g.gamesToday = [today, 0];
+  const n = ++g.gamesToday[1];
   p.happy = clamp(p.happy + (won ? 25 : 10));
   p.hunger = clamp(p.hunger - 5);
   p.weight = Math.max(1, p.weight - 1);
-  p.games++;
   g.stats.gamesPlayed++;
-  if (won) {
-    g.stats.gamesWon++;
-    if (g.stats.gamesWon >= 50) unlock(g, 'spiel50', ev);
+  if (n <= GAMES_COUNTED) {
+    p.games++;
+    if (won) {
+      g.stats.gamesWon++;
+      if (g.stats.gamesWon >= 50) unlock(g, 'spiel50', ev);
+    }
   }
+  const pay = Math.max(0, Math.min(GAME_MAX_COINS, Math.floor(coins)));
+  coins = n <= GAMES_FULL_REWARD ? pay : Math.min(pay, 1);
+  if (n === GAMES_FULL_REWARD + 1) ev.push({ kind: 'info', text: `${p.name} ist schon ganz erschöpft vom Spielen – heute gibt es nur noch 1 Münze pro Spiel.` });
   earn(g, coins, won ? 'Spiel gewonnen' : 'Spiel', ev);
   ev.push({ kind: won ? 'happy' : 'sad' });
   touch(g);
@@ -228,6 +245,7 @@ export function useToy(g: Game, id: string, now: number): GameEvent[] {
   p.happy = clamp(p.happy + (item.happy ?? 0));
   p.weight = Math.max(1, p.weight + (item.weight ?? 0));
   ev.push({ kind: 'happy' });
+  ev.push({ kind: 'info', text: `${p.name} spielt mit dem ${item.name}.` });
   touch(g);
   return ev;
 }

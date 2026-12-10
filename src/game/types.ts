@@ -80,6 +80,10 @@ export interface Pet {
   snackLoad: number;
   /** Awake minutes since the weight last went down by itself (metabolism). */
   burnMin: number;
+  /** Awake minutes since the pet woke up (the first hours are calmer). */
+  awakeMin: number;
+  /** Whims in the current stage (child and teen get at least one). */
+  whims: number;
 
   /** Toy id → sim time (ms) of the last use (cooldown). */
   toyUsed: Record<string, number>;
@@ -152,6 +156,8 @@ export interface Game {
   bonusStreak: number;
   /** Visit rewards collected today: [date, count]. */
   visitRewards: [string, number];
+  /** Minigames played today: [date, count] (rewards and counters drop after a few). */
+  gamesToday: [string, number];
   /** Friendship points per friend's username (visits and gifts in both directions). */
   friendship: Record<string, number>;
   /** Ids of mailbox deliveries (gifts, visits, marriages) already applied – never twice (see online/sync.ts). */
@@ -174,6 +180,7 @@ export type GameEvent =
   | { kind: 'gone'; cause: EndCause }
   | { kind: 'marry'; partner: Partner }
   | { kind: 'egg'; parents?: [string, string] }
+  | { kind: 'info'; text: string }
   | { kind: 'eat'; item: string }
   | { kind: 'refuse'; why: string }
   | { kind: 'happy' }

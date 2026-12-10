@@ -17,8 +17,8 @@ export const weightText = (p: Pet): string => `${weightGrams(p)} g`;
 
 export const overweight = (p: Pet): boolean => hatched(p) && p.weight > BASE_WEIGHT[p.stage] + OVERWEIGHT;
 
-/** The call symbol should blink (needs care or a whim), not while in daycare. */
-export const calling = (g: Game): boolean => !g.daycare && hatched(g.pet) && (needsCare(g.pet) || g.pet.whim);
+/** The call symbol should blink (needs care, a whim or sickness), not while in daycare. */
+export const calling = (g: Game): boolean => !g.daycare && hatched(g.pet) && (needsCare(g.pet) || g.pet.whim || (g.pet.sick > 0 && !g.pet.asleep));
 
 /** Short reason for the history / ancestor gallery. */
 export const CAUSE_TEXT: Record<EndCause, string> = {
@@ -60,6 +60,7 @@ export function nextNeed(p: Pet, g?: Game): string {
   if (p.poop >= 2) return 'Hier muss dringend geputzt werden.';
   if (p.happy <= 0) return `${p.name} ist traurig – spiel mit ihm!`;
   if (p.whim) return `${p.name} hat eine Laune – schimpfen hilft.`;
+  if (!p.lightsOn) return `Es ist dunkel – mach das Licht an, sonst wird ${p.name} schneller traurig.`;
   if (p.poop) return 'Ein Häufchen wartet aufs Wegmachen.';
   if (p.hunger <= 25) return `${p.name} bekommt Hunger.`;
   if (p.happy <= 25) return `${p.name} langweilt sich.`;

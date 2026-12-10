@@ -29,7 +29,7 @@ const banner = h('div', { class: 'banner', role: 'status' });
 const play = h('div', { class: 'play' }, app.device.el, banner);
 const root = document.querySelector<HTMLElement>('#app')!;
 root.append(play, panel.el);
-let bannerKey = '';
+let bannerKey: string | null = null;
 
 let lastCoins = -1;
 function renderHeader(): void {

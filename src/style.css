@@ -2818,3 +2818,7 @@ dl.facts dd {
 canvas.portrait {
   image-rendering: pixelated;
 }
+.item-art.food,
+.item-art.toy {
+  height: 104px;
+}

@@ -63,8 +63,9 @@ export class App {
       clean: () => this.act(A.clean(this.g)),
       medicine: () => this.act(A.medicine(this.g)),
       light: () => {
-        this.act(A.toggleLight(this.g));
-        if (hatched(this.g.pet)) this.device.say(this.g.pet.lightsOn ? 'Licht an.' : 'Licht aus.');
+        const ev = A.toggleLight(this.g);
+        this.act(ev);
+        if (!ev.some((e) => e.kind === 'refuse')) this.device.say(this.g.pet.lightsOn ? 'Licht an.' : 'Licht aus.');
       },
       scold: () => this.act(A.scold(this.g)),
       praise: () => this.act(A.praise(this.g)),
@@ -203,7 +204,11 @@ export class App {
           break;
         case 'whim':
           sfx.call();
-          this.device.say(`${p.name} ruft – aber eigentlich fehlt nichts. Eine Laune?`);
+          this.device.say(`${p.name} ruft – aber eigentlich fehlt nichts. Eine Laune? Schimpfen hilft.`);
+          this.notify(`${p.name} hat eine Laune – erziehen!`);
+          break;
+        case 'info':
+          this.device.say(e.text);
           break;
         case 'gone':
           this.device.reset();
@@ -310,6 +315,7 @@ export class App {
       if (g.pet.id !== p.id) return;
       if (name) A.rename(g, name);
       g.pet.named = true;
+      log(g, Date.now(), `Das Haustier heißt jetzt ${g.pet.name}.`);
       this.sync.changed(true);
       this.emit(true);
     } finally {

@@ -27,7 +27,17 @@ import {
   SLEEP_HARM,
   STAGE_MIN,
   STAGE_NAME,
+  MORNING_MIN,
+  MORNING_SLOW,
   WEIGHT_BURN,
+  WEIGHT_BURN_FAST,
+  WEIGHT_FAST,
+  WHIM_CHANCE,
+  WHIM_GUARANTEE,
+  WHIM_MAX,
+  DISCIPLINE_IGNORE,
+  DISCIPLINE_PINO,
+  DISCIPLINE_STELLA,
 } from './rules.ts';
 import type { EndCause, FormId, Game, GameEvent, Partner, Pet, Stage } from './types.ts';
 
@@ -84,6 +94,8 @@ export function newPet(generation: number): Pet {
     games: 0,
     snackLoad: 0,
     burnMin: 0,
+    awakeMin: MORNING_MIN,
+    whims: 0,
     toyUsed: {},
     cause: null,
     endedAt: null,
@@ -111,6 +123,7 @@ export function newGame(now: number): Game {
     bonusDay: '',
     bonusStreak: 0,
     visitRewards: ['', 0],
+    gamesToday: ['', 0],
     friendship: friendMap({}),
     mailSeen: [],
     savedAt: now,
@@ -140,6 +153,7 @@ export function normalize(raw: unknown, now: number): Game | null {
     friendship: friendMap(g.friendship),
     mailSeen: arr(g.mailSeen, []),
     visitRewards: Array.isArray(g.visitRewards) && g.visitRewards.length === 2 ? g.visitRewards : base.visitRewards,
+    gamesToday: Array.isArray(g.gamesToday) && g.gamesToday.length === 2 ? g.gamesToday : base.gamesToday,
   } as Game;
 }
 
@@ -243,8 +257,8 @@ export function nextForm(p: Pet): FormId {
       if (p.games >= 60) return 'sprinti';
       if (p.snacks >= 50) return 'mampf';
       const m = p.mistakes + (p.form === 'grummel' ? 2 : 0);
-      if (p.form === 'flitz' && m <= 1 && p.discipline >= 75) return 'stella';
-      if (m <= 3 && p.discipline >= 50) return 'pino';
+      if (p.form === 'flitz' && m <= 1 && p.discipline >= DISCIPLINE_STELLA) return 'stella';
+      if (m <= 3 && p.discipline >= DISCIPLINE_PINO) return 'pino';
       if (m <= 5) return 'blubb';
       if (m <= 9) return 'knurz';
       return 'schlumpi';
@@ -267,12 +281,16 @@ function evolve(g: Game, ev: GameEvent[]): void {
   p.mistakes = 0;
   p.snacks = 0;
   p.games = 0;
+  p.whims = 0;
   p.weight = Math.max(p.weight, BASE_WEIGHT[stage]);
   p.callMin = null;
   discover(g, to, ev);
   if (stage === 'baby') {
     ev.push({ kind: 'hatch' });
-    log(g, g.lastTick, `${p.name} ist geschlüpft!`);
+    // a little hungry, so there is something to do right away
+    p.hunger = 50;
+    p.happy = 75;
+    log(g, g.lastTick, 'Das Ei ist geschlüpft!'); // the name follows after the naming dialog (app.maybeName)
     unlock(g, 'schluepfen', ev);
   } else {
     ev.push({ kind: 'evolve', from, to });
@@ -309,8 +327,13 @@ export function end(g: Game, cause: EndCause, ev: GameEvent[], partner?: Partner
     return;
   }
   ev.push({ kind: 'gone', cause });
-  const why = { hunger: 'hatte zu lange Hunger', krankheit: 'war zu lange krank', alter: 'ist im hohen Alter', hochzeit: 'ist ausgezogen' }[cause];
-  log(g, at, `${p.name} ${why} und ist zu den Sternen gereist.`);
+  const text = {
+    hunger: `${p.name} hatte zu lange Hunger und ist zu den Sternen gereist.`,
+    krankheit: `${p.name} war zu lange krank und ist zu den Sternen gereist.`,
+    alter: `${p.name} ist im hohen Alter zu den Sternen gereist.`,
+    hochzeit: `${p.name} ist ausgezogen.`,
+  }[cause];
+  log(g, at, text);
   if (cause === 'alter') unlock(g, 'sterne', ev);
 }
 
@@ -356,6 +379,7 @@ export function stepMinute(g: Game, ev: GameEvent[]): void {
   } else if (!night && p.asleep) {
     p.asleep = false;
     p.lightsOn = true;
+    p.awakeMin = 0;
     ev.push({ kind: 'wake' });
   }
 
@@ -367,12 +391,14 @@ export function stepMinute(g: Game, ev: GameEvent[]): void {
     }
   } else {
     const dark = !p.lightsOn ? 1.5 : 1;
-    p.hunger = clamp(p.hunger - 100 / drain.hunger);
-    p.happy = clamp(p.happy - (100 / drain.happy) * dark);
+    const morning = p.awakeMin < MORNING_MIN ? MORNING_SLOW : 1;
+    p.awakeMin++;
+    p.hunger = clamp(p.hunger - (100 / drain.hunger) * morning);
+    p.happy = clamp(p.happy - (100 / drain.happy) * dark * morning);
 
     // metabolism: above the base weight of the stage the pet slowly slims down again
     if (p.weight > BASE_WEIGHT[p.stage]) {
-      if (++p.burnMin >= WEIGHT_BURN) {
+      if (++p.burnMin >= (p.weight > BASE_WEIGHT[p.stage] + WEIGHT_FAST ? WEIGHT_BURN_FAST : WEIGHT_BURN)) {
         p.burnMin = 0;
         p.weight = Math.max(BASE_WEIGHT[p.stage], p.weight - 1);
       }
@@ -399,17 +425,24 @@ export function stepMinute(g: Game, ev: GameEvent[]): void {
       }
     }
 
-    // whims: calls without need, answered by scolding
+    // whims: calls without need, answered by scolding. A whim waits for the player (up to WHIM_MAX); child and
+    // teen get at least one per stage, so discipline can always be learned.
     if (p.whim) {
       p.whimMin++;
-      if (p.whimMin >= CALL_GRACE) {
+      if (p.whimMin >= WHIM_MAX) {
         p.whim = false;
-        p.discipline = clamp(p.discipline - 5);
+        p.discipline = clamp(p.discipline - DISCIPLINE_IGNORE);
+        log(g, t, `${p.name} hat sich von selbst beruhigt – aber nichts gelernt.`);
       }
-    } else if (p.stage !== 'senior' && p.discipline < 100 && !needsCare(p) && rand(g) < 1 / 300) {
-      p.whim = true;
-      p.whimMin = 0;
-      ev.push({ kind: 'whim' });
+    } else if (p.stage !== 'senior' && p.discipline < 100 && !needsCare(p) && !p.sick) {
+      const len = STAGE_MIN[p.stage];
+      const due = len !== undefined && p.stage !== 'baby' && p.whims === 0 && p.stageMin >= len * WHIM_GUARANTEE;
+      if (due || rand(g) < WHIM_CHANCE) {
+        p.whim = true;
+        p.whimMin = 0;
+        p.whims++;
+        ev.push({ kind: 'whim' });
+      }
     }
   }
 
