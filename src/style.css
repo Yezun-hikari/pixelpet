@@ -15,9 +15,9 @@
   --fg: #2b2420;
   --fg-2: #4a403a;
   --muted: #6e625a;
-  --accent: #c94a3f; /* white text on it: 4.9:1 */
-  --accent-hover: #b43f35;
-  --accent-soft: #fbe4df;
+  --accent: var(--accent-l, #c94a3f); /* per shell colour, white text on it ≥ 4.5:1 */
+  --accent-hover: color-mix(in srgb, var(--accent) 86%, #000);
+  --accent-soft: color-mix(in srgb, var(--accent) 13%, #fff);
   --accent-fg: #ffffff;
   --gold: #b07a0c;
   --gold-soft: #fbefcf;
@@ -70,9 +70,9 @@
     --fg: #f1ece6;
     --fg-2: #d6cfc8;
     --muted: #aca2ab;
-    --accent: #ff8a7d; /* dark text on it */
-    --accent-hover: #ff9e93;
-    --accent-soft: #3d2629;
+    --accent: var(--accent-d, #ff8a7d); /* dark text on it */
+    --accent-hover: color-mix(in srgb, var(--accent) 85%, #fff);
+    --accent-soft: color-mix(in srgb, var(--accent) 18%, #211e27);
     --accent-fg: #2a1412;
     --gold: #f2c14e;
     --gold-soft: #3a3020;
@@ -90,6 +90,8 @@
 /* ---------- shell colours (data-shell on <html>) ---------- */
 :root,
 [data-shell='koralle'] {
+  --accent-l: #c94a3f;
+  --accent-d: #ff8a7d;
   --sh-hi: #ffc2b3;
   --sh-a: #f4806c;
   --sh-b: #e05f52;
@@ -106,12 +108,14 @@
   --logo-shell: #ef6f5e;
 }
 [data-shell='minze'] {
+  --accent-l: #1f7a62;
+  --accent-d: #6fd6b6;
   --sh-hi: #d4f7ea;
   --sh-a: #7fd8bd;
   --sh-b: #4fb699;
   --sh-lo: #2a7d66;
-  --sh-print: rgba(255, 255, 255, 0.95);
-  --sh-print-shadow: rgba(20, 80, 60, 0.5);
+  --sh-print: #1d5c4b;
+  --sh-print-shadow: rgba(255, 255, 255, 0.55);
   --plate: #f7fbf7;
   --plate-ink: #26403a;
   --key-hi: #fff2ee;
@@ -122,12 +126,14 @@
   --logo-shell: #5fc2a6;
 }
 [data-shell='himmel'] {
+  --accent-l: #2f68c0;
+  --accent-d: #86b6ff;
   --sh-hi: #cfe5ff;
   --sh-a: #7fb4f2;
   --sh-b: #4f8ad8;
   --sh-lo: #2c5ba0;
-  --sh-print: rgba(255, 255, 255, 0.95);
-  --sh-print-shadow: rgba(20, 50, 110, 0.5);
+  --sh-print: #21467c;
+  --sh-print-shadow: rgba(255, 255, 255, 0.55);
   --plate: #f6f9fd;
   --plate-ink: #253247;
   --key-hi: #fffbe8;
@@ -138,12 +144,14 @@
   --logo-shell: #5b9be6;
 }
 [data-shell='lavendel'] {
+  --accent-l: #6c4cc0;
+  --accent-d: #bca8ff;
   --sh-hi: #ebe2ff;
   --sh-a: #bba6f2;
   --sh-b: #9479da;
   --sh-lo: #5f48a6;
-  --sh-print: rgba(255, 255, 255, 0.95);
-  --sh-print-shadow: rgba(60, 40, 120, 0.5);
+  --sh-print: #46318a;
+  --sh-print-shadow: rgba(255, 255, 255, 0.55);
   --plate: #faf8fe;
   --plate-ink: #342b4a;
   --key-hi: #f0fff9;
@@ -154,6 +162,8 @@
   --logo-shell: #a68ae0;
 }
 [data-shell='sonne'] {
+  --accent-l: #94600a;
+  --accent-d: #f2c14e;
   --sh-hi: #fff4c4;
   --sh-a: #fad671;
   --sh-b: #efb63f;
@@ -170,6 +180,8 @@
   --logo-shell: #f2c14e;
 }
 [data-shell='perle'] {
+  --accent-l: #8a5a44;
+  --accent-d: #e8b8a0;
   --sh-hi: #ffffff;
   --sh-a: #f4f0e9;
   --sh-b: #ddd6cb;
@@ -186,6 +198,8 @@
   --logo-shell: #ddd6cb;
 }
 [data-shell='nacht'] {
+  --accent-l: #4a5070;
+  --accent-d: #aab2dc;
   --sh-hi: #7a7f94;
   --sh-a: #4b4f61;
   --sh-b: #333644;
@@ -741,13 +755,13 @@ main {
   position: absolute;
   top: 1cqw;
   right: 22%;
-  width: 1.9cqw;
-  height: 1.9cqw;
+  width: 2.6cqw;
+  height: 2.6cqw;
   border-radius: 50%;
-  background: var(--key-b);
+  background: #e8553f;
   box-shadow:
-    0 0 0 0.5cqw var(--plate),
-    inset 0 -0.3cqw 0 rgba(0, 0, 0, 0.18);
+    0 0 0 0.45cqw var(--plate-ink),
+    0 0 0 0.9cqw var(--plate);
 }
 /* selected with A: printed in reverse, like a lit segment */
 .icon.selected {
@@ -759,7 +773,9 @@ main {
   opacity: 1;
 }
 .icon.selected::after {
-  box-shadow: 0 0 0 0.5cqw var(--plate-ink);
+  box-shadow:
+    0 0 0 0.45cqw var(--plate),
+    0 0 0 0.9cqw var(--plate-ink);
 }
 /* the call icon */
 .icon[data-icon='call'] {
@@ -1163,19 +1179,22 @@ main {
   position: relative;
   display: grid;
   place-items: center;
-  aspect-ratio: 16 / 10;
+  height: 132px;
   border-radius: 12px;
   background: var(--tile-lcd);
   box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.18);
   overflow: hidden;
 }
 .item-art canvas.pix {
-  position: absolute;
-  inset: 0;
-  margin: auto;
+  /* one integer scale for all icons: shown at natural size */
   width: auto;
-  height: min(48%, 76px);
-  max-width: 70%;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+}
+.item-art.hat,
+.card.ancestor .item-art {
+  place-items: end center;
 }
 .item-art canvas.lcd {
   width: 100%;
@@ -1368,6 +1387,17 @@ main {
   width: 100%;
   height: auto;
 }
+.tile-art.hat {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  height: 112px;
+}
+.tile-art.hat canvas {
+  width: auto;
+  max-width: 100%;
+  max-height: 100%;
+}
 .tile-check {
   position: absolute;
   top: 2px;
@@ -1453,8 +1483,11 @@ ul.stock li {
 }
 .slot-art {
   position: relative;
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 8px;
+  overflow: hidden;
   width: 100%;
   aspect-ratio: 1;
   margin: 2px 0 6px;
@@ -1463,11 +1496,11 @@ ul.stock li {
   box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.16);
 }
 .slot-art canvas {
-  position: absolute;
-  inset: 0;
-  margin: auto;
-  max-width: 76%;
-  max-height: 76%;
+  max-width: 100%;
+  max-height: 100%;
+}
+.slot-art canvas.silhouette {
+  margin-bottom: 6px; /* same padding as the portraits */
 }
 .slot-q {
   position: absolute;
@@ -1739,7 +1772,8 @@ ol.timeline::before {
 }
 .card.ancestor .item-art {
   flex: none;
-  width: 84px;
+  width: 116px;
+  height: 116px;
 }
 .card.ancestor strong {
   display: block;
@@ -2755,6 +2789,8 @@ dl.facts dd {
 }
 .btn.wide {
   flex: 1;
+  min-width: 0;
+  white-space: normal;
 }
 .pet-card .mini-screen {
   align-self: center;
@@ -2767,4 +2803,18 @@ dl.facts dd {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     width: 100%;
   }
+}
+
+/* phone: 4 + 3 shell colours */
+@container panel (max-width: 460px) {
+  .swatches {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+/* the banner already says it: no speech bubble below the device then */
+.play.has-banner .bubble {
+  display: none;
+}
+canvas.portrait {
+  image-rendering: pixelated;
 }
