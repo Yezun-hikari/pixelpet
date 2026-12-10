@@ -62,7 +62,7 @@ export interface Look {
 }
 
 /** Bottom row of the pet's feet in the room. */
-export const GROUND = 43;
+export const GROUND = 40;
 
 const ease = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
@@ -146,8 +146,8 @@ export function drawBackground(lcd: Lcd, bg: string | null, t: number): void {
       const hill = Math.round(33 + Math.sin(x / 9) * 2 + Math.sin(x / 4 + 1) * 0.6);
       lcd.px(x, hill, 2);
     }
-    for (let x = 0; x < W; x++) if (hash(x, 9) < 0.35) lcd.px(x, 46 - (hash(x, 3) < 0.5 ? 1 : 0), 2);
-    for (const fx of [6, 27, 57]) lcd.sprite(['.#.', '#.#', '.#.', '.#.'], fx, 38, { value: 2 });
+    for (let x = 0; x < W; x += 3) if (hash(x, 9) < 0.5) lcd.px(x, 45 - (hash(x, 3) < 0.5 ? 1 : 0), 2);
+    for (const fx of [6, 57]) lcd.sprite(['.#.', '#.#', '.#.', '.#.'], fx, 37, { value: 2 });
   } else if (bg === 'wellen') {
     // sun, birds, sea
     lcd.sprite(['.###.', '#####', '#####', '#####', '.###.'], 6, 5, { value: 2 });
@@ -265,10 +265,10 @@ function bitten(s: Sprite, bites: number): Sprite {
 
 function drawPoops(lcd: Lcd, n: number, now: number, dark: boolean, clipX = W): void {
   const spots: [number, number][] = [
-    [56, 37],
-    [48, 37],
-    [56, 29],
-    [48, 29],
+    [56, GROUND - 6],
+    [48, GROUND - 6],
+    [56, GROUND - 14],
+    [48, GROUND - 14],
   ];
   for (let i = 0; i < Math.min(n, spots.length); i++) {
     const [x, y] = spots[i];
@@ -643,4 +643,23 @@ export function drawVisit(lcd: Lcd, look: Look, st: SceneState, now: number): vo
   const sw = Math.round(w * 0.7);
   for (let i = 0; i < sw; i++) lcd.px(Math.round(pos.x - sw / 2) + i, GROUND + 1, 2);
   drawPetAt(lcd, look, pos.x, GROUND - (pos.walking && Math.floor(now / 220) % 2 ? 1 : 0), frame, st.dir < 0);
+}
+
+/**
+ * A small portrait canvas of a pet (friend cards, ancestors, leaderboard): only the area around the pet, in the LCD
+ * look, with hat and cane. `scale` = device pixels per LCD pixel.
+ */
+export function petPortrait(look: Look, scale = 3, frame: FrameName = 'idle0'): HTMLCanvasElement {
+  const { w, h } = petSize(look.form);
+  const hatH = look.hat && HATS[look.hat] && look.form !== 'egg' ? Math.max(0, HATS[look.hat].length - 1 - petFrame(look.form, frame).hat[1]) : 0;
+  const cane = look.senior && look.form !== 'egg' ? 3 : 0;
+  const pw = w + 4 + cane;
+  const ph = h + 4 + hatH;
+  const c = document.createElement('canvas');
+  const lcd = new Lcd(c, scale, pw, ph);
+  lcd.clear();
+  drawPet(lcd, look, 2, 2 + hatH, frame, false);
+  lcd.flush(false);
+  c.className = 'pix portrait';
+  return c;
 }

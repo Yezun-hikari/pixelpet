@@ -23,7 +23,7 @@ const DEFAULTS = {
   bg: '#b9c79c',
   on: '#23301f',
   half: 'rgba(35,48,31,0.40)',
-  ghost: 'rgba(35,48,31,0.07)',
+  ghost: 'rgba(35,48,31,0.045)',
   shadow: 'rgba(35,48,31,0.16)',
 };
 
@@ -35,18 +35,24 @@ export function textWidth(s: string, font: Font = 'big'): number {
 }
 
 export class Lcd {
-  readonly buf = new Uint8Array(W * H);
+  /** Size in LCD pixels (the device screen is W×H; portraits use smaller ones). */
+  readonly w: number;
+  readonly h: number;
+  readonly buf: Uint8Array;
   private readonly ctx: CanvasRenderingContext2D;
   private scale: number;
   private readonly canvas: HTMLCanvasElement;
   private colors = DEFAULTS;
   private colorsAt = -1e9;
 
-  constructor(canvas: HTMLCanvasElement, scale = 6) {
+  constructor(canvas: HTMLCanvasElement, scale = 6, w = W, h = H) {
     this.canvas = canvas;
     this.scale = scale;
-    canvas.width = W * scale;
-    canvas.height = H * scale;
+    this.w = w;
+    this.h = h;
+    this.buf = new Uint8Array(w * h);
+    canvas.width = w * scale;
+    canvas.height = h * scale;
     this.ctx = canvas.getContext('2d')!;
   }
 
@@ -57,14 +63,14 @@ export class Lcd {
   get(x: number, y: number): number {
     x = Math.round(x);
     y = Math.round(y);
-    return x < 0 || y < 0 || x >= W || y >= H ? 0 : this.buf[y * W + x];
+    return x < 0 || y < 0 || x >= this.w || y >= this.h ? 0 : this.buf[y * this.w + x];
   }
 
   px(x: number, y: number, v = 1): void {
     x = Math.round(x);
     y = Math.round(y);
-    if (x < 0 || y < 0 || x >= W || y >= H) return;
-    this.buf[y * W + x] = v;
+    if (x < 0 || y < 0 || x >= this.w || y >= this.h) return;
+    this.buf[y * this.w + x] = v;
   }
 
   /**
@@ -98,7 +104,7 @@ export class Lcd {
   }
 
   textCenter(s: string, y: number, v = 1, font: Font = 'big'): void {
-    this.text(s, Math.floor((W - textWidth(s, font)) / 2), y, v, font);
+    this.text(s, Math.floor((this.w - textWidth(s, font)) / 2), y, v, font);
   }
 
   rect(x: number, y: number, w: number, h: number, v = 1, fill = false): void {
@@ -145,8 +151,8 @@ export class Lcd {
   invert(x: number, y: number, w: number, h: number): void {
     for (let i = x; i < x + w; i++)
       for (let j = y; j < y + h; j++) {
-        if (i < 0 || j < 0 || i >= W || j >= H) continue;
-        const k = j * W + i;
+        if (i < 0 || j < 0 || i >= this.w || j >= this.h) continue;
+        const k = j * this.w + i;
         this.buf[k] = this.buf[k] === 1 ? 0 : this.buf[k] === 0 ? 1 : 2;
       }
   }
@@ -162,7 +168,7 @@ export class Lcd {
       bg: get('--lcd-bg', DEFAULTS.bg),
       on: get('--lcd-on', DEFAULTS.on),
       half: get('--lcd-half', DEFAULTS.half),
-      ghost: get('--lcd-ghost', DEFAULTS.ghost),
+      ghost: get('--lcd-off', DEFAULTS.ghost),
       shadow: get('--lcd-shadow', DEFAULTS.shadow),
     };
     return this.colors;
@@ -176,11 +182,11 @@ export class Lcd {
     const el = this.canvas as HTMLCanvasElement & { clientWidth?: number };
     const cw = el.clientWidth ?? 0;
     if (!cw || typeof window === 'undefined') return;
-    const want = Math.max(2, Math.min(24, Math.round((cw * (window.devicePixelRatio || 1)) / W)));
+    const want = Math.max(2, Math.min(24, Math.round((cw * (window.devicePixelRatio || 1)) / this.w)));
     if (want === this.scale) return;
     this.scale = want;
-    this.canvas.width = W * want;
-    this.canvas.height = H * want;
+    this.canvas.width = this.w * want;
+    this.canvas.height = this.h * want;
   }
 
   /** Paints the buffer. `dark` = lights off: dark screen, the pixels glow faintly. */
@@ -193,12 +199,12 @@ export class Lcd {
     const sh = Math.max(1, Math.round(scale / 5));
     ctx.globalAlpha = 1;
     ctx.fillStyle = dark ? c.on : c.bg;
-    ctx.fillRect(0, 0, W * scale, H * scale);
+    ctx.fillRect(0, 0, this.w * scale, this.h * scale);
     if (dark) {
       // lights off: everything is dim, the pixels are just visible
-      for (let y = 0; y < H; y++)
-        for (let x = 0; x < W; x++) {
-          const v = buf[y * W + x];
+      for (let y = 0; y < this.h; y++)
+        for (let x = 0; x < this.w; x++) {
+          const v = buf[y * this.w + x];
           ctx.fillStyle = c.bg;
           ctx.globalAlpha = v === 1 ? 0.55 : v === 2 ? 0.22 : 0.035;
           ctx.fillRect(x * scale, y * scale, cell, cell);
@@ -208,16 +214,16 @@ export class Lcd {
     }
     // soft reflection: slightly lighter at the top
     ctx.fillStyle = 'rgba(255,255,255,0.10)';
-    ctx.fillRect(0, 0, W * scale, Math.round((H * scale) / 3));
+    ctx.fillRect(0, 0, this.w * scale, Math.round((this.h * scale) / 3));
     // off pixels (ghosts) and shadows of on pixels
     ctx.fillStyle = c.ghost;
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (!buf[y * W + x]) ctx.fillRect(x * scale, y * scale, cell, cell);
+    for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) if (!buf[y * this.w + x]) ctx.fillRect(x * scale, y * scale, cell, cell);
     ctx.fillStyle = c.shadow;
-    for (let y = 0; y < H; y++)
-      for (let x = 0; x < W; x++) if (buf[y * W + x] === 1) ctx.fillRect(x * scale + sh, y * scale + sh, cell, cell);
-    for (let y = 0; y < H; y++)
-      for (let x = 0; x < W; x++) {
-        const v = buf[y * W + x];
+    for (let y = 0; y < this.h; y++)
+      for (let x = 0; x < this.w; x++) if (buf[y * this.w + x] === 1) ctx.fillRect(x * scale + sh, y * scale + sh, cell, cell);
+    for (let y = 0; y < this.h; y++)
+      for (let x = 0; x < this.w; x++) {
+        const v = buf[y * this.w + x];
         if (!v) continue;
         ctx.fillStyle = v === 1 ? c.on : c.half;
         ctx.fillRect(x * scale, y * scale, cell, cell);

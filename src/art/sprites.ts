@@ -123,7 +123,7 @@ export const EYES: Record<string, Record<EyeState, Sprite> & { brow: Sprite }> =
     sad: ['..##', '##..', '.##.', '.##.'],
     sick: ['##..', '..##', '++++', '.++.'],
     angry: ['#...', '.###', '.###', '.##.'],
-    brow: ['++..'],
+    brow: ['++++', '.+++'],
   },
 };
 
@@ -146,12 +146,12 @@ export const MOUTHS: Record<string, Record<MouthState, Sprite>> = {
     flat: ['.....', '.###.', '.....'],
   },
   snout: {
-    smile: ['.##.', '#..#', '....'],
-    open: ['.##.', '#++#', '.##.'],
-    chew: ['.##.', '####', '....'],
-    frown: ['.##.', '.##.', '#..#'],
-    wavy: ['.##.', '.#.#', '#.#.'],
-    flat: ['.##.', '....', '....'],
+    smile: ['.###.', '#.#.#', '.#.#.'],
+    open: ['.###.', '.#+#.', '.###.'],
+    chew: ['.###.', '.###.', '.....'],
+    frown: ['.###.', '..#..', '.#.#.'],
+    wavy: ['.###.', '.#.#.', '#.#.#'],
+    flat: ['.###.', '..#..', '.###.'],
   },
   beak: {
     smile: ['#####', '.#+#.', '..#..', '.....'],
@@ -319,7 +319,7 @@ export const ART: Record<FormId, FormArt> = {
       '....#########....',
       '....##.....##....',
     ],
-    face: { eye: 'lid', mouth: 'snout', ex: 5, ey: 3, rx: 9, mx: 6, my: 7 },
+    face: { eye: 'lid', mouth: 'snout', ex: 5, ey: 3, rx: 9, mx: 6, my: 7, cheeks: [[4, 7], [11, 7]] },
     hat: [8, 0],
     squash: 8,
   },
@@ -352,10 +352,10 @@ export const ART: Record<FormId, FormArt> = {
   },
   grummel: {
     body: [
-      '#................#',
-      '##..............##',
-      '.#+#..........#+#.',
-      '.#++##########++#.',
+      '........##........',
+      '.......#++#.......',
+      '....####++####....',
+      '..##..........##..',
       '.#..............#.',
       '.#..............#.',
       '.#..............#.',
@@ -371,7 +371,7 @@ export const ART: Record<FormId, FormArt> = {
       '..###........###..',
     ],
     face: { eye: 'mean', mouth: 'fangs', ex: 3, ey: 5, rx: 11, mx: 6, my: 9, idleMouth: 'flat' },
-    hat: [8, 3],
+    hat: [9, 2],
     squash: 10,
   },
   stella: {
@@ -487,7 +487,7 @@ export const ART: Record<FormId, FormArt> = {
     ],
     face: { eye: 'mean', mouth: 'fangs', ex: 4, ey: 5, rx: 13, mx: 7, my: 10, idleMouth: 'flat' },
     hat: [10, 2],
-    squash: 8,
+    squash: 7,
   },
   schlumpi: {
     body: [
@@ -508,9 +508,9 @@ export const ART: Record<FormId, FormArt> = {
       '..#.#++###++#.##+#.#..',
       '.......#..#...........',
     ],
-    face: { eye: 'droop', mouth: 'small', ex: 4, ey: 5, rx: 11, mx: 8, my: 9, idleMouth: 'flat' },
+    face: { eye: 'droop', mouth: 'small', ex: 4, ey: 5, rx: 11, mx: 8, my: 10, idleMouth: 'flat' },
     hat: [9, 0],
-    squash: 9,
+    squash: 8,
   },
   sprinti: {
     body: [
@@ -633,8 +633,13 @@ export function petFrame(form: FormId, frame: FrameName, senior = false): PetFra
     s = stamp(s, eyes[eyeState], f.rx, at(f.ey), true);
     const brow = senior ? eyes.brow : f.brows;
     if (brow) {
-      s = stamp(s, brow, f.ex, at(f.ey) - 2);
-      s = stamp(s, brow, f.rx + eyes.open[0].length - brow[0].length, at(f.ey) - 2, true);
+      // mean eyes carry their brow in the glyph: grey it instead of adding one above
+      const by = at(f.ey) + (f.eye === 'mean' ? 0 : -2);
+      // on a half-tone area (headband, hair) a grey brow would vanish: draw it dark there
+      const onto = (b: Sprite, x: number) => b.map((r, j) => [...r].map((c, i) => (c === '+' && s[by + j]?.[x + i] === '+' ? '#' : c)).join(''));
+      const rxb = f.rx + eyes.open[0].length - brow[0].length;
+      s = stamp(s, onto(brow, f.ex), f.ex, by);
+      s = stamp(s, onto(mirror(brow), rxb), rxb, by);
     }
     const m = MOUTHS[f.mouth][mouthState === 'idle' ? (f.idleMouth ?? 'smile') : mouthState];
     s = stamp(s, m, f.mx, at(f.my));
