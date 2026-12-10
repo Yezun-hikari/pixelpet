@@ -1,18 +1,19 @@
 /**
- * The handheld: LCD with eight icons around it and three buttons.
+ * The handheld: an egg-shaped shell with the LCD, eight printed icons around it and three buttons.
  * A = next (icon / menu entry), B = OK, C = back. Icons and menu rows can also be clicked / tapped directly.
  * Keyboard: ←/→ or 1/2/3 = A/B/C, Enter = B, Escape/Backspace = C.
  */
 import { H, Lcd, spriteCanvas, W } from '../art/lcd.ts';
 import { drawClock, drawMenu, drawStatus, lcdText, menuRowAt, STATUS_PAGES, type MenuEntry } from '../art/screens.ts';
 import { ANIM_MS, drawPet, drawRoom, newSceneState, type Anim, type AnimKind, type Look } from '../art/scene.ts';
-import { FOOD, ICONS, TOY } from '../art/sprites.ts';
+import { FOOD, PETS, TOY } from '../art/sprites.ts';
 import { ITEM } from '../game/rules.ts';
 import { hatched, needsCare } from '../game/sim.ts';
 import type { Game } from '../game/types.ts';
 import { GAMES, type MiniGame, type Result } from '../minigames/games.ts';
 import { h } from './dom.ts';
-import { sfx } from './sound.ts';
+import { icon } from './icons.ts';
+import { haptic, sfx } from './sound.ts';
 
 export interface DeviceHost {
   game(): Game;
@@ -29,6 +30,7 @@ export interface DeviceHost {
 }
 
 type IconId = 'feed' | 'light' | 'play' | 'medicine' | 'clean' | 'status' | 'discipline' | 'call';
+type Key = 'a' | 'b' | 'c';
 const ICON_ORDER: IconId[] = ['feed', 'light', 'play', 'medicine', 'clean', 'status', 'discipline'];
 const ICON_LABEL: Record<IconId, string> = {
   feed: 'Füttern',
@@ -40,16 +42,12 @@ const ICON_LABEL: Record<IconId, string> = {
   discipline: 'Erziehen',
   call: 'Ruf',
 };
-const ICON_SPRITE: Record<IconId, string> = {
-  feed: 'feed',
-  light: 'light',
-  play: 'play',
-  medicine: 'medicine',
-  clean: 'clean',
-  status: 'status',
-  discipline: 'scold',
-  call: 'call',
+const KEY_INFO: Record<Key, { cap: string; label: string }> = {
+  a: { cap: 'Wählen', label: 'Taste A: weiter' },
+  b: { cap: 'OK', label: 'Taste B: OK' },
+  c: { cap: 'Zurück', label: 'Taste C: zurück' },
 };
+const IDLE_HINT = 'A wählt ein Symbol, B bestätigt, C geht zurück.';
 
 interface MenuItem extends MenuEntry {
   run: () => void;
@@ -67,25 +65,31 @@ export class Device {
   private readonly lcd: Lcd;
   private readonly canvas: HTMLCanvasElement;
   private readonly icons = new Map<IconId, HTMLButtonElement>();
+  private readonly keys = new Map<Key, HTMLButtonElement>();
+  private readonly keyDownAt = new Map<Key, number>();
+  private readonly bubble: HTMLElement;
   private readonly msg: HTMLElement;
   private selected = -1;
   private mode: Mode = { kind: 'room' };
   private anim: Anim | null = null;
   private readonly scene = newSceneState();
   private raf = 0;
+  private iconState = '';
 
   constructor(private readonly host: DeviceHost) {
-    this.canvas = h('canvas', { class: 'lcd', role: 'img', 'aria-label': 'Bildschirm' });
+    this.canvas = h('canvas', { class: 'lcd', role: 'img', 'aria-label': 'Bildschirm des Haustiers' });
     this.lcd = new Lcd(this.canvas, 8);
-    this.msg = h('p', { class: 'device-msg', 'aria-live': 'polite' });
+    this.msg = h('p', { class: 'bubble-text idle', text: IDLE_HINT });
+    this.bubble = h('div', { class: 'bubble', role: 'status', 'aria-live': 'polite' }, this.msg);
 
-    const iconRow = (ids: IconId[]) => {
-      const row = h('div', { class: 'icon-row' });
+    const iconRow = (ids: IconId[], pos: string) => {
+      const row = h('div', { class: `icon-row ${pos}` });
       for (const id of ids) {
         const b = h('button', { type: 'button', class: 'icon', 'data-icon': id, title: ICON_LABEL[id], 'aria-label': ICON_LABEL[id] });
-        b.append(spriteCanvas(ICONS[ICON_SPRITE[id]], 3, { color: '#2b2b2b' }), h('span', { text: ICON_LABEL[id] }));
+        b.append(h('span', { class: 'icon-glyph' }, icon(id)), h('span', { class: 'icon-label', text: ICON_LABEL[id] }));
         b.addEventListener('click', () => {
           sfx.click();
+          haptic();
           if (id === 'call') {
             this.explainCall();
             return;
@@ -100,17 +104,27 @@ export class Device {
       return row;
     };
 
-    const key = (label: string, cls: string, k: 'a' | 'b' | 'c', title: string) => {
-      const b = h('button', { type: 'button', class: `key ${cls}`, 'aria-label': title, title });
-      b.append(h('span', { text: label }));
+    const key = (k: Key) => {
+      const info = KEY_INFO[k];
+      const b = h('button', { type: 'button', class: `key k${k}`, 'aria-label': info.label, 'aria-keyshortcuts': { a: '1 ArrowLeft', b: '2 ArrowRight Enter', c: '3 Escape' }[k] });
+      b.append(h('span', { class: 'key-face', 'aria-hidden': 'true', text: k.toUpperCase() }));
+      let pointer: number | null = null;
       b.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 || pointer !== null) return;
         e.preventDefault();
+        pointer = e.pointerId;
         b.setPointerCapture(e.pointerId);
         this.press(k, true);
       });
-      const up = () => this.press(k, false);
+      const up = (e: PointerEvent) => {
+        if (e.pointerId !== pointer) return;
+        pointer = null;
+        this.press(k, false);
+      };
       b.addEventListener('pointerup', up);
       b.addEventListener('pointercancel', up);
+      b.addEventListener('lostpointercapture', up);
+      b.addEventListener('contextmenu', (e) => e.preventDefault());
       // keyboard activation of the focused button
       b.addEventListener('keydown', (e) => {
         if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) {
@@ -120,33 +134,47 @@ export class Device {
           this.press(k, false);
         }
       });
-      return b;
+      this.keys.set(k, b);
+      return h('div', { class: `key-slot s${k}` }, b, h('span', { class: 'key-cap', 'aria-hidden': 'true', text: info.cap }));
     };
 
     this.canvas.addEventListener('pointerdown', (e) => this.tap(e));
 
+    const screen = h('div', { class: 'screen' }, h('div', { class: 'screen-lcd' }, this.canvas, h('div', { class: 'glass', 'aria-hidden': 'true' })));
     this.el = h(
       'section',
-      { class: 'device', 'aria-label': 'Haustier' },
-      h('div', { class: 'shell' }, iconRow(['feed', 'light', 'play', 'medicine']), h('div', { class: 'screen' }, this.canvas), iconRow(['clean', 'status', 'discipline', 'call'])),
-      h('div', { class: 'keys' }, key('A', 'ka', 'a', 'A: weiter'), key('B', 'kb', 'b', 'B: OK'), key('C', 'kc', 'c', 'C: zurück')),
-      this.msg,
+      { class: 'device', 'aria-label': 'Pixelpet-Handheld' },
+      h(
+        'div',
+        { class: 'egg' },
+        h('div', { class: 'lug', 'aria-hidden': 'true' }, h('span', { class: 'ring' })),
+        h('div', { class: 'egg-gloss', 'aria-hidden': 'true' }),
+        h('div', { class: 'face' }, iconRow(['feed', 'light', 'play', 'medicine'], 'top'), screen, iconRow(['clean', 'status', 'discipline', 'call'], 'bottom')),
+        h('div', { class: 'wordmark', 'aria-hidden': 'true' }, h('span', { text: 'Pixelpet' })),
+        h('div', { class: 'keys', role: 'group', 'aria-label': 'Tasten' }, key('a'), key('b'), key('c')),
+        h('div', { class: 'speaker', 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i')),
+      ),
+      this.bubble,
     );
 
     window.addEventListener('keydown', (e) => {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
+      if (e.target instanceof Element && e.target.closest('[role="tablist"], [role="radiogroup"]')) return;
       if (document.querySelector('dialog[open]')) return;
-      const map: Record<string, 'a' | 'b' | 'c'> = { ArrowLeft: 'a', ArrowRight: 'b', '1': 'a', '2': 'b', '3': 'c', Escape: 'c', Backspace: 'c' };
-      if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement)) map.Enter = 'b';
+      const map: Record<string, Key> = { ArrowLeft: 'a', ArrowRight: 'b', '1': 'a', '2': 'b', '3': 'c', Escape: 'c', Backspace: 'c' };
+      if (e.key === 'Enter' && !(e.target instanceof HTMLButtonElement || e.target instanceof HTMLAnchorElement)) map.Enter = 'b';
       const k = map[e.key];
       if (!k) return;
       e.preventDefault();
       if (!e.repeat) this.press(k, true);
     });
     window.addEventListener('keyup', (e) => {
-      const map: Record<string, 'a' | 'b'> = { ArrowLeft: 'a', ArrowRight: 'b', '1': 'a', '2': 'b' };
+      const map: Record<string, Key> = { ArrowLeft: 'a', ArrowRight: 'b', '1': 'a', '2': 'b', '3': 'c', Escape: 'c', Backspace: 'c', Enter: 'b' };
       const k = map[e.key];
-      if (k) this.press(k, false);
+      if (!k) return;
+      if (k === 'c' || e.key === 'Enter') this.showKey(k, false);
+      else this.press(k, false);
     });
   }
 
@@ -163,7 +191,12 @@ export class Device {
   }
 
   say(text: string): void {
-    this.msg.textContent = text;
+    this.msg.textContent = text || IDLE_HINT;
+    this.msg.classList.toggle('idle', !text);
+    // restart the little pop-in animation
+    this.bubble.classList.remove('pop');
+    void this.bubble.offsetWidth;
+    this.bubble.classList.add('pop');
   }
 
   animate(kind: AnimKind, item?: string): void {
@@ -181,7 +214,22 @@ export class Device {
 
   // ---------- input ----------
 
-  private press(k: 'a' | 'b' | 'c', down: boolean): void {
+  /** Pressed look of a key (min. 110 ms, so quick taps and keyboard presses are visible too). */
+  private showKey(k: Key, down: boolean): void {
+    const b = this.keys.get(k);
+    if (!b) return;
+    if (down) {
+      this.keyDownAt.set(k, performance.now());
+      b.classList.add('pressed');
+      return;
+    }
+    const wait = Math.max(0, 110 - (performance.now() - (this.keyDownAt.get(k) ?? 0)));
+    setTimeout(() => b.classList.remove('pressed'), wait);
+  }
+
+  private press(k: Key, down: boolean): void {
+    this.showKey(k, down);
+    if (down) haptic();
     const m = this.mode;
     if (m.kind === 'game') {
       if (k === 'c') {
@@ -326,7 +374,36 @@ export class Device {
   }
 
   private paintIcons(): void {
-    ICON_ORDER.forEach((id, i) => this.icons.get(id)!.classList.toggle('selected', i === this.selected));
+    ICON_ORDER.forEach((id, i) => {
+      const b = this.icons.get(id)!;
+      b.classList.toggle('selected', i === this.selected);
+      b.setAttribute('aria-pressed', String(i === this.selected));
+    });
+  }
+
+  /** "Active" icons hint at what the pet needs right now; the call icon pulses while it calls. */
+  private paintState(g: Game): void {
+    const p = g.pet;
+    const live = hatched(p) && !g.daycare;
+    const awake = live && !p.asleep;
+    const on: Partial<Record<IconId, boolean>> = {
+      feed: awake && p.hunger <= 25,
+      light: live && p.asleep === p.lightsOn,
+      play: awake && p.happy <= 25,
+      medicine: live && p.sick > 0,
+      clean: live && p.poop > 0,
+      discipline: awake && !!p.whim,
+      call: live && (needsCare(p) || !!p.whim),
+    };
+    const key = Object.entries(on)
+      .map(([k, v]) => (v ? k : ''))
+      .join();
+    if (key === this.iconState) return;
+    this.iconState = key;
+    for (const [id, b] of this.icons) b.classList.toggle('active', !!on[id]);
+    const call = this.icons.get('call')!;
+    call.classList.toggle('on', !!on.call);
+    call.setAttribute('aria-label', on.call ? 'Ruf: dein Haustier braucht etwas' : 'Ruf');
   }
 
   // ---------- drawing ----------
@@ -355,32 +432,37 @@ export class Device {
       if (this.anim && now - this.anim.start > ANIM_MS[this.anim.kind]) this.anim = null;
     }
     lcd.flush(dark);
-
-    // the call icon lights up while the pet needs something
-    const calling = (needsCare(g.pet) || g.pet.whim) && !g.daycare;
-    const call = this.icons.get('call')!;
-    call.classList.toggle('on', calling);
-    call.classList.toggle('blink', calling && Math.floor(now / 500) % 2 === 0);
+    this.paintState(g);
   }
 }
 
 /** A small, animated LCD of another pet (visits, friends list). */
-export function miniLcd(look: Look, scale = 4): { el: HTMLCanvasElement; stop: () => void } {
-  const el = h('canvas', { class: 'lcd mini', role: 'img', 'aria-label': 'Haustier' });
-  const lcd = new Lcd(el, scale);
+export function miniLcd(look: Look, scale = 4): { el: HTMLElement; stop: () => void } {
+  const canvas = h('canvas', { class: 'lcd mini', role: 'img', 'aria-label': 'Haustier' });
+  const el = h('div', { class: 'mini-screen' }, canvas, h('div', { class: 'glass', 'aria-hidden': 'true' }));
+  const lcd = new Lcd(canvas, scale);
+  const sprite = PETS[look.form] ?? PETS.egg;
+  const sw = Math.max(...sprite.map((r) => r.length));
+  const sh = sprite.length;
+  const margin = Math.max(2, Math.round(W / 12));
+  const minX = margin;
+  const maxX = Math.max(minX, W - sw - margin);
+  const y = Math.max(0, H - sh - Math.max(1, Math.round(H / 14)));
+  const mid = Math.round((W - sw) / 2);
+  const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   let raf = 0;
-  let x = 16;
+  let x = mid;
   let dir = 1;
   let next = 0;
   const loop = (t: number) => {
     const now = performance.timeOrigin + t;
     lcd.clear();
-    if (now > next) {
+    if (now > next && !still) {
       next = now + 600;
-      if (Math.random() < 0.2) dir = -dir;
-      x = Math.max(4, Math.min(28, x + dir * 2));
+      if (Math.random() < 0.2 || x + dir * 2 < minX || x + dir * 2 > maxX) dir = -dir;
+      x = Math.max(minX, Math.min(maxX, x + dir * 2));
     }
-    drawPet(lcd, look, look.form === 'egg' ? 16 : x, 14, Math.floor(now / 500), dir < 0);
+    drawPet(lcd, look, look.form === 'egg' ? mid : x, y, still ? 0 : Math.floor(now / 500), dir < 0);
     lcd.flush(false);
     raf = requestAnimationFrame(loop);
   };

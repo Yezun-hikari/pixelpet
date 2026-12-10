@@ -19,36 +19,53 @@ export function askName(current: string): Promise<string | null> {
       };
       input.addEventListener('keydown', (e) => e.key === 'Enter' && ok());
       setTimeout(() => input.select(), 50);
+      const ideas = h('div', { class: 'chips', role: 'group', 'aria-label': 'Namensideen' });
+      const pick = () => {
+        const shuffled = [...NAME_IDEAS].sort(() => Math.random() - 0.5).slice(0, 4);
+        ideas.replaceChildren(
+          ...shuffled.map((n) =>
+            button(n, () => {
+              input.value = n;
+              input.focus();
+            }, { class: 'chip' }),
+          ),
+        );
+      };
+      pick();
       return [
         h('h2', { text: 'Wie soll dein Haustier heißen?' }),
+        h('p', { class: 'muted', text: 'Gib ihm einen Namen – du kannst ihn später in den Optionen ändern.' }),
         h('label', { for: 'pet-name', text: 'Name' }),
         input,
-        h('p', { id: 'name-help', class: 'muted small', text: 'Freunde sehen den Namen, wenn du online spielst.' }),
+        h('p', { id: 'name-help', class: 'muted small', text: '3 bis 16 Zeichen. Freunde sehen den Namen, wenn du online spielst.' }),
         err,
-        h(
-          'div',
-          { class: 'toolbar' },
-          button('Zufällig', () => {
-            input.value = NAME_IDEAS[Math.floor(Math.random() * NAME_IDEAS.length)];
-          }),
-          button('Los geht’s', ok, { class: 'btn primary' }),
-        ),
+        h('div', { class: 'idea-row' }, h('span', { class: 'small muted', text: 'Ideen:' }), ideas, button('Andere', pick, { class: 'btn ghost small', 'aria-label': 'Andere Namensideen' })),
+        h('div', { class: 'toolbar' }, button('Los geht’s', ok, { class: 'btn primary' })),
       ];
     },
-    { label: 'Name', onCancel: null },
+    { label: 'Name', onCancel: null, icon: 'heart' },
   );
 }
 
 function petCard(g: Game, title: string): { el: HTMLElement; stop: () => void } {
   const p = g.pet;
   const lcd = miniLcd({ form: p.form, hat: g.hat, bg: g.bg, senior: p.stage === 'senior' }, 3);
+  const fact = (k: string, v: string) => h('div', {}, h('dt', { text: k }), h('dd', { text: v }));
   const el = h(
     'div',
     { class: 'pet-card' },
-    h('h3', { text: title }),
+    h('h3', { class: 'eyebrow', text: title }),
     lcd.el,
-    h('p', { text: `${p.name} – ${FORMS[p.form].name} (${STAGE_NAME[p.stage]})` }),
-    h('p', { class: 'muted small', text: `Alter ${formatAge(p.ageMin)} · Generation ${p.generation} · ${g.coins} Münzen · ${g.lexicon.length} Lexikon-Einträge` }),
+    h('p', { class: 'pet-card-name', text: p.name }),
+    h('p', { class: 'muted small', text: `${FORMS[p.form].name} · ${STAGE_NAME[p.stage]}` }),
+    h(
+      'dl',
+      { class: 'facts' },
+      fact('Alter', formatAge(p.ageMin)),
+      fact('Generation', String(p.generation)),
+      fact('Münzen', String(g.coins)),
+      fact('Lexikon', String(g.lexicon.length)),
+    ),
   );
   return { el, stop: lcd.stop };
 }
@@ -65,12 +82,12 @@ export function choosePet(browser: Game, account: Game): Promise<'browser' | 'ac
       };
       return [
         h('h2', { text: 'Welches Haustier möchtest du behalten?' }),
-        h('p', { text: 'In deinem Konto lebt schon ein anderes Haustier. Das gewählte lebt danach im Konto (auf allen Geräten); das andere wird ersetzt.' }),
+        h('p', { class: 'muted', text: 'In deinem Konto lebt schon ein anderes Haustier. Das gewählte lebt danach im Konto (auf allen Geräten); das andere wird ersetzt.' }),
         h('div', { class: 'pet-compare' }, a.el, b.el),
         h('div', { class: 'toolbar' }, button('Browser-Haustier übernehmen', () => done('browser')), button('Konto-Haustier behalten', () => done('account'), { class: 'btn primary' })),
       ];
     },
-    { label: 'Haustier wählen', onCancel: 'account', wide: true },
+    { label: 'Haustier wählen', onCancel: 'account', wide: true, icon: 'freunde' },
   );
 }
 
@@ -78,9 +95,9 @@ export function confirmDialog(title: string, text: string, okLabel: string, dang
   return modal<boolean>(
     (close) => [
       h('h2', { text: title }),
-      h('p', { text }),
-      h('div', { class: 'toolbar' }, button('Abbrechen', () => close(false)), button(okLabel, () => close(true), { class: danger ? 'btn danger' : 'btn primary' })),
+      h('p', { class: 'muted', text }),
+      h('div', { class: 'toolbar' }, button('Abbrechen', () => close(false)), button(okLabel, () => close(true), { class: danger ? 'btn danger solid' : 'btn primary' })),
     ],
-    { label: title, onCancel: false },
+    { label: title, onCancel: false, icon: danger ? 'alert' : 'info' },
   );
 }

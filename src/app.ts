@@ -1,16 +1,27 @@
 /** Glue: game loop, events → animation / sound / messages, saving, online polling. */
 import * as A from './game/actions.ts';
-import { ACHIEVEMENT, FORMS, ITEM } from './game/rules.ts';
-import { advance, hatched, log, startNextGeneration } from './game/sim.ts';
+import { marriageFriendshipMissing, ownMarriageBlock } from './game/info.ts';
+import { ACHIEVEMENT, FORMS, ITEM, MARRY_STAGES } from './game/rules.ts';
+import { advance, hatched, localDay, log, startNextGeneration } from './game/sim.ts';
 import type { Game, GameEvent } from './game/types.ts';
 import type { Result } from './minigames/games.ts';
 import { getClient, safeConfigured, watchAccount, errorMessage, type OnlineState } from './online/account.ts';
-import { profileKey, Social, STICKERS } from './online/social.ts';
+import { profileKey, Social, STICKERS, type Profile, type Proposal } from './online/social.ts';
 import { Sync } from './online/sync.ts';
 import { Device } from './ui/device.ts';
 import { askName, choosePet } from './ui/dialogs.ts';
 import { toast } from './ui/dom.ts';
 import { setSound, sfx } from './ui/sound.ts';
+
+/** A refusal with a German message (errorMessage() in online/account.ts shows `message` for tamagotchi_* hints). */
+export class GameError extends Error {
+  readonly hint = 'tamagotchi_check';
+}
+
+/** Catch-ups longer than this (minutes) are summarised instead of animated one by one. */
+const LIVE_STEPS = 5;
+
+const mailId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 
 export class App {
   readonly sync: Sync;
@@ -21,6 +32,9 @@ export class App {
   private lastProfile = '';
   private lastProfileAt = 0;
   profileError: string | null = null;
+  /** Open marriage proposals for the current pet, refreshed on every poll (for a badge / list in the UI). */
+  proposals: Proposal[] = [];
+  private seenProposals = new Set<number>();
   private asking = false;
   private titleBase = document.title;
 
@@ -30,10 +44,12 @@ export class App {
       db: () => getClient(),
       now: () => Date.now(),
       choose: (browser, account) => choosePet(browser, account),
-      replaced: (g, why) => {
+      replaced: (g, why, ev) => {
         this.device.reset();
         setSound(g.settings.sound);
         if (why) toast(why);
+        // only worth a message if something important happened since that save
+        if (ev?.some((e) => e.kind === 'gone' || e.kind === 'evolve' || e.kind === 'hatch' || e.kind === 'sick' || e.kind === 'mistake')) this.summarise(ev);
         this.emit(true);
         void this.maybeName();
       },
@@ -84,8 +100,8 @@ export class App {
   }
 
   start(): void {
-    // offline time since the last visit
-    const ev = advance(this.g, Date.now());
+    // offline time since the last visit (the save was caught up when it was loaded)
+    const ev = [...this.sync.takeOffline(), ...advance(this.g, Date.now())];
     this.summarise(ev);
     this.events(A.dailyBonus(this.g, Date.now()), true);
     this.sync.changed(true);
@@ -121,10 +137,14 @@ export class App {
     const before = this.g.lastTick;
     const ev = advance(this.g, Date.now());
     if (this.g.lastTick !== before) {
-      this.events(ev, true);
+      // after a long pause (computer asleep, tab frozen) one summary instead of a burst of animations
+      if (this.g.lastTick - before > LIVE_STEPS * 60_000) this.summarise(ev);
+      else this.events(ev, true);
       this.sync.changed(false);
       this.emit(ev.length > 0);
     }
+    // the page stayed open over midnight: today's bonus
+    if (localDay(Date.now()) !== this.g.bonusDay) this.act(A.dailyBonus(this.g, Date.now()));
     void this.sync.flush();
     if (this.sync.online) void this.publish(false);
     const calling = this.g.pet.callMin !== null && !this.g.daycare;
@@ -159,9 +179,11 @@ export class App {
           break;
         case 'sleep':
           if (this.device.playing) this.device.reset();
-          this.device.say(`${p.name} ist müde und schläft. Mach das Licht aus!`);
-          sfx.call();
-          this.notify(`${p.name} schläft – Licht aus!`);
+          if (p.lightsOn) {
+            this.device.say(`${p.name} ist müde und schläft. Mach das Licht aus!`);
+            sfx.call();
+            this.notify(`${p.name} schläft – Licht aus!`);
+          } else this.device.say(`${p.name} schläft. Gute Nacht!`);
           break;
         case 'wake':
           this.device.say(`Guten Morgen, ${p.name}!`);
@@ -187,6 +209,18 @@ export class App {
           this.device.reset();
           sfx.sad();
           this.device.say(`${p.name} ist zu den Sternen gereist.`);
+          break;
+        case 'marry':
+          this.device.reset();
+          this.device.animate('happy');
+          sfx.hatch();
+          this.device.say(`Hochzeit! Dein Haustier und ${e.partner.petName} (von ${e.partner.username}) ziehen zusammen aus.`);
+          break;
+        case 'egg':
+          if (e.parents) {
+            this.device.say(`Das Ei von ${e.parents[0]} und ${e.parents[1]} ist da! Es schlüpft in zwei Minuten.`);
+            toast(`Ein Ei von ${e.parents[0]} und ${e.parents[1]}!`);
+          } else this.device.say('Ein neues Ei! Es schlüpft in zwei Minuten.');
           break;
         case 'eat':
           this.device.animate('eat', e.item);
@@ -245,6 +279,7 @@ export class App {
     if (n('sick')) parts.push('krank geworden');
     if (n('mistake')) parts.push(`${n('mistake')} Pflegefehler`);
     if (ev.some((e) => e.kind === 'gone')) parts.push('zu den Sternen gereist');
+    if (n('marry')) parts.push('geheiratet');
     if (parts.length) this.device.say(`Während du weg warst (${p.name}): ${parts.join(', ')}.`);
     this.events(ev.filter((e) => e.kind === 'achievement' || e.kind === 'coins'), false);
   }
@@ -276,11 +311,11 @@ export class App {
     }
   }
 
+  /** New egg after the pet has gone (no-op otherwise, so a double click cannot skip a generation). */
   newEgg(): void {
     const ev: GameEvent[] = [];
     startNextGeneration(this.g, ev);
-    this.act(ev);
-    this.device.say('Ein neues Ei! Es schlüpft in zwei Minuten.');
+    if (ev.length) this.act(ev);
   }
 
   // ---------- online ----------
@@ -309,30 +344,120 @@ export class App {
     }
   }
 
-  /** Mailbox: gifts and visits. */
+  /** Mailbox: gifts, visits and accepted marriages. Deliveries go through sync.mail (applied exactly once). */
   async poll(): Promise<void> {
     if (!this.sync.online || !this.social || document.hidden) return;
     await this.publish(false);
+    let changed = false;
     try {
       const gifts = await this.social.claimGifts();
       for (const gift of gifts) {
-        A.receiveGift(this.g, gift.item);
+        const ev = this.sync.mail({ id: mailId(), kind: 'gift', item: gift.item, from: gift.username });
+        if (!ev) continue;
         const text = `${gift.username} (${gift.pet_name}) schenkt dir: ${ITEM[gift.item]?.name ?? gift.item} – „${STICKERS[gift.sticker] ?? ''}“`;
         log(this.g, Date.now(), text);
         toast(text);
+        this.events(ev, true);
+        changed = true;
       }
       const visits = await this.social.collectVisits();
       if (visits.length) {
-        this.events(A.visitedBy(this.g, visits.length), true);
+        const ev = this.sync.mail({ id: mailId(), kind: 'visits', from: visits.map((v) => v.username) });
+        if (ev) this.events(ev, true);
         for (const v of visits) log(this.g, new Date(v.visited_at).getTime(), `${v.username} hat mit ${v.pet_name} vorbeigeschaut.`);
         toast(visits.length === 1 ? `${visits[0].username} war zu Besuch!` : `${visits.length} Besuche!`);
-      }
-      if (gifts.length || visits.length) {
-        this.sync.changed(true);
-        this.emit(true);
+        changed = true;
       }
     } catch {
       /* next time */
     }
+    try {
+      // a proposal of ours was accepted (or this device missed an own acceptance): applied once, to that very pet
+      for (const m of await this.social.marriages()) {
+        if (m.my_pet !== this.g.pet.id) continue;
+        const ev = this.sync.mail({ id: `marriage:${m.id}`, kind: 'marry', pet: m.my_pet, partner: { username: m.username, petName: m.pet_name, form: m.form } });
+        if (!ev) continue;
+        toast(`${m.username} hat deinen Heiratsantrag angenommen!`);
+        this.events(ev, true);
+        changed = true;
+      }
+      // incoming proposals for the current pet
+      const list = MARRY_STAGES.includes(this.g.pet.stage) && !this.g.daycare ? await this.social.marriageProposals(this.g.pet.id) : [];
+      const fresh = list.filter((x) => !this.seenProposals.has(x.id));
+      for (const x of fresh) this.seenProposals.add(x.id);
+      if (fresh.length) {
+        toast(fresh.length === 1 ? `${fresh[0].username} (${fresh[0].pet_name}) macht ${this.g.pet.name} einen Heiratsantrag!` : `${fresh.length} neue Heiratsanträge!`);
+        this.notify(`Ein Heiratsantrag für ${this.g.pet.name}!`);
+      }
+      if (fresh.length || list.length !== this.proposals.length) {
+        this.proposals = list;
+        this.emit(true);
+      }
+    } catch {
+      /* backend without the marriage migration, or offline */
+    }
+    if (changed) {
+      this.sync.changed(true);
+      this.emit(true);
+      void this.publish(true);
+    }
+  }
+
+  // ---------- marriage (UI: friend card, see panel) ----------
+
+  /** Null if the own pet could propose to `friend`'s pet now, else the German reason. */
+  marriageCheck(friend: Profile): string | null {
+    if (this.online.status !== 'active' || !this.social) return 'Heiraten geht nur mit einem bestätigten Konto.';
+    if (friend.user_id === this.online.userId) return 'Das ist dein eigenes Haustier.';
+    const own = ownMarriageBlock(this.g);
+    if (own) return own;
+    if (!this.g.settings.listed) return 'Dein Haustier ist in den Optionen verborgen. Mach es sichtbar, um heiraten zu können.';
+    if (friend.stage === 'gone' || friend.stage === 'egg') return `${friend.username} hat gerade kein erwachsenes Haustier.`;
+    if (!MARRY_STAGES.includes(friend.stage)) return `${friend.pet_name} ist noch nicht erwachsen.`;
+    if (friend.daycare) return `${friend.pet_name} ist in der Tagesstätte.`;
+    if (!friend.pet_id) return `${friend.username} muss Pixelpet erst einmal neu öffnen.`;
+    const missing = marriageFriendshipMissing(this.g, friend.username);
+    if (missing) {
+      return `Ihr müsst erst Freunde werden: noch ${missing} ${missing === 1 ? 'Freundschaftspunkt' : 'Freundschaftspunkte'} – besucht euch oder schickt Geschenke.`;
+    }
+    return null;
+  }
+
+  /** Proposes to `friend`'s current pet. Throws (use errorMessage) if not possible. */
+  async proposeMarriage(friend: Profile): Promise<void> {
+    const why = this.marriageCheck(friend);
+    if (why) throw new GameError(why);
+    await this.publish(true); // the server checks the own profile: make sure it shows this pet
+    await this.social!.proposeMarriage(friend.user_id, this.g.pet.id, friend.pet_id!);
+    log(this.g, Date.now(), `${this.g.pet.name} hat ${friend.pet_name} (von ${friend.username}) einen Heiratsantrag gemacht.`);
+    this.act([]);
+  }
+
+  /** Open proposals for the current pet. */
+  async marriageProposals(): Promise<Proposal[]> {
+    if (this.online.status !== 'active' || !this.social || !hatched(this.g.pet)) return [];
+    return this.social.marriageProposals(this.g.pet.id);
+  }
+
+  /** Accepts: both pets move out, both players get an egg (here right away, the proposer on their next poll). */
+  async acceptMarriage(id: number): Promise<void> {
+    if (this.online.status !== 'active' || !this.social) throw new GameError('Heiraten geht nur mit einem bestätigten Konto.');
+    const own = ownMarriageBlock(this.g);
+    if (own) throw new GameError(own);
+    await this.publish(true);
+    const pet = this.g.pet.id;
+    const partner = await this.social.acceptMarriage(id, pet);
+    this.proposals = [];
+    const ev = this.sync.mail({ id: `marriage:${id}`, kind: 'marry', pet, partner: { username: partner.username, petName: partner.pet_name, form: partner.form } });
+    if (ev) this.act(ev);
+    void this.publish(true);
+    void this.sync.flush(true);
+  }
+
+  async declineMarriage(id: number): Promise<void> {
+    if (!this.social) return;
+    await this.social.declineMarriage(id);
+    this.proposals = this.proposals.filter((x) => x.id !== id);
+    this.emit(true);
   }
 }

@@ -1,14 +1,17 @@
 // POST { petName, form, stage, hat, bg, ageMin, generation, lexicon, achievements, coins, mood, hunger, sick,
-//        asleep, daycare, listed } -> { ok: true }
+//        asleep, daycare, listed, petId } -> { ok: true }
 // Publishes the caller's pet for friends and the leaderboard (tamagotchi_profiles, no client write access).
 // Confirmed accounts only. The username comes from the account (app_metadata.username), the pet name goes through
 // the shared nickname filter. { listed: false } hides the profile (friends cannot find or visit it any more).
+// petId (UUID of the current pet, column pet_id of the marriage migration) ties marriage proposals to one pet;
+// missing or malformed → null (that pet cannot marry until a current client publishes it).
 import { checkNickname } from '../_shared/profanity.ts';
 import { HttpError, serve } from '../_server/http.ts';
 
 const STAGES = ['egg', 'baby', 'child', 'teen', 'adult', 'senior', 'gone'];
 const ID = /^[a-z]{2,16}$/;
 const USERNAME = /^[a-z0-9_]{3,20}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function int(v: unknown, lo: number, hi: number): number {
   if (typeof v !== 'number' || !Number.isFinite(v)) throw new HttpError(400, 'invalid');
@@ -64,6 +67,7 @@ serve(async ({ userId, user, body, db }) => {
     sick: bool(body.sick),
     asleep: bool(body.asleep),
     daycare: bool(body.daycare),
+    pet_id: typeof body.petId === 'string' && UUID.test(body.petId) ? body.petId.toLowerCase() : null,
     listed: true,
     updated_at: new Date().toISOString(),
   };

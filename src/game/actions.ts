@@ -1,7 +1,21 @@
 /** Player actions. Each mutates the game and returns events for the UI (animation, sound, message). */
-import { ITEM, MEAL, PET_NAME_RE, SNACK, DAILY_BONUS, VISIT_REWARDS_PER_DAY } from './rules.ts';
-import { clamp, earn, hatched, localDay, log, unlock } from './sim.ts';
-import type { Game, GameEvent } from './types.ts';
+import {
+  DAILY_BONUS,
+  DAY,
+  FRIEND_LEVELS,
+  ITEM,
+  MARRIAGE_COINS,
+  MARRIAGE_DISCIPLINE,
+  MARRY_STAGES,
+  MEAL,
+  PET_NAME_RE,
+  SNACK,
+  SNACK_ACHE,
+  SNACK_REFUSE,
+  VISIT_REWARDS_PER_DAY,
+} from './rules.ts';
+import { addDays, clamp, earn, end, fallSick, hatched, localDay, log, rand, startNextGeneration, unlock } from './sim.ts';
+import type { Game, GameEvent, Partner } from './types.ts';
 
 function touch(g: Game): void {
   g.savedAt = Date.now();
@@ -42,6 +56,12 @@ export function feed(g: Game, food: Food): GameEvent[] {
     ev.push({ kind: 'refuse', why: `${p.name} hat eine Laune und schüttelt den Kopf.` });
     return ev;
   }
+  const item = food === 'meal' || food === 'snack' ? null : ITEM[food];
+  const sweet = food === 'snack' || (!!item && (item.happy ?? 0) > (item.hunger ?? 0));
+  if (sweet && p.snackLoad >= SNACK_REFUSE) {
+    ev.push({ kind: 'refuse', why: `${p.name} hat genug genascht und dreht sich weg.` });
+    return ev;
+  }
   let fx: { hunger?: number; happy?: number; health?: number; weight?: number };
   if (food === 'meal') {
     if (p.hunger >= 100) {
@@ -52,10 +72,8 @@ export function feed(g: Game, food: Food): GameEvent[] {
     g.stats.meals++;
   } else if (food === 'snack') {
     fx = SNACK;
-    p.snacks++;
     g.stats.snacks++;
   } else {
-    const item = ITEM[food];
     if (!item || item.kind !== 'food' || !(g.inventory[food] > 0)) {
       ev.push({ kind: 'refuse', why: 'Davon ist nichts mehr da.' });
       return ev;
@@ -63,14 +81,25 @@ export function feed(g: Game, food: Food): GameEvent[] {
     g.inventory[food]--;
     if (!g.inventory[food]) delete g.inventory[food];
     fx = item;
-    if ((item.happy ?? 0) > (item.hunger ?? 0)) p.snacks++;
+  }
+  if (sweet) {
+    p.snacks++;
+    p.snackLoad++;
   }
   p.hunger = clamp(p.hunger + (fx.hunger ?? 0));
   p.happy = clamp(p.happy + (fx.happy ?? 0));
   p.health = clamp(p.health + (fx.health ?? 0));
   p.weight = Math.max(1, p.weight + (fx.weight ?? 0));
-  if (food === 'suppe' && p.sick) p.sick = Math.max(0, p.sick - 1);
+  if (food === 'suppe' && p.sick) {
+    p.sick = Math.max(0, p.sick - 1);
+    if (!p.sick) {
+      g.stats.healed++;
+      ev.push({ kind: 'heal' });
+    }
+  }
   ev.push({ kind: 'eat', item: food });
+  // too many sweets in a short time: stomach ache
+  if (sweet && p.snackLoad >= SNACK_ACHE && !p.sick && rand(g) < 0.35) fallSick(g, ev, 'Bauchweh vom Naschen', 1);
   touch(g);
   return ev;
 }
@@ -180,6 +209,7 @@ export function canPlay(g: Game): GameEvent[] {
   if (!canInteract(g, ev) || !awake(g, ev)) return ev;
   if (g.pet.sick) ev.push({ kind: 'refuse', why: `${g.pet.name} ist krank und mag nicht spielen.` });
   else if (g.pet.hunger <= 0) ev.push({ kind: 'refuse', why: `${g.pet.name} hat zu großen Hunger zum Spielen.` });
+  else if (g.pet.whim) ev.push({ kind: 'refuse', why: `${g.pet.name} hat eine Laune und will nicht spielen.` });
   return ev;
 }
 
@@ -254,7 +284,7 @@ export function dailyBonus(g: Game, now: number): GameEvent[] {
   const ev: GameEvent[] = [];
   const today = localDay(now);
   if (g.bonusDay === today) return ev;
-  const yesterday = localDay(now - 86_400_000);
+  const yesterday = addDays(today, -1); // not now − 24 h: days around daylight saving have 23 or 25 hours
   g.bonusStreak = g.bonusDay === yesterday ? g.bonusStreak + 1 : 1;
   g.bonusDay = today;
   earn(g, DAILY_BONUS + Math.min(g.bonusStreak - 1, 6) * 2, `Tagesbonus (Tag ${g.bonusStreak})`, ev);
@@ -263,13 +293,22 @@ export function dailyBonus(g: Game, now: number): GameEvent[] {
   return ev;
 }
 
+/** Friendship points with a friend (by username). */
+export function befriend(g: Game, username: string | undefined, points: number, ev: GameEvent[]): void {
+  if (!username || points <= 0) return;
+  g.friendship[username] = (g.friendship[username] ?? 0) + points;
+  if (g.friendship[username] >= FRIEND_LEVELS[FRIEND_LEVELS.length - 1].min) unlock(g, 'bestefreunde', ev);
+  touch(g);
+}
+
 /** Reward for visiting a friend for the first time today (the server decides "first"). */
-export function visitReward(g: Game, now: number): GameEvent[] {
+export function visitReward(g: Game, now: number, friend?: string): GameEvent[] {
   const ev: GameEvent[] = [];
   const today = localDay(now);
   if (g.visitRewards[0] !== today) g.visitRewards = [today, 0];
   g.stats.visits++;
   unlock(g, 'besuch', ev);
+  befriend(g, friend, 1, ev);
   if (g.visitRewards[1] >= VISIT_REWARDS_PER_DAY) return ev;
   g.visitRewards[1]++;
   if (hatched(g.pet)) g.pet.happy = clamp(g.pet.happy + 10);
@@ -278,29 +317,91 @@ export function visitReward(g: Game, now: number): GameEvent[] {
   return ev;
 }
 
-/** Someone visited this pet. */
-export function visitedBy(g: Game, count: number): GameEvent[] {
+/** Someone visited this pet (`from` = the visitors' usernames, for friendship). */
+export function visitedBy(g: Game, count: number, from: string[] = []): GameEvent[] {
   const ev: GameEvent[] = [];
   if (count <= 0) return ev;
+  for (const u of from) befriend(g, u, 1, ev);
   if (hatched(g.pet)) g.pet.happy = clamp(g.pet.happy + 10 * Math.min(count, 5));
   ev.push({ kind: 'happy' });
   touch(g);
   return ev;
 }
 
-export function receiveGift(g: Game, item: string): void {
-  if (!ITEM[item] || ITEM[item].kind !== 'food') return;
+export function receiveGift(g: Game, item: string, from?: string): GameEvent[] {
+  const ev: GameEvent[] = [];
+  if (!ITEM[item] || ITEM[item].kind !== 'food') return ev;
   g.inventory[item] = (g.inventory[item] ?? 0) + 1;
   g.stats.giftsReceived++;
+  befriend(g, from, 1, ev);
   touch(g);
+  return ev;
 }
 
-export function giftSent(g: Game, item: string): GameEvent[] {
+/** A gift went out (`to` = the friend's username, for friendship). */
+export function giftSent(g: Game, item: string, to?: string): GameEvent[] {
   const ev: GameEvent[] = [];
+  if (!(g.inventory[item] > 0)) return ev;
   g.inventory[item]--;
   if (!g.inventory[item]) delete g.inventory[item];
   g.stats.giftsSent++;
   unlock(g, 'geschenk', ev);
+  befriend(g, to, 1, ev);
+  touch(g);
+  return ev;
+}
+
+/**
+ * Marriage: the pet moves out together with `partner` (history entry with the partner's name), and a new egg of the
+ * next generation arrives right away, with both parents' names, a wedding gift of coins and a head start in
+ * discipline. Only for adult or senior pets; anything else is a no-op.
+ */
+export function marry(g: Game, partner: Partner): GameEvent[] {
+  const ev: GameEvent[] = [];
+  const p = g.pet;
+  if (!MARRY_STAGES.includes(p.stage)) return ev;
+  const name = p.name;
+  const coins = MARRIAGE_COINS + Math.floor(p.ageMin / DAY) * 5;
+  g.daycare = false;
+  end(g, 'hochzeit', ev, partner);
+  startNextGeneration(g, ev, { parents: [name, partner.petName], coins, discipline: MARRIAGE_DISCIPLINE });
+  log(g, g.lastTick, `Ein Ei von ${name} und ${partner.petName} ist da – Generation ${g.pet.generation}.`);
+  touch(g);
+  return ev;
+}
+
+// ---------- mailbox (online deliveries) ----------
+
+/**
+ * Something that arrived from the server. Each has a unique id and is applied at most once per game (ids are kept
+ * in `mailSeen`), so online/sync.ts can safely re-apply deliveries on top of a save loaded from another device.
+ */
+export type MailOp =
+  | { id: string; kind: 'gift'; item: string; from: string }
+  | { id: string; kind: 'visits'; from: string[] }
+  | { id: string; kind: 'marry'; pet: string; partner: Partner };
+
+/** Applies a delivery once. Returns null if it was applied before (or no longer fits, e.g. another pet). */
+export function applyMail(g: Game, op: MailOp): GameEvent[] | null {
+  if (g.mailSeen.includes(op.id)) return null;
+  let ev: GameEvent[];
+  switch (op.kind) {
+    case 'gift':
+      ev = receiveGift(g, op.item, op.from);
+      break;
+    case 'visits':
+      ev = visitedBy(g, op.from.length, op.from);
+      break;
+    case 'marry':
+      // only the very pet the proposal was made for, and only while it is still here
+      if (g.pet.id !== op.pet || !MARRY_STAGES.includes(g.pet.stage)) return null;
+      ev = marry(g, op.partner);
+      break;
+    default:
+      return null;
+  }
+  g.mailSeen.push(op.id);
+  if (g.mailSeen.length > 200) g.mailSeen.splice(0, g.mailSeen.length - 200);
   touch(g);
   return ev;
 }

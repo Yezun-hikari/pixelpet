@@ -23,10 +23,32 @@ export interface Profile {
   asleep: boolean;
   daycare: boolean;
   updated_at: string;
+  /** Id of the current pet (marriage proposals are tied to it). Null before the marriage migration / old clients. */
+  pet_id?: string | null;
 }
 
-const COLS =
-  'user_id, username, pet_name, form, stage, hat, bg, age_min, generation, lexicon, achievements, coins, mood, hunger, sick, asleep, daycare, updated_at';
+/** An incoming, open marriage proposal. */
+export interface Proposal {
+  id: number;
+  username: string;
+  pet_name: string;
+  form: FormId;
+  created_at: string;
+}
+
+/** An accepted marriage of one of the caller's pets (either side). */
+export interface Marriage {
+  id: number;
+  /** The caller's pet that married. */
+  my_pet: string;
+  username: string;
+  pet_name: string;
+  form: FormId;
+  decided_at: string;
+}
+
+// '*' instead of a column list: keeps working while the backend is a migration behind (pet_id).
+const COLS = '*';
 
 export type Board = 'age_min' | 'generation' | 'lexicon' | 'coins';
 
@@ -52,6 +74,7 @@ export function profileBody(g: Game): Record<string, unknown> {
     asleep: p.asleep,
     daycare: g.daycare,
     listed: g.settings.listed,
+    petId: p.id,
   };
 }
 
@@ -122,6 +145,43 @@ export class Social {
   async sendGift(to: string, item: string, sticker: number): Promise<void> {
     const { error } = await this.db.rpc('tamagotchi_send_gift', { p_to: to, p_item: item, p_sticker: sticker });
     if (error) throw error;
+  }
+
+  // ---------- marriage ----------
+
+  /** Proposes to `to`'s pet `theirPet` with the own pet `myPet`. Returns the proposal id. */
+  async proposeMarriage(to: string, myPet: string, theirPet: string): Promise<number> {
+    const { data, error } = await this.db.rpc('tamagotchi_propose_marriage', { p_to: to, p_my_pet: myPet, p_their_pet: theirPet });
+    if (error) throw error;
+    return Number(data);
+  }
+
+  /** Open proposals for the own pet `myPet`. */
+  async marriageProposals(myPet: string): Promise<Proposal[]> {
+    const { data, error } = await this.db.rpc('tamagotchi_marriage_proposals', { p_pet: myPet });
+    if (error) throw error;
+    return ((data ?? []) as Proposal[]).map((r) => ({ ...r, id: Number(r.id) }));
+  }
+
+  /** Accepts; returns the partner (proposer's pet). */
+  async acceptMarriage(id: number, myPet: string): Promise<{ username: string; pet_name: string; form: FormId }> {
+    const { data, error } = await this.db.rpc('tamagotchi_accept_marriage', { p_id: id, p_my_pet: myPet });
+    if (error) throw error;
+    const row = (data as { username: string; pet_name: string; form: FormId }[] | null)?.[0];
+    if (!row) throw Object.assign(new Error('Dieser Antrag gilt nicht mehr.'), { hint: 'tamagotchi_expired' });
+    return row;
+  }
+
+  async declineMarriage(id: number): Promise<void> {
+    const { error } = await this.db.rpc('tamagotchi_decline_marriage', { p_id: id });
+    if (error) throw error;
+  }
+
+  /** Accepted marriages of the last 30 days (both sides); the game applies the one of its current pet once. */
+  async marriages(): Promise<Marriage[]> {
+    const { data, error } = await this.db.rpc('tamagotchi_marriage_results');
+    if (error) throw error;
+    return ((data ?? []) as Marriage[]).map((r) => ({ ...r, id: Number(r.id) }));
   }
 
   async claimGifts(): Promise<{ item: string; sticker: number; username: string; pet_name: string; sent_at: string }[]> {

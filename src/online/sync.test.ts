@@ -165,3 +165,81 @@ describe('sync', () => {
     expect(sync.game.pet.name).not.toBe('Kontotier');
   });
 });
+
+describe('mailbox deliveries across devices', () => {
+  const gift = (id: string) => ({ id, kind: 'gift' as const, item: 'sushi', from: 'bob' });
+
+  it('re-applies a gift when another device saved first, without doubling it', async () => {
+    const db = new FakeDb();
+    const a = setup({ db });
+    await a.sync.setAccount(active());
+    const b = setup({ db });
+    await b.sync.setAccount(active());
+    // A receives a gift (not uploaded yet), B saves something else in the meantime
+    expect(a.sync.mail(gift('g1'))).not.toBeNull();
+    b.sync.game.coins = 500;
+    b.sync.changed(true);
+    await b.sync.flush(true);
+    await a.sync.flush(true); // stale → takes B's save, puts the gift back on top
+    expect(a.sync.game.coins).toBe(500);
+    expect(a.sync.game.inventory.sushi).toBe(1);
+    await a.sync.flush(true);
+    expect((db.rows.get('u1')!.state as Game).inventory.sushi).toBe(1);
+    // the same delivery again (e.g. a retried poll) changes nothing
+    expect(a.sync.mail(gift('g1'))).toBeNull();
+    await a.sync.pull('again');
+    expect(a.sync.game.inventory.sushi).toBe(1);
+  });
+
+  it('keeps unconfirmed deliveries across a reload', async () => {
+    const db = new FakeDb();
+    const storage = new MemStorage();
+    const a = setup({ db, storage });
+    await a.sync.setAccount(active());
+    db.offline = true;
+    a.sync.mail(gift('g2'));
+    await a.sync.flush(true); // fails: offline
+    // another device saves, then this page is reloaded
+    db.offline = false;
+    const other = setup({ db });
+    await other.sync.setAccount(active());
+    other.sync.game.coins = 321;
+    other.sync.changed(true);
+    await other.sync.flush(true);
+    const again = setup({ db, storage });
+    await again.sync.setAccount(active());
+    expect(again.sync.game.coins).toBe(321);
+    expect(again.sync.game.inventory.sushi).toBe(1);
+    expect((db.rows.get('u1')!.state as Game).inventory.sushi).toBe(1);
+  });
+
+  it('applies a marriage only once even if two devices see it', async () => {
+    const db = new FakeDb();
+    const a = setup({ db });
+    const adult = hatchedGame('Bobo');
+    adult.pet.stage = 'adult';
+    adult.pet.form = 'pino';
+    db.rows.set('u1', { state: adult, rev: 1 });
+    await a.sync.setAccount(active());
+    const b = setup({ db });
+    await b.sync.setAccount(active());
+    const op = { id: 'marriage:7', kind: 'marry' as const, pet: adult.pet.id, partner: { username: 'bob', petName: 'Lumi', form: 'pino' as const } };
+    expect(a.sync.mail(op)).not.toBeNull();
+    await a.sync.flush(true);
+    expect(b.sync.mail(op)).not.toBeNull(); // B still had the old pet
+    await b.sync.flush(true); // stale → loads A's save; the marriage is in it already
+    expect(b.sync.game.pet.generation).toBe(2);
+    expect(b.sync.game.history.filter((h) => h.cause === 'hochzeit')).toHaveLength(1);
+    expect(b.sync.game.pet.id).toBe(a.sync.game.pet.id);
+  });
+
+  it('hands the catch-up events of the start to the app', () => {
+    const storage = new MemStorage();
+    const g = hatchedGame('Bobo');
+    g.lastTick = NOW - 6 * 60 * 60_000;
+    storage.setItem(GUEST_KEY, JSON.stringify({ game: g, rev: null }));
+    const { sync } = setup({ storage });
+    expect(sync.takeOffline().length).toBeGreaterThan(0);
+    expect(sync.takeOffline()).toEqual([]);
+  });
+});

@@ -1,4 +1,6 @@
 /** Tiny DOM helpers. User data only ever goes through textContent (shared origin: no innerHTML with user data). */
+import { icon, type IconName } from './icons.ts';
+
 type Child = Node | string | null | undefined | false;
 type Attrs = Record<string, string | number | boolean | null | undefined | EventListener> & { text?: string };
 
@@ -27,23 +29,32 @@ export function button(label: string | Node, onClick: (e: MouseEvent) => void, a
 }
 
 let toastTimer = 0;
-export function toast(msg: string): void {
+/** A short message at the bottom of the screen. The icon is picked from the text unless given. */
+export function toast(msg: string, kind?: IconName): void {
   const el = document.getElementById('toast');
   if (!el) return;
-  el.textContent = msg;
+  const ico: IconName =
+    kind ?? (/Münze/.test(msg) ? 'coin' : /Erfolg|geschafft/i.test(msg) ? 'star' : /nicht|fehlgeschlagen|Fehler|ungültig/i.test(msg) ? 'info' : 'check');
+  el.replaceChildren(h('span', { class: `toast-ico ${ico}` }, icon(ico)), h('span', { class: 'toast-text', text: msg }));
+  el.classList.remove('show');
+  void el.offsetWidth;
   el.classList.add('show');
   el.setAttribute('aria-hidden', 'false');
   clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => {
     el.classList.remove('show');
     el.setAttribute('aria-hidden', 'true');
-  }, 3200);
+  }, 3600);
 }
 
+let dialogSeq = 0;
 /** A modal dialog; resolves with the value passed to close(). */
-export function modal<T>(build: (close: (v: T) => void) => (Node | null | false)[], opts: { label: string; onCancel: T; wide?: boolean }): Promise<T> {
+export function modal<T>(
+  build: (close: (v: T) => void) => (Node | null | false)[],
+  opts: { label: string; onCancel: T; wide?: boolean; icon?: IconName },
+): Promise<T> {
   return new Promise((resolve) => {
-    const dlg = h('dialog', { class: opts.wide ? 'dialog wide' : 'dialog', 'aria-label': opts.label });
+    const dlg = h('dialog', { class: opts.wide ? 'dialog wide' : 'dialog' });
     let done = false;
     const close = (v: T) => {
       if (done) return;
@@ -52,10 +63,28 @@ export function modal<T>(build: (close: (v: T) => void) => (Node | null | false)
       dlg.remove();
       resolve(v);
     };
-    dlg.append(...build(close).filter((n): n is Node => !!n));
+    const body = h('div', { class: 'dialog-body' });
+    body.append(...build(close).filter((n): n is Node => !!n));
+    const title = body.querySelector('h2');
+    if (title) {
+      title.id ||= `dlg-title-${++dialogSeq}`;
+      dlg.setAttribute('aria-labelledby', title.id);
+      if (opts.icon) {
+        const head = h('div', { class: 'dialog-head' }, h('span', { class: 'dialog-ico' }, icon(opts.icon)));
+        title.replaceWith(head);
+        head.append(title);
+      }
+    } else dlg.setAttribute('aria-label', opts.label);
+    const x = h('button', { type: 'button', class: 'dialog-close', 'aria-label': 'Schließen', title: 'Schließen' }, icon('close'));
+    x.addEventListener('click', () => close(opts.onCancel));
+    dlg.append(x, body);
     dlg.addEventListener('cancel', (e) => {
       e.preventDefault();
       close(opts.onCancel);
+    });
+    // click on the backdrop closes like Escape
+    dlg.addEventListener('pointerdown', (e) => {
+      if (e.target === dlg) close(opts.onCancel);
     });
     document.body.append(dlg);
     dlg.showModal();

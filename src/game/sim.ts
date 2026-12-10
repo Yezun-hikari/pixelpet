@@ -7,22 +7,29 @@ import {
   ACHIEVEMENT,
   BASE_WEIGHT,
   CALL_GRACE,
+  CALL_REPEAT,
   DAY,
   DRAIN,
   FORM_IDS,
+  HARM,
+  HARM_MAX,
   FORMS,
   LIFESPAN_BASE,
   LIFESPAN_BONUS,
+  LIGHT_GRACE,
+  MAX_DOSES,
   MAX_POOP,
   NAME_IDEAS,
   MIN,
   OVERWEIGHT,
   SENIOR_AT,
   SLEEP,
+  SLEEP_HARM,
   STAGE_MIN,
   STAGE_NAME,
+  WEIGHT_BURN,
 } from './rules.ts';
-import type { FormId, Game, GameEvent, Pet, Stage } from './types.ts';
+import type { EndCause, FormId, Game, GameEvent, Partner, Pet, Stage } from './types.ts';
 
 // ---------- rng ----------
 
@@ -38,7 +45,11 @@ export const clamp = (v: number, lo = 0, hi = 100) => Math.min(hi, Math.max(lo, 
 
 function randomId(): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
-  return Math.random().toString(36).slice(2) + Date.now().toString(36);
+  // UUID v4 format (the server stores pet ids as uuid)
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    return (c === 'x' ? r : (r & 3) | 8).toString(16);
+  });
 }
 
 // ---------- creation ----------
@@ -71,6 +82,8 @@ export function newPet(generation: number): Pet {
     totalMistakes: 0,
     snacks: 0,
     games: 0,
+    snackLoad: 0,
+    burnMin: 0,
     toyUsed: {},
     cause: null,
     endedAt: null,
@@ -98,6 +111,8 @@ export function newGame(now: number): Game {
     bonusDay: '',
     bonusStreak: 0,
     visitRewards: ['', 0],
+    friendship: {},
+    mailSeen: [],
     savedAt: now,
   };
 }
@@ -108,12 +123,23 @@ export function normalize(raw: unknown, now: number): Game | null {
   const g = raw as Partial<Game>;
   if (g.v !== 1 || !g.pet || typeof g.lastTick !== 'number') return null;
   const base = newGame(now);
+  const obj = <T>(v: T | undefined, d: T): T => (v && typeof v === 'object' && !Array.isArray(v) ? v : d);
+  const arr = <T>(v: T[] | undefined, d: T[]): T[] => (Array.isArray(v) ? v : d);
   return {
     ...base,
     ...g,
     pet: { ...newPet(g.pet.generation ?? 1), ...g.pet },
+    inventory: obj(g.inventory, base.inventory),
+    owned: arr(g.owned, []),
+    lexicon: arr(g.lexicon, base.lexicon),
+    achievements: arr(g.achievements, []),
+    history: arr(g.history, []),
+    log: arr(g.log, []),
     stats: { ...base.stats, ...(g.stats ?? {}) },
     settings: { ...base.settings, ...(g.settings ?? {}) },
+    friendship: obj(g.friendship, {}),
+    mailSeen: arr(g.mailSeen, []),
+    visitRewards: Array.isArray(g.visitRewards) && g.visitRewards.length === 2 ? g.visitRewards : base.visitRewards,
   } as Game;
 }
 
@@ -126,6 +152,12 @@ export const hatched = (p: Pet) => p.stage !== 'egg' && p.stage !== 'gone';
 export function localDay(t: number): string {
   const d = new Date(t);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** Calendar arithmetic on a YYYY-MM-DD day (independent of time zones and daylight saving). */
+export function addDays(day: string, n: number): string {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
 }
 
 export function sleepTime(stage: Stage, t: number): boolean {
@@ -237,20 +269,46 @@ function evolve(g: Game, ev: GameEvent[]): void {
   }
 }
 
-export function end(g: Game, cause: Pet['cause'] & string, ev: GameEvent[]): void {
+/** The pet's life here ends. `partner` only for cause 'hochzeit' (then a 'marry' event instead of 'gone'). */
+export function end(g: Game, cause: EndCause, ev: GameEvent[], partner?: Partner): void {
   const p = g.pet;
+  const at = g.lastTick;
   p.stage = 'gone';
-  p.cause = cause;
-  p.endedAt = g.lastTick;
+  p.cause = cause === 'hochzeit' ? null : cause;
+  p.endedAt = at;
   p.asleep = false;
   p.callMin = null;
   p.whim = false;
-  g.history.unshift({ name: p.name, form: p.form, generation: p.generation, ageMin: p.ageMin, cause, endedAt: g.lastTick });
+  p.sick = 0;
+  g.history.unshift({ name: p.name, form: p.form, generation: p.generation, ageMin: p.ageMin, cause, endedAt: at, ...(partner ? { partner } : {}) });
   if (g.history.length > 50) g.history.length = 50;
+  if (cause === 'hochzeit' && partner) {
+    ev.push({ kind: 'marry', partner });
+    log(g, at, `${p.name} und ${partner.petName} (von ${partner.username}) haben geheiratet und sind zusammen ausgezogen.`);
+    unlock(g, 'hochzeit', ev);
+    return;
+  }
   ev.push({ kind: 'gone', cause });
-  const why = { hunger: 'hatte zu lange Hunger', krankheit: 'war zu lange krank', alter: 'ist im hohen Alter' }[cause];
-  log(g, g.lastTick, `${p.name} ${why} und ist zu den Sternen gereist.`);
+  const why = { hunger: 'hatte zu lange Hunger', krankheit: 'war zu lange krank', alter: 'ist im hohen Alter', hochzeit: 'ist ausgezogen' }[cause];
+  log(g, at, `${p.name} ${why} und ist zu den Sternen gereist.`);
   if (cause === 'alter') unlock(g, 'sterne', ev);
+}
+
+/** Medicine doses a new sickness needs (1..MAX_DOSES). */
+function doses(p: Pet): number {
+  let n = 1;
+  if (p.stage === 'senior' || p.poop >= 3) n++;
+  if (p.health < 30) n++;
+  return Math.min(MAX_DOSES, n);
+}
+
+/** Makes the pet sick (no-op if it already is). */
+export function fallSick(g: Game, ev: GameEvent[], why: string, n = doses(g.pet)): void {
+  const p = g.pet;
+  if (p.sick) return;
+  p.sick = Math.min(MAX_DOSES, Math.max(1, n));
+  ev.push({ kind: 'sick' });
+  log(g, g.lastTick, `${p.name} ist krank geworden (${why}).`);
 }
 
 // ---------- one minute ----------
@@ -261,6 +319,7 @@ export function stepMinute(g: Game, ev: GameEvent[]): void {
   if (p.stage === 'gone') return;
   p.ageMin++;
   p.stageMin++;
+  if (p.snackLoad > 0) p.snackLoad = Math.max(0, p.snackLoad - 1 / 60);
 
   if (p.stage === 'egg') {
     if (p.stageMin >= STAGE_MIN.egg!) evolve(g, ev);
@@ -284,12 +343,20 @@ export function stepMinute(g: Game, ev: GameEvent[]): void {
   if (p.asleep) {
     if (p.lightsOn) {
       p.lightMin++;
-      if (p.lightMin === 30) mistake(g, 'Das Licht blieb beim Schlafen an.', ev);
+      if (p.lightMin === LIGHT_GRACE) mistake(g, 'Das Licht blieb beim Schlafen an.', ev);
     }
   } else {
     const dark = !p.lightsOn ? 1.5 : 1;
     p.hunger = clamp(p.hunger - 100 / drain.hunger);
     p.happy = clamp(p.happy - (100 / drain.happy) * dark);
+
+    // metabolism: above the base weight of the stage the pet slowly slims down again
+    if (p.weight > BASE_WEIGHT[p.stage]) {
+      if (++p.burnMin >= WEIGHT_BURN) {
+        p.burnMin = 0;
+        p.weight = Math.max(BASE_WEIGHT[p.stage], p.weight - 1);
+      }
+    } else p.burnMin = 0;
 
     // poop
     p.poopIn--;
@@ -307,9 +374,8 @@ export function stepMinute(g: Game, ev: GameEvent[]): void {
       if (p.health < 30) risk += 0.002;
       if (p.stage === 'senior') risk += 0.0002;
       if (risk > 0 && rand(g) < risk) {
-        p.sick = p.stage === 'senior' || p.poop >= 3 ? 2 : 1;
-        ev.push({ kind: 'sick' });
-        log(g, t, `${p.name} ist krank geworden.`);
+        const why = p.poop >= 2 ? 'zu viele Häufchen' : p.weight > BASE_WEIGHT[p.stage] + OVERWEIGHT ? 'Übergewicht' : 'geschwächt';
+        fallSick(g, ev, why);
       }
     }
 
@@ -327,24 +393,18 @@ export function stepMinute(g: Game, ev: GameEvent[]): void {
     }
   }
 
-  // health
-  let harm = false;
-  if (p.hunger <= 0) {
-    p.health -= 100 / (18 * 60);
-    harm = true;
-  }
-  if (p.sick) {
-    p.health -= 100 / (30 * 60);
-    harm = true;
-  }
-  if (p.poop >= 3) {
-    p.health -= 100 / (48 * 60);
-    harm = true;
-  }
-  if (!harm) p.health = clamp(p.health + 100 / (6 * 60));
+  // health (asleep everything hurts only half as much: a night alone is never deadly on its own)
+  // Several problems at once add up, but never faster than HARM_MAX: from full health a pet survives at least
+  // 16 awake hours of total neglect (a forgotten evening plus the night is never the end).
+  let harm = 0;
+  if (p.hunger <= 0) harm += HARM.hunger;
+  if (p.sick) harm += HARM.sick;
+  if (p.poop >= 3) harm += HARM.dirt;
+  if (harm) p.health -= Math.min(harm, HARM_MAX) * (p.asleep ? SLEEP_HARM : 1);
+  else p.health = clamp(p.health + 100 / (6 * 60));
   if (p.health <= 0) {
     p.health = 0;
-    end(g, p.sick && p.hunger > 0 ? 'krankheit' : 'hunger', ev);
+    end(g, p.hunger <= 0 && !p.sick ? 'hunger' : 'krankheit', ev);
     return;
   }
 
@@ -354,7 +414,7 @@ export function stepMinute(g: Game, ev: GameEvent[]): void {
       p.callMin = 0;
       ev.push({ kind: 'call' });
     } else p.callMin++;
-    if (needsCare(p) && !p.asleep && p.callMin % 60 === CALL_GRACE) {
+    if (needsCare(p) && !p.asleep && p.callMin % CALL_REPEAT === CALL_GRACE) {
       mistake(g, p.hunger <= 0 ? 'Hunger wurde nicht gestillt.' : 'War zu lange traurig.', ev);
     }
   } else p.callMin = null;
@@ -393,12 +453,21 @@ export function advance(g: Game, now: number): GameEvent[] {
   return ev;
 }
 
-/** Starts a new egg after the pet has gone. Old pets leave coins behind. */
-export function startNextGeneration(g: Game, ev: GameEvent[]): void {
+/**
+ * Starts a new egg after the pet has gone (no-op while it is still there, so a double click cannot skip a
+ * generation). Old pets leave coins behind; `wedding` = the egg of a marriage (see actions.marry).
+ */
+export function startNextGeneration(g: Game, ev: GameEvent[], wedding?: { parents: [string, string]; coins: number; discipline: number }): void {
   const old = g.pet;
-  const legacy = old.cause === 'alter' ? Math.floor(old.ageMin / DAY) * 5 : 0;
+  if (old.stage !== 'gone') return;
+  const legacy = wedding ? wedding.coins : old.cause === 'alter' ? Math.floor(old.ageMin / DAY) * 5 : 0;
   g.pet = newPet(old.generation + 1);
   g.daycare = false;
+  if (wedding) {
+    g.pet.parents = wedding.parents;
+    g.pet.discipline = wedding.discipline;
+  }
+  ev.push({ kind: 'egg', ...(wedding ? { parents: wedding.parents } : {}) });
   if (g.pet.generation >= 3) unlock(g, 'gen3', ev);
-  if (legacy) earn(g, legacy, `Erbe von ${old.name}`, ev);
+  if (legacy) earn(g, legacy, wedding ? `Hochzeitsgeschenk für das Ei von ${wedding.parents[0]} und ${wedding.parents[1]}` : `Erbe von ${old.name}`, ev);
 }

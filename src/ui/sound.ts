@@ -17,6 +17,16 @@ export function setSound(on: boolean): void {
   enabled = on;
 }
 
+/** A short tick of the vibration motor on key presses (phones only; off together with the sound). */
+export function haptic(ms = 8): void {
+  if (!enabled || !unlocked) return;
+  try {
+    navigator.vibrate?.(ms);
+  } catch {
+    /* not supported */
+  }
+}
+
 function audio(): AudioContext | null {
   if (!enabled || !unlocked) return null;
   try {

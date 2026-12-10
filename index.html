@@ -6,21 +6,27 @@
     <title>Pixelpet</title>
     <meta name="description" content="Dein Taschen-Haustier im Browser: füttern, spielen, erziehen – und online Freunde besuchen." />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#f3e7d3" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#1d1b22" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f6efe4" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#17151c" media="(prefers-color-scheme: dark)" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="apple-touch-icon" href="/icon-192.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Pixelpet" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   </head>
   <body>
+    <a class="skip-link" href="#panel-body">Zum Bereich unter dem Haustier springen</a>
     <header class="topbar">
-      <a class="brand" href="./">Pixelpet</a>
-      <div class="right"></div>
+      <div class="topbar-inner">
+        <a class="brand" href="./" aria-label="Pixelpet – Startseite">Pixelpet</a>
+        <div class="right"></div>
+      </div>
     </header>
     <main id="app"></main>
     <div id="toast" class="toast" role="status" aria-live="polite" aria-hidden="true"></div>
-    <noscript>Pixelpet braucht JavaScript.</noscript>
+    <noscript><p class="noscript">Pixelpet braucht JavaScript.</p></noscript>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

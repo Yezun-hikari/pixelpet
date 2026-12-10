@@ -12,14 +12,16 @@ und kann Freunde besuchen.
 - 13 Formen: welche dein Haustier wird, hängt von Pflegefehlern und Disziplin ab (plus zwei geheime Formen)
 - Füttern (Mahlzeit, Snack), Licht aus zum Schlafen, Putzen, Medizin, Erziehen (Schimpfen bei Launen, Loben)
 - Statusseiten: Hunger, Laune, Disziplin, Gesundheit, Alter, Gewicht
-- Häufchen, Krankheiten, Übergewicht, Schlafenszeiten, Rufe – unbeantwortete Rufe sind Pflegefehler
+- Häufchen, Krankheiten (1–3 Dosen Medizin), Übergewicht, Bauchweh vom Naschen, Schlafenszeiten, Rufe –
+  unbeantwortete Rufe sind Pflegefehler; Alter in Jahren (1 Tag = 1 Jahr), Gewicht in Gramm
+- Uhr (Taste C, wenn kein Symbol gewählt ist)
 - Vier Minispiele: *Wohin?*, *Hoch oder tief*, *Sternenfang*, *Hüpfen*
 - Im hohen Alter reist es zu den Sternen und hinterlässt ein Erbe für die nächste Generation
 
 **Mehr als beim Handheld** (damit es nicht nach einer Stunde langweilig wird)
 - Münzen aus Spielen, Tagesbonus mit Serie, Erfolgen und Besuchen
 - Laden: Essen mit eigenen Wirkungen, Spielzeug, Hüte, Hintergründe
-- Lexikon aller entdeckten Formen, 17 Erfolge, Tagebuch und Ahnengalerie
+- Lexikon aller entdeckten Formen, 19 Erfolge, Tagebuch und Ahnengalerie
 - Tagesstätte: Zeit anhalten, z. B. im Urlaub
 - Spielstand herunterladen / laden, installierbar als App (PWA), offline spielbar, Benachrichtigungen
 
@@ -27,6 +29,8 @@ und kann Freunde besuchen.
 - Spielstand im Konto, auf allen Geräten synchron (zwei Geräte überschreiben sich nicht gegenseitig)
 - Freunde per Benutzername hinzufügen und ihr Haustier besuchen (einmal am Tag gibt es Münzen und gute Laune – für beide)
 - Essen mit einer kleinen Nachricht verschenken
+- Freundschaftsstufen (Bekannte → Freunde → Gute Freunde → Beste Freunde) durch Besuche und Geschenke
+- Heirat: zwei erwachsene Haustiere befreundeter Spieler ziehen zusammen aus, beide bekommen ein Ei der nächsten Generation
 - Bestenlisten: ältestes Haustier, Generationen, Lexikon, Münzen
 - Sichtbarkeit abschaltbar (Optionen)
 

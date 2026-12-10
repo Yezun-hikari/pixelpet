@@ -1,17 +1,24 @@
 import './style.css';
 import { App } from './app.ts';
-import { spriteCanvas } from './art/lcd.ts';
-import { COIN } from './art/sprites.ts';
 import { accountUrl, chipLabel, loginUrl } from './online/account.ts';
 import { button, h } from './ui/dom.ts';
+import { icon, logoMark } from './ui/icons.ts';
 import { Panel } from './ui/panel.ts';
+import { initShell } from './ui/shell.ts';
+
+initShell();
 
 const app = new App();
 const panel = new Panel(app);
 
-// header: coins + account chip
-const coins = h('span', { class: 'coins', title: 'Münzen' }, spriteCanvas(COIN, 3, { color: '#b8860b' }), h('span', { class: 'n' }));
-const chip = h('a', { class: 'auth-chip', id: 'auth-status' });
+// header: logo, coins, account chip
+const brand = document.querySelector<HTMLAnchorElement>('.topbar .brand')!;
+brand.replaceChildren(logoMark(30), h('span', { class: 'brand-name', text: 'Pixelpet' }));
+const coinCount = h('span', { class: 'n' });
+const coins = h('span', { class: 'coins', role: 'status', 'aria-label': 'Münzen' }, h('span', { class: 'coin-ico' }, icon('coin')), coinCount);
+const chipText = h('span', { class: 'chip-text' });
+const chipDot = h('span', { class: 'chip-dot', 'aria-hidden': 'true' });
+const chip = h('a', { class: 'auth-chip', id: 'auth-status' }, h('span', { class: 'chip-avatar' }, icon('user'), chipDot), chipText);
 document.querySelector('.topbar .right')!.append(coins, chip);
 
 // banner below the device (pet gone, daycare)
@@ -20,11 +27,22 @@ const banner = h('div', { class: 'banner', role: 'status' });
 const root = document.querySelector<HTMLElement>('#app')!;
 root.append(h('div', { class: 'play' }, app.device.el, banner), panel.el);
 
+let lastCoins = -1;
 function renderHeader(): void {
   const g = app.g;
-  coins.querySelector('.n')!.textContent = String(g.coins);
+  if (g.coins !== lastCoins) {
+    if (lastCoins >= 0 && g.coins > lastCoins) {
+      coins.classList.remove('bump');
+      void coins.offsetWidth;
+      coins.classList.add('bump');
+    }
+    lastCoins = g.coins;
+    coinCount.textContent = g.coins.toLocaleString('de-DE');
+    coins.title = `${g.coins} Münzen`;
+    coins.setAttribute('aria-label', `${g.coins} Münzen`);
+  }
   const s = app.online;
-  chip.textContent = chipLabel(s);
+  chipText.textContent = chipLabel(s);
   chip.dataset.status = s.status;
   if (s.status === 'unconfigured') {
     chip.removeAttribute('href');
@@ -41,9 +59,13 @@ function renderHeader(): void {
   let content: Node[] = [];
   if (p.stage === 'gone') {
     const cause = { hunger: 'Es hatte zu lange Hunger.', krankheit: 'Es war zu lange krank.', alter: 'Es hatte ein langes, schönes Leben.' }[p.cause ?? 'alter'];
-    content = [h('p', { text: `${p.name} ist zu den Sternen gereist. ${cause}` }), button('Neues Ei', () => app.newEgg(), { class: 'btn primary' })];
+    content = [
+      h('span', { class: 'banner-ico' }, icon('star')),
+      h('p', { text: `${p.name} ist zu den Sternen gereist. ${cause}` }),
+      button('Neues Ei', () => app.newEgg(), { class: 'btn primary' }),
+    ];
   } else if (g.daycare) {
-    content = [h('p', { text: `${p.name} ist in der Tagesstätte.` }), button('Abholen', () => panel.show('optionen'))];
+    content = [h('span', { class: 'banner-ico' }, icon('pause')), h('p', { text: `${p.name} ist in der Tagesstätte.` }), button('Abholen', () => panel.show('optionen'))];
   }
   banner.replaceChildren(...content);
   banner.hidden = content.length === 0;
@@ -52,6 +74,8 @@ function renderHeader(): void {
 app.onChange(() => renderHeader());
 app.start();
 renderHeader();
+
+if (import.meta.env.DEV) (window as unknown as { __pixelpet: unknown }).__pixelpet = { app, panel };
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL });

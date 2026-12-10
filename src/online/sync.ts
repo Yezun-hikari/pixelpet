@@ -6,8 +6,9 @@
  * On the first confirmed sign-in the browser's pet moves into the account. If the account already has a different
  * pet, the player chooses which one to keep (never silently overwritten).
  */
+import { applyMail, type MailOp } from '../game/actions.ts';
 import { advance, newGame, normalize } from '../game/sim.ts';
-import type { Game } from '../game/types.ts';
+import type { Game, GameEvent } from '../game/types.ts';
 import type { OnlineState } from './account.ts';
 import { loadCloud, saveCloud, StaleSave, type Db } from './cloud.ts';
 
@@ -18,6 +19,8 @@ const declinedKey = (uid: string) => `tamagotchi-declined:${uid}`;
 interface Stored {
   game: Game;
   rev: number | null;
+  /** Mailbox deliveries not yet confirmed in the cloud save (re-applied if another device's save wins). */
+  pending?: MailOp[];
 }
 
 export interface SyncDeps {
@@ -26,8 +29,8 @@ export interface SyncDeps {
   now: () => number;
   /** Two different pets: which one to keep in the account? */
   choose: (browser: Game, account: Game) => Promise<'browser' | 'account'>;
-  /** The game object was replaced (load, account switch, other device). */
-  replaced: (g: Game, why: string | null) => void;
+  /** The game object was replaced (load, account switch, other device). `ev` = events of the catch-up simulation. */
+  replaced: (g: Game, why: string | null, ev?: GameEvent[]) => void;
   notify: (msg: string) => void;
 }
 
@@ -39,11 +42,47 @@ export class Sync {
   private dirtySince = 0;
   private saving: Promise<void> | null = null;
   private switching: Promise<void> = Promise.resolve();
+  /** Applied mailbox deliveries that the cloud save does not contain yet. */
+  private pending: MailOp[] = [];
   cloudError = false;
+  /** Events of the catch-up since the last visit (taken once by the app for the "while you were away" summary). */
+  offline: GameEvent[];
 
   constructor(private readonly d: SyncDeps) {
     this.game = this.read(GUEST_KEY)?.game ?? newGame(d.now());
-    advance(this.game, d.now());
+    this.offline = advance(this.game, d.now());
+  }
+
+  /** Returns and clears the catch-up events of the start. */
+  takeOffline(): GameEvent[] {
+    const ev = this.offline;
+    this.offline = [];
+    return ev;
+  }
+
+  /**
+   * Applies a delivery from the server (gift, visits, marriage) exactly once and keeps it until the cloud save
+   * contains it: if another device's save wins in the meantime, it is applied again on top of that save.
+   * Returns the events (null if it was already applied or does not fit any more).
+   */
+  mail(op: MailOp): GameEvent[] | null {
+    const ev = applyMail(this.game, op);
+    if (!ev) return null;
+    if (this.online) this.pending.push(op);
+    this.changed(true);
+    return ev;
+  }
+
+  /** Re-applies unconfirmed deliveries to a game that was loaded from elsewhere. Returns true if any applied. */
+  private reapply(g: Game): boolean {
+    let any = false;
+    this.pending = this.pending.filter((op) => {
+      if (g.mailSeen.includes(op.id)) return true; // already in that game; dropped once an upload contains it
+      const ev = applyMail(g, op);
+      any ||= ev !== null;
+      return ev !== null; // no longer fits (e.g. the pet changed): forget it
+    });
+    return any;
   }
 
   get online(): boolean {
@@ -58,10 +97,12 @@ export class Sync {
     try {
       const raw = this.d.storage.getItem(key);
       if (!raw) return null;
-      const parsed = JSON.parse(raw) as { game?: unknown; rev?: number | null } | null;
+      const parsed = JSON.parse(raw) as { game?: unknown; rev?: number | null; pending?: unknown } | null;
       // old format: the game itself
       const game = normalize(parsed && 'game' in parsed ? parsed.game : parsed, this.d.now());
-      return game ? { game, rev: parsed && 'rev' in parsed ? (parsed.rev ?? null) : null } : null;
+      if (!game) return null;
+      const pending = parsed && Array.isArray(parsed.pending) ? (parsed.pending as MailOp[]) : [];
+      return { game, rev: parsed && 'rev' in parsed ? (parsed.rev ?? null) : null, pending };
     } catch {
       return null;
     }
@@ -93,7 +134,7 @@ export class Sync {
   }
 
   saveLocal(): void {
-    this.write(this.key(), { game: this.game, rev: this.rev });
+    this.write(this.key(), { game: this.game, rev: this.rev, ...(this.online && this.pending.length ? { pending: this.pending } : {}) });
   }
 
   /** Periodic: uploads if dirty for a while (or `force`). */
@@ -108,10 +149,13 @@ export class Sync {
   private async upload(): Promise<void> {
     const uid = this.state.userId!;
     const g = this.game;
+    // a snapshot: changes made while the request is under way belong to the next upload
+    const snap = JSON.parse(JSON.stringify(g)) as Game;
     this.dirty = false;
     try {
-      this.rev = await saveCloud(this.d.db(), uid, g, this.rev);
+      this.rev = await saveCloud(this.d.db(), uid, snap, this.rev);
       this.cloudError = false;
+      this.pending = this.pending.filter((op) => !snap.mailSeen.includes(op.id));
       this.saveLocal();
       if (this.read(GUEST_KEY)?.game.pet.id === g.pet.id) this.d.storage.removeItem(GUEST_KEY); // moved into the account
     } catch (e) {
@@ -134,12 +178,15 @@ export class Sync {
       if (cloud.rev === this.rev && !why) return;
       const g = normalize(cloud.state, this.d.now());
       if (!g) return;
-      advance(g, this.d.now());
+      const ev = advance(g, this.d.now());
+      // gifts, visits and marriages this device received must not get lost
+      const reapplied = this.reapply(g);
       this.game = g;
       this.rev = cloud.rev;
       this.dirty = false;
-      this.saveLocal();
-      this.d.replaced(g, why ?? 'Spielstand von einem anderen Gerät geladen.');
+      if (reapplied) this.changed(true);
+      else this.saveLocal();
+      this.d.replaced(g, why ?? 'Spielstand von einem anderen Gerät geladen.', ev);
     } catch {
       this.cloudError = true;
     }
@@ -159,6 +206,7 @@ export class Sync {
       await this.flush(true).catch(() => undefined);
     }
     this.state = s;
+    if (!this.online || prevUser !== s.userId) this.pending = [];
     if (!this.online) {
       this.rev = null;
       if (wasOnline) {
@@ -185,9 +233,10 @@ export class Sync {
       this.cloudError = true;
       const g = cached?.game ?? guest?.game ?? this.game;
       this.rev = cached?.rev ?? null;
+      this.pending = cached?.pending ?? [];
       this.game = g;
-      advance(g, this.d.now());
-      this.d.replaced(g, 'Offline – dein Spielstand wird hochgeladen, sobald wieder Verbindung besteht.');
+      const ev = advance(g, this.d.now());
+      this.d.replaced(g, 'Offline – dein Spielstand wird hochgeladen, sobald wieder Verbindung besteht.', ev);
       this.dirty = true;
       return;
     }
@@ -218,10 +267,13 @@ export class Sync {
       dirty = true;
       why = meaningful(game) ? `${game.pet.name} lebt jetzt in deinem Konto und ist auf allen Geräten dabei.` : null;
     }
-    advance(game, this.d.now());
+    // deliveries this device applied before but never uploaded (e.g. the page was closed offline)
+    this.pending = cached?.pending ?? [];
+    if (this.reapply(game)) dirty = true;
+    const ev = advance(game, this.d.now());
     this.game = game;
     this.saveLocal();
-    this.d.replaced(game, why);
+    this.d.replaced(game, why, ev);
     if (dirty) {
       this.dirty = true;
       await this.flush(true);

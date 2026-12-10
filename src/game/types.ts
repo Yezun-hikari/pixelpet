@@ -17,7 +17,17 @@ export type FormId =
   | 'sprinti'
   | 'mampf';
 
-export type EndCause = 'hunger' | 'krankheit' | 'alter';
+/** Why a pet's life on this device ended. 'hochzeit' = moved out with a partner (online marriage). */
+export type EndCause = 'hunger' | 'krankheit' | 'alter' | 'hochzeit';
+/** Causes that leave the pet on screen as 'gone' (after a marriage the new egg follows right away). */
+export type DeathCause = Exclude<EndCause, 'hochzeit'>;
+
+/** The other half of a marriage, as stored with the pet / in the history. */
+export interface Partner {
+  username: string;
+  petName: string;
+  form: FormId;
+}
 
 export interface Pet {
   /** Random id, new for every egg. */
@@ -66,10 +76,17 @@ export interface Pet {
   snacks: number;
   games: number;
 
+  /** Snacks eaten recently (decays by one per hour): too many at once upset the stomach. */
+  snackLoad: number;
+  /** Awake minutes since the weight last went down by itself (metabolism). */
+  burnMin: number;
+
   /** Toy id → sim time (ms) of the last use (cooldown). */
   toyUsed: Record<string, number>;
-  cause: EndCause | null;
+  cause: DeathCause | null;
   endedAt: number | null;
+  /** Names of the parents, when the egg came from a marriage. */
+  parents?: [string, string];
 }
 
 export interface HistoryEntry {
@@ -79,6 +96,8 @@ export interface HistoryEntry {
   ageMin: number;
   cause: EndCause;
   endedAt: number;
+  /** Marriage: who the pet moved out with. */
+  partner?: Partner;
 }
 
 export interface LogEntry {
@@ -133,6 +152,10 @@ export interface Game {
   bonusStreak: number;
   /** Visit rewards collected today: [date, count]. */
   visitRewards: [string, number];
+  /** Friendship points per friend's username (visits and gifts in both directions). */
+  friendship: Record<string, number>;
+  /** Ids of mailbox deliveries (gifts, visits, marriages) already applied – never twice (see online/sync.ts). */
+  mailSeen: string[];
   /** Bumped on every change, for the cloud save. */
   savedAt: number;
 }
@@ -149,6 +172,8 @@ export type GameEvent =
   | { kind: 'mistake'; why: string }
   | { kind: 'whim' }
   | { kind: 'gone'; cause: EndCause }
+  | { kind: 'marry'; partner: Partner }
+  | { kind: 'egg'; parents?: [string, string] }
   | { kind: 'eat'; item: string }
   | { kind: 'refuse'; why: string }
   | { kind: 'happy' }

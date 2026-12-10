@@ -50,8 +50,24 @@ export const BASE_WEIGHT: Record<Stage, number> = {
 };
 export const OVERWEIGHT = 20;
 
-/** An unanswered call becomes a care mistake after this many minutes (and again every hour). */
+/** An unanswered call becomes a care mistake after this many minutes … */
 export const CALL_GRACE = 15;
+/** … and again every CALL_REPEAT minutes while it stays unanswered (a school morning costs one mistake, not five). */
+export const CALL_REPEAT = 3 * HOUR;
+/** Lights left on while asleep become a care mistake after this many minutes. */
+export const LIGHT_GRACE = 30;
+/** Health lost per minute (100 = all) from an empty stomach, sickness and three or more poops; together at most HARM_MAX. */
+export const HARM = { hunger: 100 / (24 * HOUR), sick: 100 / (36 * HOUR), dirt: 100 / (72 * HOUR) };
+export const HARM_MAX = 100 / (16 * HOUR);
+/** Harm to health while asleep, relative to awake (nothing drains at night, but sickness still hurts a little). */
+export const SLEEP_HARM = 0.5;
+/** Recent snacks (decaying by one per hour) from which the pet refuses more / may get a stomach ache. */
+export const SNACK_ACHE = 4;
+export const SNACK_REFUSE = 6;
+/** Awake minutes per gram of weight lost by itself while above the base weight of the stage. */
+export const WEIGHT_BURN = 150;
+/** Most medicine doses a sickness can need. */
+export const MAX_DOSES = 3;
 export const MAX_POOP = 4;
 export const DAILY_BONUS = 10;
 export const VISIT_REWARDS_PER_DAY = 10;
@@ -134,6 +150,24 @@ export const ITEM = Object.fromEntries(ITEMS.map((i) => [i.id, i])) as Record<st
 export const GIFT_ITEMS = ['apfel', 'eis', 'suppe', 'kuchen', 'sushi'];
 
 export const MEAL = { hunger: 25, happy: 0, weight: 1 };
+// ---------- friends & marriage ----------
+
+/** Friendship points: own first visit of the day, a received visit, a sent or received gift each give one. */
+export const FRIEND_LEVELS: { min: number; name: string }[] = [
+  { min: 0, name: 'Bekannte' },
+  { min: 3, name: 'Freunde' },
+  { min: 8, name: 'Gute Freunde' },
+  { min: 15, name: 'Beste Freunde' },
+];
+/** Points needed before two pets may marry. */
+export const MARRIAGE_FRIENDSHIP = 3;
+/** Stages that may marry. */
+export const MARRY_STAGES: Stage[] = ['adult', 'senior'];
+/** A proposal is valid this many days (the server uses the same). */
+export const PROPOSAL_DAYS = 7;
+/** Wedding gift for the new egg: coins (plus 5 per year of age) and a head start in discipline. */
+export const MARRIAGE_COINS = 30;
+export const MARRIAGE_DISCIPLINE = 20;
 export const SNACK = { hunger: 5, happy: 20, weight: 2 };
 
 // ---------- achievements ----------
@@ -163,6 +197,8 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: 'besuch', name: 'Auf Besuch', desc: 'Zum ersten Mal ein anderes Haustier besucht.', reward: 20 },
   { id: 'geschenk', name: 'Großzügig', desc: 'Das erste Geschenk verschickt.', reward: 20 },
   { id: 'treue7', name: 'Treue Seele', desc: '7 Tage in Folge vorbeigeschaut.', reward: 70 },
+  { id: 'hochzeit', name: 'Für immer', desc: 'Zwei Haustiere haben geheiratet und sind zusammen ausgezogen.', reward: 50 },
+  { id: 'bestefreunde', name: 'Beste Freunde', desc: 'Mit einem Freund die höchste Freundschaftsstufe erreicht.', reward: 40 },
 ];
 export const ACHIEVEMENT = Object.fromEntries(ACHIEVEMENTS.map((a) => [a.id, a])) as Record<string, Achievement>;
 
