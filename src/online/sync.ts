@@ -38,10 +38,20 @@ export class Sync {
   game: Game;
   private state: OnlineState = { status: 'unconfigured' };
   private rev: number | null = null;
+  /** savedAt of the cloud save at `rev`: tells whether another device only simulated (see upload). */
+  private baseSavedAt: number | null = null;
+  /** Needs an upload: a player action or a delivery (pure simulation minutes are only saved in the browser). */
   private dirty = false;
   private dirtySince = 0;
   private saving: Promise<void> | null = null;
   private switching: Promise<void> = Promise.resolve();
+  /**
+   * True while an account switch is deciding where the game comes from (cloud request, pet choice dialog). Meanwhile
+   * `game` may still be the previous pet: nothing is saved, uploaded or delivered into it.
+   */
+  private busy = false;
+  /** Account whose deliveries arrived while busy (they are parked in that account's browser copy). */
+  private busyFrom: string | null = null;
   /** Applied mailbox deliveries that the cloud save does not contain yet. */
   private pending: MailOp[] = [];
   cloudError = false;
@@ -60,17 +70,36 @@ export class Sync {
     return ev;
   }
 
+  /** True while an account switch is under way (the shown game may be about to be replaced). */
+  get switchingAccount(): boolean {
+    return this.busy;
+  }
+
   /**
    * Applies a delivery from the server (gift, visits, marriage) exactly once and keeps it until the cloud save
    * contains it: if another device's save wins in the meantime, it is applied again on top of that save.
-   * Returns the events (null if it was already applied or does not fit any more).
+   * Returns the events (null if it was already applied, does not fit any more, or was parked during a switch).
    */
   mail(op: MailOp): GameEvent[] | null {
+    if (this.busy) {
+      this.park(op);
+      return null;
+    }
     const ev = applyMail(this.game, op);
     if (!ev) return null;
     if (this.online) this.pending.push(op);
     this.changed(true);
     return ev;
+  }
+
+  /** A delivery for the account we are switching away from: kept with that account's browser copy. */
+  private park(op: MailOp): void {
+    if (!this.busyFrom) return;
+    const key = accountKey(this.busyFrom);
+    const st = this.read(key);
+    if (!st) return;
+    st.pending = [...(st.pending ?? []), op];
+    this.write(key, st);
   }
 
   /** Re-applies unconfirmed deliveries to a game that was loaded from elsewhere. Returns true if any applied. */
@@ -86,7 +115,7 @@ export class Sync {
   }
 
   get online(): boolean {
-    return this.state.status === 'active';
+    return this.state.status === 'active' && !this.busy;
   }
 
   private key(): string {
@@ -116,28 +145,39 @@ export class Sync {
     }
   }
 
-  /** Replaces the game (import, new start). */
+  /** Replaces the game (import, new start). Deliveries already applied stay applied (no second wedding). */
   replace(g: Game): void {
+    if (this.busy) return;
     if (this.online && g.pet.id !== this.game.pet.id) this.d.storage.removeItem(declinedKey(this.state.userId!));
+    g.mailSeen = [...new Set([...this.game.mailSeen, ...g.mailSeen])].slice(-200);
     this.game = g;
     advance(g, this.d.now());
     this.changed(true);
     this.d.replaced(g, null);
   }
 
-  /** Call after every change. `important` = user action (uploaded soon), else simulation only. */
+  /**
+   * Call after every change. `important` = player action or delivery (uploaded soon); simulation minutes only go to
+   * the browser copy – every device simulates the same from the last upload, so uploading them would only bump the
+   * revision and make another device's real action collide with it.
+   */
   changed(important = false): void {
-    if (!this.dirty) this.dirtySince = this.d.now();
-    this.dirty = true;
-    if (important) this.dirtySince = Math.min(this.dirtySince, this.d.now() - 50_000);
+    if (this.busy) return;
+    if (important) {
+      // every real change gets a new savedAt (also settings toggled without an action function)
+      this.game.savedAt = Math.max(this.d.now(), this.game.savedAt + 1);
+      if (!this.dirty) this.dirtySince = this.d.now() - 50_000;
+      this.dirty = true;
+    }
     this.saveLocal();
   }
 
   saveLocal(): void {
+    if (this.busy) return;
     this.write(this.key(), { game: this.game, rev: this.rev, ...(this.online && this.pending.length ? { pending: this.pending } : {}) });
   }
 
-  /** Periodic: uploads if dirty for a while (or `force`). */
+  /** Periodic: uploads if there is an unsaved action (soon after it, or right away with `force`). */
   async flush(force = false): Promise<void> {
     if (!this.online || !this.dirty) return;
     if (!force && this.d.now() - this.dirtySince < 60_000) return;
@@ -146,7 +186,7 @@ export class Sync {
     return this.saving;
   }
 
-  private async upload(): Promise<void> {
+  private async upload(retry = true): Promise<void> {
     const uid = this.state.userId!;
     const g = this.game;
     // a snapshot: changes made while the request is under way belong to the next upload
@@ -154,12 +194,27 @@ export class Sync {
     this.dirty = false;
     try {
       this.rev = await saveCloud(this.d.db(), uid, snap, this.rev);
+      this.baseSavedAt = snap.savedAt;
       this.cloudError = false;
       this.pending = this.pending.filter((op) => !snap.mailSeen.includes(op.id));
       this.saveLocal();
       if (this.read(GUEST_KEY)?.game.pet.id === g.pet.id) this.d.storage.removeItem(GUEST_KEY); // moved into the account
     } catch (e) {
       if (e instanceof StaleSave) {
+        // Another device saved. If it only simulated (same savedAt as our base, same pet), our game already contains
+        // everything it has: keep ours and save it on top of the new revision.
+        if (retry && this.state.userId === uid && !this.busy) {
+          try {
+            const cloud = await loadCloud(this.d.db(), uid);
+            const st = cloud?.state as Partial<Game> | undefined;
+            if (cloud && st && this.baseSavedAt !== null && st.savedAt === this.baseSavedAt && st.pet?.id === g.pet.id && this.game === g) {
+              this.rev = cloud.rev;
+              return await this.upload(false);
+            }
+          } catch {
+            /* fall through */
+          }
+        }
         await this.pull('Spielstand von einem anderen Gerät geladen.');
         return;
       }
@@ -174,10 +229,17 @@ export class Sync {
     const uid = this.state.userId!;
     try {
       const cloud = await loadCloud(this.d.db(), uid);
-      if (!cloud) return;
+      if (!cloud || !this.online || this.state.userId !== uid) return;
       if (cloud.rev === this.rev && !why) return;
       const g = normalize(cloud.state, this.d.now());
       if (!g) return;
+      // another device only simulated since our base: nothing new for us (our game is at least as far)
+      if (!why && g.savedAt === this.baseSavedAt && g.pet.id === this.game.pet.id) {
+        this.rev = cloud.rev;
+        this.saveLocal();
+        return;
+      }
+      this.baseSavedAt = g.savedAt;
       const ev = advance(g, this.d.now());
       // gifts, visits and marriages this device received must not get lost
       const reapplied = this.reapply(g);
@@ -205,78 +267,93 @@ export class Sync {
       this.saveLocal();
       await this.flush(true).catch(() => undefined);
     }
+    const online = s.status === 'active';
+    if (wasOnline && online && prevUser === s.userId) {
+      this.state = s;
+      return;
+    }
+    // From here until finish() nothing touches storage or the cloud: the shown game may be the wrong one.
+    this.busy = true;
+    this.busyFrom = wasOnline ? (prevUser ?? null) : null;
     this.state = s;
-    if (!this.online || prevUser !== s.userId) this.pending = [];
-    if (!this.online) {
-      this.rev = null;
-      if (wasOnline) {
-        // signed out of an account: back to this browser's own pet (or a new egg)
-        this.game = this.read(GUEST_KEY)?.game ?? newGame(this.d.now());
-        advance(this.game, this.d.now());
-        this.saveLocal();
-        this.d.replaced(this.game, null);
-      }
-      return;
-    }
-    if (wasOnline && prevUser === s.userId) return;
-
-    const uid = s.userId!;
-    const cached = this.read(accountKey(uid));
-    const guest = this.read(GUEST_KEY);
-    let cloud: { game: Game; rev: number } | null = null;
+    this.rev = null;
+    this.baseSavedAt = null;
+    this.pending = [];
+    this.dirty = false;
+    const finish = (game: Game, rev: number | null, base: number | null, pending: MailOp[], why: string | null, upload: boolean): Promise<void> => {
+      this.busy = false;
+      this.busyFrom = null;
+      this.rev = rev;
+      this.baseSavedAt = base;
+      this.pending = pending;
+      const ev = advance(game, this.d.now());
+      this.game = game;
+      if (upload) this.changed(true);
+      else this.saveLocal();
+      this.d.replaced(game, why, ev);
+      return upload ? this.flush(true) : Promise.resolve();
+    };
     try {
-      const c = await loadCloud(this.d.db(), uid);
-      const g = c && normalize(c.state, this.d.now());
-      if (c && g) cloud = { game: g, rev: c.rev };
-    } catch {
-      // offline: play the cached copy, upload later
-      this.cloudError = true;
-      const g = cached?.game ?? guest?.game ?? this.game;
-      this.rev = cached?.rev ?? null;
-      this.pending = cached?.pending ?? [];
-      this.game = g;
-      const ev = advance(g, this.d.now());
-      this.d.replaced(g, 'Offline – dein Spielstand wird hochgeladen, sobald wieder Verbindung besteht.', ev);
-      this.dirty = true;
-      return;
-    }
-
-    let game: Game;
-    let dirty = false;
-    let why: string | null = null;
-    if (cloud) {
-      game = cloud.game;
-      this.rev = cloud.rev;
-      // offline progress of this device, based on the same revision
-      if (cached && cached.rev === cloud.rev && cached.game.pet.id === game.pet.id && cached.game.savedAt > game.savedAt) {
-        game = cached.game;
-        dirty = true;
+      if (!online) {
+        // signed out of an account: back to this browser's own pet (or a new egg)
+        if (wasOnline) await finish(this.read(GUEST_KEY)?.game ?? newGame(this.d.now()), null, null, [], null, false);
+        return;
       }
-      const declined = this.d.storage.getItem(declinedKey(uid));
-      if (guest && guest.game.pet.id !== game.pet.id && meaningful(guest.game) && declined !== guest.game.pet.id) {
-        const pick = await this.d.choose(guest.game, game);
-        if (pick === 'browser') {
-          game = guest.game;
+
+      const uid = s.userId!;
+      const cached = this.read(accountKey(uid));
+      const guest = this.read(GUEST_KEY);
+      // the browser pet as it is on screen right now (more recent than its stored copy)
+      const guestGame = guest && !wasOnline && this.game.pet.id === guest.game.pet.id ? this.game : guest?.game;
+      let cloud: { game: Game; rev: number } | null = null;
+      try {
+        const c = await loadCloud(this.d.db(), uid);
+        const g = c && normalize(c.state, this.d.now());
+        if (c && g) cloud = { game: g, rev: c.rev };
+      } catch {
+        // offline: play the cached copy, upload later
+        this.cloudError = true;
+        const g = cached?.game ?? guestGame ?? newGame(this.d.now());
+        await finish(g, cached?.rev ?? null, null, cached?.pending ?? [], 'Offline – dein Spielstand wird hochgeladen, sobald wieder Verbindung besteht.', false);
+        this.dirty = true;
+        return;
+      }
+
+      let game: Game;
+      let dirty = false;
+      let why: string | null = null;
+      let rev: number | null = null;
+      let base: number | null = null;
+      if (cloud) {
+        game = cloud.game;
+        rev = cloud.rev;
+        base = cloud.game.savedAt;
+        // offline progress of this device, based on the same revision
+        if (cached && cached.rev === cloud.rev && cached.game.pet.id === game.pet.id && cached.game.savedAt > game.savedAt) {
+          game = cached.game;
           dirty = true;
-          why = `${game.pet.name} lebt jetzt in deinem Konto.`;
-        } else this.d.storage.setItem(declinedKey(uid), guest.game.pet.id);
-      } else if (guest && guest.game.pet.id === game.pet.id) this.d.storage.removeItem(GUEST_KEY);
-    } else {
-      this.rev = null;
-      game = cached?.game ?? guest?.game ?? this.game;
-      dirty = true;
-      why = meaningful(game) ? `${game.pet.name} lebt jetzt in deinem Konto und ist auf allen Geräten dabei.` : null;
-    }
-    // deliveries this device applied before but never uploaded (e.g. the page was closed offline)
-    this.pending = cached?.pending ?? [];
-    if (this.reapply(game)) dirty = true;
-    const ev = advance(game, this.d.now());
-    this.game = game;
-    this.saveLocal();
-    this.d.replaced(game, why, ev);
-    if (dirty) {
-      this.dirty = true;
-      await this.flush(true);
+        }
+        const declined = this.d.storage.getItem(declinedKey(uid));
+        if (guestGame && guestGame.pet.id !== game.pet.id && meaningful(guestGame) && declined !== guestGame.pet.id) {
+          const pick = await this.d.choose(guestGame, game);
+          if (pick === 'browser') {
+            game = guestGame;
+            dirty = true;
+            why = `${game.pet.name} lebt jetzt in deinem Konto.`;
+          } else this.d.storage.setItem(declinedKey(uid), guestGame.pet.id);
+        } else if (guestGame && guestGame.pet.id === game.pet.id) this.d.storage.removeItem(GUEST_KEY);
+      } else {
+        game = cached?.game ?? (wasOnline ? undefined : guestGame) ?? newGame(this.d.now());
+        dirty = true;
+        why = meaningful(game) ? `${game.pet.name} lebt jetzt in deinem Konto und ist auf allen Geräten dabei.` : null;
+      }
+      // deliveries this device applied (or parked) before but never uploaded
+      this.pending = cached?.pending ?? [];
+      if (this.reapply(game)) dirty = true;
+      await finish(game, rev, base, this.pending, why, dirty);
+    } finally {
+      this.busy = false;
+      this.busyFrom = null;
     }
   }
 }
