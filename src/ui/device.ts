@@ -261,7 +261,7 @@ export class Device {
       if (k === 'c') {
         if (!down) return;
         // on the result screen C takes the result (coins, mood) instead of throwing it away
-        if ((m.game as unknown as { phase?: string }).phase === 'over') {
+        if (m.game.over) {
           m.game.press('b', true, Date.now() + 1000);
           m.game.press('b', false, Date.now() + 1000);
           this.checkGame();

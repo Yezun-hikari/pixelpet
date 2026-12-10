@@ -83,14 +83,14 @@ const frameName = (f: number | FrameName): FrameName => (typeof f === 'number' ?
  * Draws the pet with its top-left corner at (x, y). `frame` is a frame name or a number (breathing).
  * Hats sit on the head; seniors get a cane on the side they look at.
  */
-export function drawPet(lcd: Lcd, look: Look, x: number, y: number, frame: number | FrameName, flip: boolean, ghost = false): void {
+export function drawPet(lcd: Lcd, look: Look, x: number, y: number, frame: number | FrameName, flip: boolean, ghost = false, cane = true): void {
   const fn = frameName(frame);
   const hatted = !!(look.hat && HATS[look.hat] && look.form !== 'egg');
   const f = petFrame(look.form, look.form === 'egg' && !['wobble', 'crack1', 'crack2'].includes(fn) ? 'idle0' : fn, look.senior, hatted);
   const w = f.sprite[0].length;
   x = Math.round(x);
   y = Math.round(y);
-  if (look.senior && look.form !== 'egg' && !ghost) {
+  if (cane && look.senior && look.form !== 'egg' && !ghost) {
     const cy = y + f.sprite.length - CANE.length;
     lcd.sprite(CANE, flip ? x - 3 : x + w - 1, cy, { flip });
   }
@@ -700,8 +700,8 @@ function drawDaycare(lcd: Lcd, now: number): void {
   lcd.rect(39, 28, 5, 4, 2, true);
   // Zzz rising from the left window
   const z = tick % 3;
-  lcd.sprite(Z_SMALL, 12 - z, 24 - z * 3, { value: 2 });
-  if (z > 0) lcd.sprite(Z_SMALL, 8 - z, 18 - z * 3, { value: 2 });
+  lcd.sprite(Z_SMALL, 14 - z, 28 - z * 3, { value: 2 });
+  if (z > 0) lcd.sprite(Z_SMALL, 10 - z, 23 - z * 3, { value: 2 });
   for (let x = 0; x < W; x++) lcd.px(x, GROUND + 1, 2);
 }
 
@@ -739,12 +739,12 @@ export function drawVisit(lcd: Lcd, look: Look, st: SceneState, now: number): vo
 /**
  * The bounding box of a pet as drawn by drawPet at (0, 0): body, hat and cane included (x / y may be negative).
  */
-export function petBounds(look: Look, frame: FrameName = 'idle0'): { x: number; y: number; w: number; h: number } {
+export function petBounds(look: Look, frame: FrameName = 'idle0', cane = true): { x: number; y: number; w: number; h: number } {
   const { w, h } = petSize(look.form);
   const M = 16;
   const buf = new Lcd(nullCanvas(), 1, w + 2 * M, h + 2 * M);
   buf.clear();
-  drawPet(buf, look, M, M, frame, false);
+  drawPet(buf, look, M, M, frame, false, false, cane);
   let x0 = Infinity,
     y0 = Infinity,
     x1 = -Infinity,
@@ -790,11 +790,11 @@ export function petPortrait(look: Look, scale = 3, frame: FrameName = 'idle0', p
  * The top part of a pet (head and shoulders) for places with little room: at most `maxH` rows, standing with its
  * lowest row on `bottom`, centred on `cx`.
  */
-export function drawBust(lcd: Lcd, look: Look, cx: number, bottom: number, maxH: number, frame: FrameName = 'idle0'): void {
-  const b = petBounds(look, frame);
+export function drawBust(lcd: Lcd, look: Look, cx: number, bottom: number, maxH: number, frame: FrameName = 'idle0', cane = true): void {
+  const b = petBounds(look, frame, cane);
   const tmp = new Lcd(nullCanvas(), 1, b.w, b.h);
   tmp.clear();
-  drawPet(tmp, look, -b.x, -b.y, frame, false);
+  drawPet(tmp, look, -b.x, -b.y, frame, false, false, cane);
   const rows = Math.min(b.h, maxH);
   const x0 = Math.round(cx - b.w / 2);
   const y0 = bottom - rows + 1;

@@ -71,17 +71,16 @@ export function drawMenu(lcd: Lcd, items: MenuEntry[], index: number, now: numbe
     const label = clipText(it.label, right - 1 - x);
     const icon = iconOf(it.icon);
     if (sel) {
-      // selection: a dark bar with light text (like a lit LCD segment), a pointer in text menus
-      lcd.round(1, y - 1, right, ROW_H - 1, 1, true);
-      if (!icons) lcd.sprite(['#..', '##.', '###', '##.', '#..'], 2 + (Math.floor(now / 400) % 2), y + 1, { value: 0 });
+      // selection: a frame around the row (dark text stays on the light screen), a pointer in text menus
+      lcd.round(1, y - 1, right, ROW_H, 1, false);
+      if (!icons) lcd.sprite(['#..', '##.', '###', '##.', '#..'], 3 + (Math.floor(now / 400) % 2), y + 2);
     }
     if (icon) {
       const s = fit(icon, 10, 9);
       const ix = 2;
-      if (sel) lcd.rect(ix, y - 1, 11, ROW_H - 1, 0, true);
-      lcd.sprite(s, ix + Math.floor((10 - s[0].length) / 2), y + Math.floor((9 - s.length) / 2));
+      lcd.sprite(s, ix + 1 + Math.floor((10 - s[0].length) / 2) - 1, y + Math.floor((9 - s.length) / 2));
     }
-    lcd.text(label, x, y + 1, sel ? 0 : 1);
+    lcd.text(label, x, y + 1, 1);
   });
   if (scroll) {
     // scrollbar with a thumb
@@ -132,8 +131,9 @@ export function drawStatus(lcd: Lcd, g: Game, page: number, now: number): void {
       // portrait box 24×28 on the left (a bust if the pet is taller), text column from x = 30
       const look = { form: p.form, hat: null, bg: null, senior: p.stage === 'senior' };
       const frame = Math.floor(now / 700) % 2 ? 'idle1' : 'idle0';
-      const b = petBounds(look, 'idle0');
-      if (b.w <= 26) drawBust(lcd, look, 14, 41, 28, frame);
+      // the cane only if it still fits the box
+      const cane = petBounds(look, 'idle0').w <= 25;
+      drawBust(lcd, look, 14, 41, 28, frame, cane);
       const tx = 30;
       const col = W - 2 - tx;
       lcd.text(clipText(STAGE_LCD[p.stage] ?? lcdText(STAGE_NAME[p.stage]), col, 'small'), tx, 14, 1, 'small');

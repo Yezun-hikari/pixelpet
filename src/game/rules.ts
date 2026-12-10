@@ -164,15 +164,18 @@ export const ITEMS: Item[] = [
   { id: 'ball', kind: 'toy', name: 'Ball', price: 30, desc: 'Spielzeug: macht froh und hält fit. Einmal pro Stunde.', happy: 30, weight: -1, cooldown: 60 },
   { id: 'kreisel', kind: 'toy', name: 'Kreisel', price: 50, desc: 'Spielzeug: dreht sich und dreht sich. Alle 30 Minuten.', happy: 25, cooldown: 30 },
   { id: 'teddy', kind: 'toy', name: 'Teddy', price: 80, desc: 'Spielzeug: zum Kuscheln. Alle 2 Stunden, sehr viel Freude.', happy: 50, cooldown: 120 },
+  { id: 'trampolin', kind: 'toy', name: 'Trampolin', price: 250, desc: 'Spielzeug: hüpfen macht froh und schlank. Alle 90 Minuten.', happy: 40, weight: -2, cooldown: 90 },
   { id: 'schleife', kind: 'hat', name: 'Schleife', price: 40, desc: 'Ein hübsches Accessoire.' },
   { id: 'blume', kind: 'hat', name: 'Blume', price: 50, desc: 'Duftet nach Frühling.' },
   { id: 'muetze', kind: 'hat', name: 'Mütze', price: 60, desc: 'Warm für den Winter.' },
   { id: 'zylinder', kind: 'hat', name: 'Zylinder', price: 100, desc: 'Sehr vornehm.' },
   { id: 'krone', kind: 'hat', name: 'Krone', price: 150, desc: 'Für Königinnen und Könige.' },
+  { id: 'diadem', kind: 'hat', name: 'Diadem', price: 300, desc: 'Funkelt bei jedem Schritt.' },
   { id: 'punkte', kind: 'bg', name: 'Punkte', price: 30, desc: 'Hintergrund mit Tupfen.' },
   { id: 'sterne', kind: 'bg', name: 'Sternenhimmel', price: 60, desc: 'Hintergrund mit Sternen.' },
   { id: 'wiese', kind: 'bg', name: 'Wiese', price: 80, desc: 'Hintergrund mit Gras und Blumen.' },
-  { id: 'wellen', kind: 'bg', name: 'Wellen', price: 80, desc: 'Hintergrund am Meer.' },
+  { id: 'wellen', kind: 'bg', name: 'Strand', price: 80, desc: 'Hintergrund am Meer mit Sand und Wellen.' },
+  { id: 'schloss', kind: 'bg', name: 'Schloss', price: 500, desc: 'Ein eigenes Schloss mit Türmen und Fahnen.' },
 ];
 export const ITEM = Object.fromEntries(ITEMS.map((i) => [i.id, i])) as Record<string, Item>;
 

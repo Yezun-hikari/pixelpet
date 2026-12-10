@@ -4,9 +4,9 @@ import { newGame } from '../game/sim.ts';
 import { GAMES } from '../minigames/games.ts';
 import { BIG_FONT, FONT_H, SMALL_FONT } from './font.ts';
 import { H, Lcd, W } from './lcd.ts';
-import { ANIM_MS, drawRoom, drawVisit, newSceneState, petSize, type AnimKind } from './scene.ts';
+import { ANIM_MS, drawRoom, drawVisit, newSceneState, petBounds, petSize, type AnimKind } from './scene.ts';
 import { drawClock, drawMenu, drawStatus, lcdText, MENU_ROWS, menuRowAt, STATUS_PAGES } from './screens.ts';
-import { ART, EYES, FOOD, FRAMES, HATS, MISC, MOUTHS, PETS, petSprite, TOY, type Sprite } from './sprites.ts';
+import { ART, EYES, FOOD, FRAMES, HATS, ITEM_SIZE, MISC, MOUTHS, PETS, petFrame, petSprite, TOY, type Sprite } from './sprites.ts';
 
 const rect = (s: Sprite) => s.length > 0 && s.every((r) => r.length === s[0].length);
 const valid = (s: Sprite) => s.every((r) => /^[.#+o]*$/.test(r));
@@ -97,6 +97,42 @@ describe('items and symbols', () => {
     expect(FOOD.meal && FOOD.snack).toBeTruthy();
   });
 
+  it('food and toys share one item grid', () => {
+    for (const [k, sp] of Object.entries({ ...FOOD, ...TOY })) {
+      expect(sp.length, k).toBe(ITEM_SIZE);
+      expect(sp[0].length, k).toBe(ITEM_SIZE);
+    }
+    for (const id of ['diadem']) expect(HATS[id], id).toBeTruthy();
+    expect(TOY.trampolin).toBeTruthy();
+  });
+
+  it('hats are big enough and sit on a clean head', () => {
+    for (const [k, hat] of Object.entries(HATS)) expect(hat[0].length, k).toBeGreaterThanOrEqual(9);
+    expect(Math.max(...HATS.zylinder.map((r) => r.replace(/\./g, '').length))).toBeGreaterThanOrEqual(11);
+    for (const f of FORM_IDS) {
+      if (f === 'egg') continue;
+      const art = ART[f];
+      if (art.bald) expect(art.bald.length, f).toBeLessThanOrEqual(art.hat[1] + 1);
+      // nothing of the body sticks out above the hat line while a hat is worn
+      const s = petFrame(f, 'idle0', false, true).sprite;
+      // (inside the span of the widest hat; ears beside the hat may stay)
+      const x0 = art.hat[0] - 5;
+      for (let y = 0; y < art.hat[1]; y++) expect(/^[.]*$/.test(s[y].slice(x0, x0 + 11)), `${f} row ${y}`).toBe(true);
+    }
+  });
+
+  it('portrait bounds hold the whole pet with its hat and cane', () => {
+    for (const f of FORM_IDS)
+      for (const hat of [null, ...Object.keys(HATS)])
+        for (const senior of [false, true]) {
+          const { w, h } = petSize(f);
+          const b = petBounds({ form: f, hat, bg: null, senior }, 'idle0');
+          expect(b.w, `${f}/${hat}`).toBeGreaterThanOrEqual(w - 1);
+          expect(b.y + b.h, `${f}/${hat}`).toBe(h);
+          if (hat && f !== 'egg') expect(b.y, `${f}/${hat}`).toBeLessThanOrEqual(ART[f].hat[1] - HATS[hat].length + 1);
+        }
+  });
+
   it('all sprites are rectangles of valid pixels', () => {
     for (const group of [FOOD, TOY, HATS, MISC])
       for (const [k, s] of Object.entries(group)) {
@@ -165,6 +201,27 @@ describe('screens', () => {
       expect(hits.has(index)).toBe(true);
     }
     expect(menuRowAt(-5, 0, 3)).toBe(-1);
+  });
+
+  it('status page 0 keeps its columns apart and a margin on the right', () => {
+    const gs = newGame(0);
+    for (const f of FORM_IDS) {
+      for (const stage of [FORMS[f].stage, 'senior'] as const) {
+        if (f === 'egg' && stage === 'senior') continue;
+        gs.pet.form = f;
+        gs.pet.stage = stage;
+        gs.pet.name = 'Wuschelpuschel';
+        gs.pet.ageMin = 99 * 1440;
+        gs.pet.weight = 999;
+        drawStatus(lcd, gs, 0, 0);
+        for (let y = 0; y < H; y++) for (const x of [W - 2, W - 1]) expect(lcd.buf[y * W + x], `${f}/${stage} x=${x} y=${y}`).toBe(0);
+        // the gap between portrait and text column
+        for (let y = 13; y < 44; y++) for (const x of [27, 28]) expect(lcd.buf[y * W + x], `${f}/${stage} gap x=${x} y=${y}`).toBe(0);
+        // the portrait never touches the left edge or the page dots
+        for (let y = 13; y < 44; y++) expect(lcd.buf[y * W], `${f}/${stage} left`).toBe(0);
+        for (let x = 0; x < W; x++) expect(lcd.buf[43 * W + x] === 1 && lcd.buf[44 * W + x] === 1, `${f} dots`).toBe(false);
+      }
+    }
   });
 
   it('status pages and clock draw', () => {
