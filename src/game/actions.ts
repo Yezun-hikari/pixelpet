@@ -14,7 +14,7 @@ import {
   SNACK_REFUSE,
   VISIT_REWARDS_PER_DAY,
 } from './rules.ts';
-import { addDays, clamp, earn, end, fallSick, hatched, localDay, log, rand, startNextGeneration, unlock } from './sim.ts';
+import { addDays, clamp, earn, end, fallSick, hatched, localDay, log, ownNumber, rand, setOwn, startNextGeneration, unlock } from './sim.ts';
 import type { Game, GameEvent, Partner } from './types.ts';
 
 function touch(g: Game): void {
@@ -296,8 +296,9 @@ export function dailyBonus(g: Game, now: number): GameEvent[] {
 /** Friendship points with a friend (by username). */
 export function befriend(g: Game, username: string | undefined, points: number, ev: GameEvent[]): void {
   if (!username || points <= 0) return;
-  g.friendship[username] = (g.friendship[username] ?? 0) + points;
-  if (g.friendship[username] >= FRIEND_LEVELS[FRIEND_LEVELS.length - 1].min) unlock(g, 'bestefreunde', ev);
+  const n = ownNumber(g.friendship, username) + points;
+  setOwn(g.friendship, username, n);
+  if (n >= FRIEND_LEVELS[FRIEND_LEVELS.length - 1].min) unlock(g, 'bestefreunde', ev);
   touch(g);
 }
 

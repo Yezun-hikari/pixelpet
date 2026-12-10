@@ -8,6 +8,8 @@ import { GUEST_KEY, Sync, type SyncDeps } from './sync.ts';
 class FakeDb {
   rows = new Map<string, { state: unknown; rev: number }>();
   offline = false;
+  /** While set, every request waits for it (a slow network). */
+  hold: Promise<void> | null = null;
 
   from(_table: string) {
     const db = this;
@@ -36,9 +38,9 @@ class FakeDb {
       insert: (p: Record<string, unknown>) => ((op = 'insert'), (payload = p), b),
       update: (p: Record<string, unknown>) => ((op = 'update'), (payload = p), b),
       eq: (k: string, v: unknown) => ((filters[k] = v), b),
-      maybeSingle: async () => run(),
-      single: async () => run(),
-      then: (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => Promise.resolve(run()).then(res, rej),
+      maybeSingle: async () => (await db.hold, run()),
+      single: async () => (await db.hold, run()),
+      then: (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => Promise.resolve(db.hold).then(run).then(res, rej),
     };
     return b;
   }
@@ -241,5 +243,121 @@ describe('mailbox deliveries across devices', () => {
     const { sync } = setup({ storage });
     expect(sync.takeOffline().length).toBeGreaterThan(0);
     expect(sync.takeOffline()).toEqual([]);
+  });
+});
+
+describe('account switch races', () => {
+  it('ticks while the pet choice dialog is open do not upload the browser pet', async () => {
+    const db = new FakeDb();
+    db.rows.set('u1', { state: hatchedGame('Konto'), rev: 3 });
+    const storage = new MemStorage();
+    storage.setItem(GUEST_KEY, JSON.stringify({ game: hatchedGame('Browser'), rev: null }));
+    let release!: (v: 'account') => void;
+    let t = NOW;
+    const deps: SyncDeps = {
+      storage,
+      db: () => db as unknown as Db,
+      now: () => t,
+      choose: () => new Promise((r) => (release = r)),
+      replaced: () => undefined,
+      notify: () => undefined,
+    };
+    const sync = new Sync(deps);
+    sync.changed(true);
+    const p = sync.setAccount(active());
+    await new Promise((r) => setTimeout(r, 10)); // dialog open
+    expect(sync.online).toBe(false);
+    for (let i = 0; i < 70; i++) {
+      t += 1000;
+      sync.changed(true);
+      await sync.flush(true);
+      expect(sync.mail({ id: `x${i}`, kind: 'gift', item: 'apfel', from: 'bob' })).toBeNull();
+    }
+    expect((db.rows.get('u1')!.state as Game).pet.name).toBe('Konto');
+    expect(db.rows.get('u1')!.rev).toBe(3);
+    expect(storage.getItem('tamagotchi:u1')).toBeNull();
+    release('account');
+    await p;
+    expect(sync.game.pet.name).toBe('Konto');
+    const again = new Sync({ ...deps, choose: async () => 'account' });
+    await again.setAccount(active());
+    expect(again.game.pet.name).toBe('Konto');
+    expect(JSON.parse(storage.getItem(GUEST_KEY)!).game.pet.name).toBe('Browser'); // browser pet still there
+  });
+
+  it('switching from account A to B never saves A’s game under B, deliveries for A are parked for A', async () => {
+    const db = new FakeDb();
+    db.rows.set('u1', { state: hatchedGame('Anna'), rev: 5 });
+    db.rows.set('u2', { state: hatchedGame('Bert'), rev: 9 });
+    const storage = new MemStorage();
+    const { sync } = setup({ db, storage });
+    await sync.setAccount(active('u1'));
+    expect(sync.game.pet.name).toBe('Anna');
+    let go!: () => void;
+    db.hold = new Promise((r) => (go = r)); // loading B's save takes a while
+    const switching = sync.setAccount(active('u2'));
+    await new Promise((r) => setTimeout(r, 10));
+    // a poll of A that finishes during the switch, and ticks
+    expect(sync.mail({ id: 'gA', kind: 'gift', item: 'sushi', from: 'bob' })).toBeNull();
+    sync.changed(true);
+    expect(storage.getItem('tamagotchi:u2')).toBeNull();
+    db.hold = null;
+    go();
+    await switching;
+    expect(sync.game.pet.name).not.toBe('Anna');
+    expect((db.rows.get('u2')!.state as Game).pet.name).toBe('Bert');
+    // back to A: the parked gift arrives in A's pet
+    await sync.setAccount(active('u1'));
+    expect(sync.game.pet.name).toBe('Anna');
+    expect(sync.game.inventory.sushi).toBe(1);
+  });
+});
+
+describe('two open devices', () => {
+  it('an idle second tab does not make actions of the active device get lost', async () => {
+    const db = new FakeDb();
+    let t = NOW;
+    const mk = () =>
+      new Sync({ storage: new MemStorage(), db: () => db as unknown as Db, now: () => t, choose: async () => 'account', replaced: () => undefined, notify: () => undefined });
+    const a = mk();
+    await a.setAccount(active());
+    const b = mk();
+    await b.setAccount(active());
+    let lost = 0;
+    for (let s = 0; s < 1800; s++) {
+      t += 1000;
+      if (s % 60 === 0) a.changed(false);
+      if (s % 60 === 31) b.changed(false);
+      if (s % 97 === 13) {
+        a.game.coins += 1000;
+        a.changed(true);
+        const before = a.game.coins;
+        for (let k = 0; k < 15; k++) {
+          t += 1000;
+          await b.flush();
+          await a.flush(true);
+        }
+        if (a.game.coins < before) lost++;
+      }
+      await b.flush();
+      await a.flush();
+    }
+    expect(lost).toBe(0);
+    // the other tab sees the actions
+    expect((db.rows.get('u1')!.state as Game).coins).toBe(a.game.coins);
+  });
+
+  it('keeps the own action when the other device only uploaded simulation (old client)', async () => {
+    const db = new FakeDb();
+    const a = setup({ db });
+    await a.sync.setAccount(active());
+    // an old client bumps the revision with the same game (same savedAt)
+    const row = db.rows.get('u1')!;
+    row.rev++;
+    a.sync.game.coins = 4242;
+    a.sync.changed(true);
+    await a.sync.flush(true);
+    expect(a.sync.game.coins).toBe(4242);
+    expect((db.rows.get('u1')!.state as Game).coins).toBe(4242);
   });
 });

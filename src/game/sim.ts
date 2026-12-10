@@ -111,7 +111,7 @@ export function newGame(now: number): Game {
     bonusDay: '',
     bonusStreak: 0,
     visitRewards: ['', 0],
-    friendship: {},
+    friendship: friendMap({}),
     mailSeen: [],
     savedAt: now,
   };
@@ -137,13 +137,33 @@ export function normalize(raw: unknown, now: number): Game | null {
     log: arr(g.log, []),
     stats: { ...base.stats, ...(g.stats ?? {}) },
     settings: { ...base.settings, ...(g.settings ?? {}) },
-    friendship: obj(g.friendship, {}),
+    friendship: friendMap(g.friendship),
     mailSeen: arr(g.mailSeen, []),
     visitRewards: Array.isArray(g.visitRewards) && g.visitRewards.length === 2 ? g.visitRewards : base.visitRewards,
   } as Game;
 }
 
 // ---------- helpers ----------
+
+/** Own value of a key (usernames like "constructor" or "__proto__" must not hit Object.prototype). */
+export function ownNumber(o: Record<string, number>, k: string): number {
+  const v = Object.prototype.hasOwnProperty.call(o, k) ? o[k] : 0;
+  return typeof v === 'number' && Number.isFinite(v) ? v : 0;
+}
+
+/** Sets an own property, also for keys like "__proto__". */
+export function setOwn(o: Record<string, number>, k: string, v: number): void {
+  Object.defineProperty(o, k, { value: v, writable: true, enumerable: true, configurable: true });
+}
+
+/** Friendship points as a prototype-free map with finite numbers only. */
+function friendMap(raw: unknown): Record<string, number> {
+  const m = Object.create(null) as Record<string, number>;
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    for (const [k, v] of Object.entries(raw)) if (typeof v === 'number' && Number.isFinite(v) && v > 0) setOwn(m, k, v);
+  }
+  return m;
+}
 
 export const hearts = (v: number) => Math.ceil(clamp(v) / 25);
 export const isAlive = (p: Pet) => p.stage !== 'gone';
@@ -437,7 +457,9 @@ export function stepMinute(g: Game, ev: GameEvent[]): void {
 export function advance(g: Game, now: number): GameEvent[] {
   const ev: GameEvent[] = [];
   if (now < g.lastTick) {
-    g.lastTick = Math.floor(now / MIN) * MIN; // clock went backwards: no time travel
+    // Clock went backwards (another device, time zone or manual change): wait until it passes lastTick again, so
+    // no minute is simulated twice. Only a jump of more than two days (a wrong clock was fixed) is accepted.
+    if (g.lastTick - now > 2 * DAY * MIN) g.lastTick = Math.floor(now / MIN) * MIN;
     return ev;
   }
   const max = 30 * DAY;

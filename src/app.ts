@@ -332,7 +332,7 @@ export class App {
     const key = profileKey(g);
     const due = Date.now() - this.lastProfileAt > 10 * 60_000;
     if (!force && key === this.lastProfile && !due) return;
-    if (!force && this.profileError && key === this.lastProfile) return;
+    if (!force && this.profileError && key === this.lastProfile && !due) return; // after an error: retried every 10 minutes
     this.lastProfile = key;
     this.lastProfileAt = Date.now();
     try {

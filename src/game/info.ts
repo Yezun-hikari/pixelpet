@@ -1,6 +1,6 @@
 /** Read-only helpers for the display (status pages, panel, banner). Pure, no side effects. */
 import { BASE_WEIGHT, DAY, FRIEND_LEVELS, MARRIAGE_FRIENDSHIP, MARRY_STAGES, OVERWEIGHT, SNACK_REFUSE } from './rules.ts';
-import { hatched, needsCare } from './sim.ts';
+import { hatched, needsCare, ownNumber } from './sim.ts';
 import type { EndCause, Game, HistoryEntry, Pet } from './types.ts';
 
 /** Age in "years": one real day is one year (egg and baby time count, so a pet turns 1 on its first day). */
@@ -85,7 +85,7 @@ export function friendLevel(points: number): FriendLevel {
   return { level, name: FRIEND_LEVELS[level].name, points, next: FRIEND_LEVELS[level + 1]?.min ?? null };
 }
 
-export const friendship = (g: Game, username: string): FriendLevel => friendLevel(g.friendship[username] ?? 0);
+export const friendship = (g: Game, username: string): FriendLevel => friendLevel(ownNumber(g.friendship, username));
 
 /** Why the own pet cannot marry right now (null = it could). */
 export function ownMarriageBlock(g: Game): string | null {
@@ -97,4 +97,4 @@ export function ownMarriageBlock(g: Game): string | null {
 }
 
 export const marriageFriendshipMissing = (g: Game, username: string): number =>
-  Math.max(0, MARRIAGE_FRIENDSHIP - (g.friendship[username] ?? 0));
+  Math.max(0, MARRIAGE_FRIENDSHIP - ownNumber(g.friendship, username));
