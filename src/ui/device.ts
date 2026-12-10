@@ -3,11 +3,12 @@
  * A = next (icon / menu entry), B = OK, C = back. Icons and menu rows can also be clicked / tapped directly.
  * Keyboard: ←/→ or 1/2/3 = A/B/C, Enter = B, Escape/Backspace = C.
  */
-import { Lcd, spriteCanvas } from '../art/lcd.ts';
+import { H, Lcd, spriteCanvas, W } from '../art/lcd.ts';
+import { drawClock, drawMenu, drawStatus, lcdText, menuRowAt, STATUS_PAGES, type MenuEntry } from '../art/screens.ts';
 import { ANIM_MS, drawPet, drawRoom, newSceneState, type Anim, type AnimKind, type Look } from '../art/scene.ts';
-import { FOOD, HEART, HEART_EMPTY, ICONS, TOY } from '../art/sprites.ts';
-import { ITEM, STAGE_NAME } from '../game/rules.ts';
-import { hatched, hearts, needsCare } from '../game/sim.ts';
+import { FOOD, ICONS, TOY } from '../art/sprites.ts';
+import { ITEM } from '../game/rules.ts';
+import { hatched, needsCare } from '../game/sim.ts';
 import type { Game } from '../game/types.ts';
 import { GAMES, type MiniGame, type Result } from '../minigames/games.ts';
 import { h } from './dom.ts';
@@ -50,8 +51,7 @@ const ICON_SPRITE: Record<IconId, string> = {
   call: 'call',
 };
 
-interface MenuItem {
-  label: string;
+interface MenuItem extends MenuEntry {
   run: () => void;
 }
 
@@ -59,11 +59,8 @@ type Mode =
   | { kind: 'room' }
   | { kind: 'menu'; items: MenuItem[]; index: number }
   | { kind: 'status'; page: number }
+  | { kind: 'clock' }
   | { kind: 'game'; game: MiniGame };
-
-/** LCD text: upper case, umlauts → base letters, at most `n` characters. */
-const lcdText = (s: string, n = 10) =>
-  s.toUpperCase().replace(/Ä/g, 'AE').replace(/Ö/g, 'OE').replace(/Ü/g, 'UE').replace(/ß/g, 'SS').slice(0, n);
 
 export class Device {
   readonly el: HTMLElement;
@@ -206,9 +203,13 @@ export class Device {
       } else this.mode = { kind: 'room' };
       return;
     }
+    if (m.kind === 'clock') {
+      this.mode = { kind: 'room' };
+      return;
+    }
     if (m.kind === 'status') {
       if (k === 'c') this.mode = { kind: 'room' };
-      else m.page = (m.page + 1) % this.statusPages().length;
+      else m.page = (m.page + 1) % STATUS_PAGES;
       return;
     }
     // room
@@ -218,19 +219,19 @@ export class Device {
       this.say(ICON_LABEL[ICON_ORDER[this.selected]]);
     } else if (k === 'b') {
       if (this.selected >= 0) this.activate(ICON_ORDER[this.selected]);
-    } else {
+    } else if (this.selected >= 0) {
       this.selected = -1;
       this.paintIcons();
-    }
+    } else this.mode = { kind: 'clock' };
   }
 
   private tap(e: PointerEvent): void {
     const r = this.canvas.getBoundingClientRect();
-    const x = ((e.clientX - r.left) / r.width) * 48;
-    const y = ((e.clientY - r.top) / r.height) * 32;
+    const x = ((e.clientX - r.left) / r.width) * W;
+    const y = ((e.clientY - r.top) / r.height) * H;
     const m = this.mode;
     if (m.kind === 'game') {
-      const k = x < 24 ? 'a' : 'b';
+      const k = x < W / 2 ? 'a' : 'b';
       m.game.press(k, true, Date.now());
       const up = () => {
         m.game.press(k, false, Date.now());
@@ -239,17 +240,16 @@ export class Device {
       window.addEventListener('pointerup', up);
       this.checkGame();
     } else if (m.kind === 'menu') {
-      const top = Math.max(0, Math.min(m.index - 2, m.items.length - 5));
-      const row = top + Math.floor(y / 6.4);
-      if (row < m.items.length) {
+      const row = menuRowAt(y, m.index, m.items.length);
+      if (row >= 0) {
         sfx.click();
         this.mode = { kind: 'room' };
         m.items[row].run();
       }
     } else if (m.kind === 'status') {
       sfx.click();
-      m.page = (m.page + 1) % this.statusPages().length;
-    }
+      m.page = (m.page + 1) % STATUS_PAGES;
+    } else if (m.kind === 'clock') this.mode = { kind: 'room' };
   }
 
   private checkGame(): void {
@@ -266,11 +266,11 @@ export class Device {
     switch (id) {
       case 'feed': {
         const items: MenuItem[] = [
-          { label: 'MAHLZEIT', run: () => this.host.feed('meal') },
-          { label: 'SNACK', run: () => this.host.feed('snack') },
+          { label: 'MAHLZEIT', icon: 'meal', run: () => this.host.feed('meal') },
+          { label: 'SNACK', icon: 'snack', run: () => this.host.feed('snack') },
         ];
         for (const [food, n] of Object.entries(g.inventory)) {
-          if (n > 0 && ITEM[food]) items.push({ label: `${lcdText(ITEM[food].name, 6)} ${n}`, run: () => this.host.feed(food) });
+          if (n > 0 && ITEM[food]) items.push({ label: `${lcdText(ITEM[food].name, 6)} ${n}`, icon: food, run: () => this.host.feed(food) });
         }
         this.mode = { kind: 'menu', items, index: 0 };
         break;
@@ -335,52 +335,6 @@ export class Device {
     return { form: g.pet.form, hat: g.hat, bg: g.bg, senior: g.pet.stage === 'senior' };
   }
 
-  private statusPages(): ((lcd: Lcd) => void)[] {
-    const g = this.host.game();
-    const p = g.pet;
-    const heartsRow = (lcd: Lcd, v: number) => {
-      const n = hearts(v);
-      for (let i = 0; i < 4; i++) lcd.sprite(i < n ? HEART : HEART_EMPTY, 5 + i * 10, 16);
-    };
-    const bar = (lcd: Lcd, v: number) => {
-      lcd.rect(4, 15, 40, 7);
-      lcd.rect(6, 17, Math.round((36 * v) / 100), 3, 1, true);
-    };
-    return [
-      (lcd) => {
-        lcd.textCenter(lcdText(p.name, 12), 1);
-        lcd.text(lcdText(STAGE_NAME[p.stage], 12), 1, 9);
-        const d = Math.floor(p.ageMin / 1440);
-        lcd.text(`ALTER ${d}T`, 1, 17);
-        lcd.text(`GEWICHT ${Math.round(p.weight)}`, 1, 25);
-      },
-      (lcd) => {
-        lcd.textCenter('HUNGER', 3);
-        heartsRow(lcd, p.hunger);
-      },
-      (lcd) => {
-        lcd.textCenter('LAUNE', 3);
-        heartsRow(lcd, p.happy);
-      },
-      (lcd) => {
-        lcd.textCenter('DISZIPLIN', 3);
-        bar(lcd, p.discipline);
-        lcd.textCenter(`${Math.round(p.discipline)}%`, 25);
-      },
-      (lcd) => {
-        lcd.textCenter('GESUNDHEIT', 3);
-        bar(lcd, p.health);
-        lcd.textCenter(p.sick ? 'KRANK!' : `${Math.round(p.health)}%`, 25);
-      },
-      (lcd) => {
-        lcd.text(`GEN ${p.generation}`, 1, 1);
-        lcd.text(`FEHLER ${p.mistakes}`, 1, 9);
-        lcd.text(`MUENZEN`, 1, 17);
-        lcd.text(`${g.coins}`, 1, 25);
-      },
-    ];
-  }
-
   private draw(now: number): void {
     const g = this.host.game();
     const lcd = this.lcd;
@@ -388,23 +342,11 @@ export class Device {
     let dark = false;
 
     if (m.kind === 'menu') {
-      lcd.clear();
-      const top = Math.max(0, Math.min(m.index - 2, m.items.length - 5));
-      m.items.slice(top, top + 5).forEach((it, i) => {
-        const row = top + i;
-        const y = 1 + i * 6;
-        if (row === m.index) lcd.text('>', 0, y);
-        lcd.text(it.label, 5, y);
-      });
-      // food preview icon on the right for the highlighted entry
-      const label = m.items[m.index].label;
-      const food = label.startsWith('MAHL') ? 'meal' : label.startsWith('SNACK') ? 'snack' : null;
-      if (food && m.items.length <= 5) lcd.sprite(FOOD[food], 41, 26);
+      drawMenu(lcd, m.items, m.index, now);
     } else if (m.kind === 'status') {
-      lcd.clear();
-      const pages = this.statusPages();
-      pages[m.page % pages.length](lcd);
-      for (let i = 0; i < pages.length; i++) lcd.px(48 - pages.length * 2 + i * 2, 31, i === m.page ? 1 : 2);
+      drawStatus(lcd, g, m.page, now);
+    } else if (m.kind === 'clock') {
+      drawClock(lcd, now);
     } else if (m.kind === 'game') {
       m.game.frame(lcd, now, this.look(g));
       this.checkGame();
