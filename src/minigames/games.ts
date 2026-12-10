@@ -4,9 +4,12 @@
  * result screen; any button then leaves it.
  */
 import { H, Lcd, W, textWidth } from '../art/lcd.ts';
-import { drawPetAt, petSize, type Look } from '../art/scene.ts';
+import { drawBust, drawPetAt, petSize, type Look } from '../art/scene.ts';
 import { bigText, bigWidth } from '../art/screens.ts';
 import { COIN, HEART_SMALL, SPARK, STAR, TWINKLE, type Sprite } from '../art/sprites.ts';
+
+/** Longest title / help line (pixels): keeps 3 px free at both edges. */
+export const TEXT_MAX = W - 6;
 
 export interface Result {
   won: boolean;
@@ -18,6 +21,8 @@ export interface MiniGame {
   frame(lcd: Lcd, now: number, look: Look): void;
   /** Set once the player left the result screen. */
   result: Result | null;
+  /** True while the result screen is shown (the outcome is known, the player has not left yet). */
+  readonly over: boolean;
 }
 
 export interface GameInfo {
@@ -41,7 +46,11 @@ abstract class Base implements MiniGame {
   result: Result | null = null;
   protected phase: 'title' | 'count' | 'play' | 'over' = 'title';
   protected startAt = 0;
-  private over: { won: boolean; coins: number; line: string; at: number } | null = null;
+  private outcome: { won: boolean; coins: number; line: string; at: number } | null = null;
+
+  get over(): boolean {
+    return this.phase === 'over';
+  }
   private confetti: { x: number; y: number; v: number }[] = [];
 
   protected abstract readonly title: string;
@@ -49,7 +58,7 @@ abstract class Base implements MiniGame {
   protected abstract readonly tips: [string, string];
 
   protected finish(won: boolean, coins: number, line: string, now: number): void {
-    this.over = { won, coins, line, at: now };
+    this.outcome = { won, coins, line, at: now };
     this.phase = 'over';
     this.confetti = won ? Array.from({ length: 14 }, (_, i) => ({ x: (i * 37) % W, y: -((i * 13) % 30), v: 10 + ((i * 7) % 9) })) : [];
   }
@@ -64,7 +73,7 @@ abstract class Base implements MiniGame {
     }
     if (this.phase === 'count') return;
     if (this.phase === 'over') {
-      if (down && this.over && now - this.over.at > 700) this.result = { won: this.over.won, coins: this.over.coins };
+      if (down && this.outcome && now - this.outcome.at > 700) this.result = { won: this.outcome.won, coins: this.outcome.coins };
       return;
     }
     this.input(b, down, now);
@@ -80,18 +89,19 @@ abstract class Base implements MiniGame {
         this.begin(now);
       } else {
         this.preview(lcd, now, look);
+        // a small box at the top: the pet below stays visible
         const n = 3 - Math.floor(t / 500);
-        lcd.round(18, 10, 28, 24, 0, true);
-        lcd.round(18, 10, 28, 24, 1, false);
-        if (n > 0) bigText(lcd, `${n}`, 32 - (bigWidth(`${n}`) >> 1), 15);
-        else lcd.textCenter('LOS!', 18);
-        // ring of dots shrinking with the second
-        const k = (t % 500) / 500;
-        for (let i = 0; i < 12; i++) if (i / 12 >= k) lcd.px(32 + Math.round(Math.sin((i / 12) * 6.283) * 17), 22 - Math.round(Math.cos((i / 12) * 6.283) * 14), 2);
+        lcd.round(21, 0, 22, 19, 0, true);
+        lcd.round(21, 0, 22, 19, 1, false);
+        if (n > 0) bigText(lcd, `${n}`, 32 - (bigWidth(`${n}`) >> 1), 2);
+        else lcd.textCenter('LOS!', 6);
+        // a bar shrinking with the half second
+        const k = 1 - (t % 500) / 500;
+        for (let i = 0; i < Math.round(16 * k); i++) lcd.px(24 + i, 17, 2);
         return;
       }
     }
-    if (this.phase === 'over' && this.over) return this.drawOver(lcd, now, look);
+    if (this.phase === 'over' && this.outcome) return this.drawOver(lcd, now, look);
     this.draw(lcd, now, look);
   }
 
@@ -102,21 +112,16 @@ abstract class Base implements MiniGame {
     lcd.sprite(TWINKLE, W - 3, 4 + (Math.floor(now / 400 + 1) % 2), { value: 2 });
     lcd.textCenter(this.tips[0], 15, 1, 'small');
     lcd.textCenter(this.tips[1], 22, 1, 'small');
-    const { h } = petSize(look.form);
-    const small = h > 18;
-    if (!small) drawPetAt(lcd, look, 32, 45, Math.floor(now / 500) % 2 ? 'idle1' : 'idle0', false);
+    // the pet (big ones as a bust) between the help and the start hint
+    drawBust(lcd, look, 32, 46, 17, Math.floor(now / 500) % 2 ? 'idle1' : 'idle0');
     if (Math.floor(now / 500) % 2) {
-      lcd.text('A/B', 2, 41, 1, 'small');
-      lcd.text('START', W - 2 - textWidth('START', 'small'), 41, 1, 'small');
-    }
-    if (small) {
-      // big pets: a little marching row of stars instead
-      for (let i = 0; i < 3; i++) lcd.sprite(TWINKLE, 24 + i * 7, 31 + ((Math.floor(now / 250) + i) % 2));
+      lcd.text('A/B', 1, 41, 1, 'small');
+      lcd.text('LOS', W - 1 - textWidth('LOS', 'small'), 41, 1, 'small');
     }
   }
 
   private drawOver(lcd: Lcd, now: number, look: Look): void {
-    const o = this.over!;
+    const o = this.outcome!;
     const dt = 1 / 30;
     for (const c of this.confetti) {
       c.y += c.v * dt;
@@ -164,7 +169,7 @@ function rounds(lcd: Lcd, results: boolean[], total: number, x: number, y: numbe
 
 class Direction extends Base {
   protected readonly title = 'WOHIN?';
-  protected readonly tips: [string, string] = ['WOHIN LÄUFT ES?', 'A LINKS B RECHTS'];
+  protected readonly tips: [string, string] = ['A: NACH LINKS', 'B: NACH RECHTS'];
   private results: boolean[] = [];
   private reveal: { guess: number; dir: number; at: number } | null = null;
 
@@ -193,7 +198,7 @@ class Direction extends Base {
         this.reveal = null;
         if (this.results.length === 5) {
           const score = this.results.filter(Boolean).length;
-          this.finish(score >= 3, score * 2, `${score} VON 5 RICHTIG`, now);
+          this.finish(score >= 3, score * 2, `${score} VON 5`, now);
         }
       }
     } else {
@@ -226,7 +231,7 @@ function card(lcd: Lcd, x: number, y: number, n: number | null, widthK = 1): voi
 
 class HighLow extends Base {
   protected readonly title = 'HOCH/TIEF';
-  protected readonly tips: [string, string] = ['NÄCHSTE KARTE?', 'A TIEFER B HÖHER'];
+  protected readonly tips: [string, string] = ['NÄCHSTE KARTE?', 'A:TIEF B:HOCH'];
   private results: boolean[] = [];
   private n = 1 + Math.floor(Math.random() * 9);
   private reveal: { next: number; ok: boolean; at: number; guess: 'a' | 'b' } | null = null;
@@ -263,7 +268,7 @@ class HighLow extends Base {
         this.reveal = null;
         if (this.results.length === 5) {
           const score = this.results.filter(Boolean).length;
-          this.finish(score >= 3, score * 2, `${score} VON 5 RICHTIG`, now);
+          this.finish(score >= 3, score * 2, `${score} VON 5`, now);
         }
       }
     } else {
@@ -280,8 +285,8 @@ class HighLow extends Base {
 // ---------- 3: catch the falling stars ----------
 
 class Stars extends Base {
-  protected readonly title = 'STERNENFANG';
-  protected readonly tips: [string, string] = ['FANG 10 STERNE!', 'A/B: LAUFEN'];
+  protected readonly title = 'STERNE';
+  protected readonly tips: [string, string] = ['FANG 10 STERNE', 'A/B: LAUFEN'];
   private x = 32;
   private held: { a: boolean; b: boolean } = { a: false, b: false };
   private stars: { x: number; y: number; v: number; s: Sprite }[] = [];
@@ -349,11 +354,23 @@ class Stars extends Base {
 
 // ---------- 4: jump over the stones ----------
 
-const ROCKS: Sprite[] = [
+/** Stones for small pets (babies, children) and bigger ones for teens and adults: always clearable with one jump. */
+export const ROCKS: Sprite[] = [
   ['.##.', '#++#', '####'],
   ['..#..', '.#+#.', '#+++#', '#####'],
-  ['.#.#.', '.###.', '#.#.#', '.###.', '..#..', '..#..'],
+  ['.#.#.', '.###.', '#.#.#', '.###.', '..#..'],
 ];
+export const BIG_ROCKS: Sprite[] = [
+  ['..##..', '.#++#.', '#++++#', '######'],
+  ['..#...', '.#+#..', '#+++#.', '#++++#', '######'],
+  ['.#..#.', '.####.', '#+..+#', '#....#', '######'],
+];
+/** Jump physics (px/s, px/s²): about 0.86 s in the air, 12 px high. */
+export const JUMP_V = 60;
+export const JUMP_G = 140;
+/** Width that counts for hitting a stone: the middle of the pet (feet), not its ears or arms. */
+export const hitbox = (w: number) => Math.max(3, Math.round(w * 0.35));
+const runnerX = (w: number) => Math.max(12, Math.ceil(w / 2) + 2);
 
 class Jump extends Base {
   protected readonly title = 'HÜPFEN';
@@ -376,7 +393,7 @@ class Jump extends Base {
 
   protected preview(lcd: Lcd, now: number, look: Look): void {
     this.ground(lcd);
-    drawPetAt(lcd, look, 12, GROUND, 'idle0', false);
+    drawPetAt(lcd, look, runnerX(petSize(look.form).w), GROUND, 'idle0', false);
     void now;
   }
 
@@ -386,37 +403,40 @@ class Jump extends Base {
   }
 
   protected input(_b: 'a' | 'b', down: boolean): void {
-    if (down && this.y === 0 && this.hit === null) this.v = 52;
+    if (down && this.y === 0 && this.hit === null) this.v = JUMP_V;
   }
 
   protected draw(lcd: Lcd, now: number, look: Look): void {
     const dt = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
+    const { w, h } = petSize(look.form);
+    const px = runnerX(w);
     if (this.hit !== null) {
       // a short stumble before the result
       this.ground(lcd);
       for (const r of this.rocks) lcd.sprite(r.s, Math.round(r.x), GROUND - r.s.length + 1);
-      drawPetAt(lcd, look, 12, GROUND - Math.round(this.y), 'sad', false);
-      lcd.sprite(['#.#', '.#.', '#.#'], 18, GROUND - petSize(look.form).h - 4);
+      drawPetAt(lcd, look, px, GROUND - Math.round(this.y), 'sad', false);
+      lcd.sprite(['#.#', '.#.', '#.#'], Math.min(W - 4, px + Math.ceil(w / 2) + 1), Math.max(0, GROUND - h - 4));
       if (now - this.hit > 900) this.finish(this.score >= 8, this.score, `${this.score} SPRÜNGE`, now);
       return;
     }
     // physics
     const wasUp = this.y > 0;
-    this.v -= 170 * dt;
+    this.v -= JUMP_G * dt;
     this.y = Math.max(0, this.y + this.v * dt);
     if (this.y === 0 && this.v < 0) {
       this.v = 0;
-      if (wasUp) this.dust.push({ x: 12, at: now });
+      if (wasUp) this.dust.push({ x: px, at: now });
     }
     this.speed = 24 + this.score * 1.3;
     this.dist += this.speed * dt;
     if (now > this.next) {
       this.next = now + 950 + Math.random() * 1100 - Math.min(450, this.score * 25);
-      this.rocks.push({ x: W, s: ROCKS[Math.floor(Math.random() * ROCKS.length)], passed: false });
+      const set = h > 15 ? BIG_ROCKS : ROCKS;
+      this.rocks.push({ x: W, s: set[Math.floor(Math.random() * set.length)], passed: false });
     }
     for (const r of this.rocks) r.x -= this.speed * dt;
-    this.rocks = this.rocks.filter((r) => r.x > -6);
+    this.rocks = this.rocks.filter((r) => r.x > -8);
 
     // clouds (parallax)
     for (let i = 0; i < 2; i++) {
@@ -424,8 +444,6 @@ class Jump extends Base {
       lcd.sprite(['.###..', '#...##', '.####.'], cx, 6 + i * 7, { value: 2 });
     }
     this.ground(lcd);
-    const { w, h } = petSize(look.form);
-    const px = 12;
     const top = GROUND - h + 1 - Math.round(this.y);
     drawPetAt(lcd, look, px, GROUND - Math.round(this.y), this.y > 0 ? 'happy' : Math.floor(now / 140) % 2 ? 'idle1' : 'idle0', false);
     this.dust = this.dust.filter((d) => now - d.at < 300);
@@ -435,18 +453,21 @@ class Jump extends Base {
       lcd.px(d.x + w / 2 + k, GROUND, 2);
     }
     const feet = top + h - 1;
+    const hb = hitbox(w);
+    const hx0 = px - hb / 2;
+    const hx1 = px + hb / 2;
     for (const r of this.rocks) {
       const rx = Math.round(r.x);
       const rw = r.s[0].length;
       lcd.sprite(r.s, rx, GROUND - r.s.length + 1);
-      if (rx < px + w / 2 - 2 && rx + rw > px - w / 2 + 2 && feet >= GROUND - r.s.length + 1) {
+      if (rx < hx1 && rx + rw > hx0 && feet >= GROUND - r.s.length + 1) {
         this.hit = now;
         return;
       }
-      if (!r.passed && rx + rw < px - w / 2) {
+      if (!r.passed && rx + rw < hx0) {
         r.passed = true;
         this.score++;
-        if (this.score >= 25) this.finish(true, this.score, 'SUPER! 25 SPRÜNGE', now);
+        if (this.score >= 25) this.finish(true, this.score, 'SUPER! 25', now);
       }
     }
     const s = `${this.score}`;
