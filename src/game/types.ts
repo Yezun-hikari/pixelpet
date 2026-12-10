@@ -82,6 +82,8 @@ export interface Pet {
   burnMin: number;
   /** Awake minutes since the pet woke up (the first hours are calmer). */
   awakeMin: number;
+  /** Awake minutes the current need (hunger, sadness) is unanswered (-1 = none); mistakes count from here. */
+  needMin: number;
   /** Whims in the current stage (child and teen get at least one). */
   whims: number;
 

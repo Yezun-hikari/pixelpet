@@ -95,6 +95,7 @@ export function newPet(generation: number): Pet {
     snackLoad: 0,
     burnMin: 0,
     awakeMin: MORNING_MIN,
+    needMin: -1,
     whims: 0,
     toyUsed: {},
     cause: null,
@@ -467,10 +468,14 @@ export function stepMinute(g: Game, ev: GameEvent[]): void {
       p.callMin = 0;
       ev.push({ kind: 'call' });
     } else p.callMin++;
-    if (needsCare(p) && !p.asleep && p.callMin % CALL_REPEAT === CALL_GRACE) {
-      mistake(g, p.hunger <= 0 ? 'Hunger wurde nicht gestillt.' : 'War zu lange traurig.', ev);
-    }
   } else p.callMin = null;
+  // a need counts from its own start (not from an earlier whim call)
+  if (needsCare(p) && !p.asleep) {
+    p.needMin++;
+    // already calling because of a whim: still announce the real need (notification)
+    if (p.needMin === 0 && !ev.some((e) => e.kind === 'call')) ev.push({ kind: 'call' });
+    if (p.needMin % CALL_REPEAT === CALL_GRACE) mistake(g, p.hunger <= 0 ? 'Hunger wurde nicht gestillt.' : 'War zu lange traurig.', ev);
+  } else if (!p.asleep) p.needMin = -1;
 
   // growing up
   const stageLen = STAGE_MIN[p.stage];

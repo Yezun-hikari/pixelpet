@@ -157,8 +157,8 @@ export const MOUTHS: Record<string, Record<MouthState, Sprite>> = {
     smile: ['#####', '.#+#.', '..#..', '.....'],
     open: ['#####', '.....', '.###.', '..#..'],
     chew: ['.....', '#####', '.#+#.', '..#..'],
-    frown: ['#####', '.#+#.', '..#..', '.....'],
-    wavy: ['#####', '.#+#.', '..#..', '.....'],
+    frown: ['.....', '..#..', '.#+#.', '#####'],
+    wavy: ['#####', '#.#.#', '.#.#.', '.....'],
     flat: ['#####', '.#+#.', '..#..', '.....'],
   },
   grin: {
@@ -542,7 +542,7 @@ export const ART: Record<FormId, FormArt> = {
     ],
     face: { eye: 'big', mouth: 'small', ex: 3, ey: 10, rx: 10, mx: 7, my: 13, cheeks: [[2, 13], [14, 13]] },
     hat: [9, 6],
-    bald: [...Array(6).fill('.'.repeat(20)), '...##############...'],
+    bald: [...Array(6).fill('.'.repeat(20)), '...#############....'],
     squash: 11,
   },
   mampf: {
@@ -608,14 +608,18 @@ export interface PetFrame {
 
 const frameCache = new Map<string, PetFrame>();
 
-/** One animation frame of a creature. Seniors get grey brows. */
-export function petFrame(form: FormId, frame: FrameName, senior = false): PetFrame {
-  const key = `${form}/${frame}/${senior ? 1 : 0}`;
+/**
+ * One animation frame of a creature. Seniors wear round glasses. With `hatted`, ears / tufts on top of the head are
+ * replaced by the form's bald top, so a hat sits cleanly on the head.
+ */
+export function petFrame(form: FormId, frame: FrameName, senior = false, hatted = false): PetFrame {
+  const key = `${form}/${frame}/${senior ? 1 : 0}/${hatted ? 1 : 0}`;
   const hit = frameCache.get(key);
   if (hit) return hit;
   const art = ART[form];
   const w = Math.max(...art.body.map((r) => r.length));
   let s = pad(frame === 'happy' && art.cheer ? art.cheer : art.body, w);
+  if (hatted && art.bald) s = [...pad(art.bald, w), ...s.slice(art.bald.length)];
   let dy = 0;
   if (form === 'egg') {
     if (frame === 'wobble') s = s.map((r, y) => (y < 7 ? (r.slice(1) + '.') : r));
@@ -633,7 +637,7 @@ export function petFrame(form: FormId, frame: FrameName, senior = false): PetFra
     const at = (y: number) => y + (dy && y < art.squash ? 1 : 0);
     s = stamp(s, eyes[eyeState], f.ex, at(f.ey));
     s = stamp(s, eyes[eyeState], f.rx, at(f.ey), true);
-    const brow = senior ? eyes.brow : f.brows;
+    const brow = f.brows;
     if (brow) {
       // mean eyes carry their brow in the glyph: grey it instead of adding one above
       const by = at(f.ey) + (f.eye === 'mean' ? 0 : -2);
@@ -646,8 +650,29 @@ export function petFrame(form: FormId, frame: FrameName, senior = false): PetFra
     const m = MOUTHS[f.mouth][mouthState === 'idle' ? (f.idleMouth ?? 'smile') : mouthState];
     s = stamp(s, m, f.mx, at(f.my));
     if (cheeks) for (const [cx, cy] of f.cheeks ?? []) s = stamp(s, ['++'], cx, at(cy));
+    if (senior) {
+      // half-moon reading glasses under the eyes, joined by a bridge, and grey brows above
+      const ew = eyes.open[0].length;
+      const eh = eyes.open.length;
+      const gy = at(f.ey) + eh - 1;
+      const rim: Sprite = ['#' + '.'.repeat(ew) + '#', '.' + '#'.repeat(ew) + '.'];
+      s = stamp(s, rim, f.ex - 1, gy);
+      s = stamp(s, rim, f.rx - 1, gy);
+      const bx0 = f.ex + ew + 1;
+      const bx1 = f.rx - 2;
+      if (bx1 >= bx0) s = stamp(s, ['#'.repeat(bx1 - bx0 + 1)], bx0, gy);
+      if (f.eye !== 'mean') {
+        const by = at(f.ey) - 2;
+        const b = eyes.brow;
+        const rxb = f.rx + ew - b[0].length;
+        if (by >= 0) {
+          s = stamp(s, b, f.ex, by);
+          s = stamp(s, mirror(b), rxb, by);
+        }
+      }
+    }
   }
-  const out = { sprite: solid(s), hat: [art.hat[0], art.hat[1] + dy] as [number, number] };
+  const out = { sprite: solid(s), hat: [art.hat[0], art.hat[1] + (dy && art.hat[1] < art.squash ? 1 : 0)] as [number, number] };
   frameCache.set(key, out);
   return out;
 }
@@ -669,150 +694,180 @@ export const PETS = Object.fromEntries((Object.keys(ART) as FormId[]).map((f) =>
 
 export const HATS: Record<string, Sprite> = {
   schleife: [
-    '##.....##',
-    '#+##.##+#',
-    '#++#+#++#',
-    '#+##.##+#',
-    '##.....##',
+    '###.....###',
+    '#++##.##++#',
+    '#+++###+++#',
+    '#++##.##++#',
+    '###.....###',
   ],
   blume: [
-    '..#.#..',
-    '.#+#+#.',
-    '#+#.#+#',
-    '.##+##.',
-    '#+#.#+#',
-    '.#+#+#.',
-    '..#.#..',
+    '..##.##..',
+    '.#++#++#.',
+    '##+#+#+##',
+    '#++#.#++#',
+    '##+#+#+##',
+    '.#++#++#.',
+    '..##.##..',
   ],
   muetze: [
-    '...###...',
-    '...#+#...',
-    '..#####..',
-    '.#+++++#.',
-    '#+++++++#',
-    '#########',
-    '#.#.#.#.#',
-    '#########',
+    '....###....',
+    '....#+#....',
+    '...#####...',
+    '..#.....#..',
+    '.#..+.+..#.',
+    '#..+...+..#',
+    '###########',
+    '#+#+#+#+#+#',
+    '###########',
   ],
   zylinder: [
-    '..#####..',
-    '..#+++#..',
-    '..#+++#..',
-    '..#+++#..',
-    '..#####..',
-    '..#+++#..',
-    '#########',
+    '..#######..',
+    '..#.....#..',
+    '..#....+#..',
+    '..#...++#..',
+    '..#######..',
+    '..#+++++#..',
+    '###########',
+    '.#########.',
   ],
   krone: [
-    '#...#...#',
-    '##.#+#.##',
-    '#+#+++#+#',
-    '#+++#+++#',
-    '#########',
+    '#....#....#',
+    '##..#+#..##',
+    '#+#.#+#.#+#',
+    '#++#+++#++#',
+    '#+++++++++#',
+    '###########',
   ],
 };
 
 // ---------- food and toys ----------
 
+/** Food and toys share one 10×10 grid (bottom-aligned), so shop tiles, menus and the room show them alike. */
+export const ITEM_SIZE = 10;
+
 export const FOOD: Record<string, Sprite> = {
   meal: [
-    '..#...#..',
-    '...#...#.',
-    '..#####..',
-    '.#+++++#.',
-    '#########',
-    '#.......#',
-    '.#.....#.',
-    '..#####..',
+    '........#.',
+    '.......#.#',
+    '..#####.#.',
+    '.#+#+#+#..',
+    '##########',
+    '#........#',
+    '#+.......#',
+    '.#+.....#.',
+    '..######..',
+    '...####...',
   ],
   snack: [
-    '#.......#',
-    '##.###.##',
-    '#+##+##+#',
-    '##.###.##',
-    '#.......#',
+    '..........',
+    '..........',
+    '#........#',
+    '##.####.##',
+    '#+#+##+#+#',
+    '#+#++++#+#',
+    '#+#+##+#+#',
+    '##.####.##',
+    '#........#',
+    '..........',
   ],
   apfel: [
-    '....#++.',
-    '....#+..',
-    '.##.###.',
-    '#..#...#',
-    '#.....+#',
-    '#....++#',
-    '.#..++#.',
-    '..####..',
+    '....#.##..',
+    '....#+++#.',
+    '.###.####.',
+    '#...#....#',
+    '#........#',
+    '#.......+#',
+    '#......++#',
+    '.#....++#.',
+    '.#+++++##.',
+    '..##..##..',
   ],
   eis: [
-    '..###..',
-    '.#...#.',
-    '#....+#',
-    '#+..++#',
-    '#######',
-    '.#+#+#.',
-    '.##+##.',
-    '..#+#..',
-    '..###..',
-    '...#...',
+    '...####...',
+    '..#....#..',
+    '.#......#.',
+    '.#....++#.',
+    '#+#.++#+.#',
+    '.########.',
+    '..#+.+.#..',
+    '..#.+.+#..',
+    '...#+.#...',
+    '....##....',
   ],
   suppe: [
-    '..#..#...',
-    '.#..#....',
-    '..#..#.##',
-    '#####.##.',
-    '#++++##+#',
-    '.#+++++#.',
-    '..#####..',
+    '..#..#....',
+    '.#..#....#',
+    '..#..#..#.',
+    '.#..#..#..',
+    '##########',
+    '#++++++++#',
+    '#........#',
+    '.#......#.',
+    '..######..',
+    '...####...',
   ],
   kuchen: [
-    '....#....',
-    '...#+#...',
-    '....#....',
-    '.#######.',
-    '#+#+#+#+#',
-    '#.......#',
-    '#+++++++#',
-    '#########',
+    '....#.....',
+    '...#+#....',
+    '....#.....',
+    '....#.....',
+    '.########.',
+    '#+#+#+#+##',
+    '#........#',
+    '#++++++++#',
+    '#........#',
+    '##########',
   ],
   sushi: [
-    '..#####..',
-    '.#++#++#.',
-    '#+++#+++#',
-    '#########',
-    '#...#...#',
-    '.#######.',
+    '..........',
+    '..........',
+    '.########.',
+    '#++.##.++#',
+    '#+.+##+.+#',
+    '#+++##+++#',
+    '.#..##..#.',
+    '#.+.##.+.#',
+    '#...##...#',
+    '.########.',
   ],
 };
 
 export const TOY: Record<string, Sprite> = {
   ball: [
-    '..####..',
-    '.#++..#.',
-    '#+++...#',
-    '#++..++#',
-    '#...+++#',
-    '#..+++##',
-    '.#.++##.',
-    '..####..',
+    '...####...',
+    '.##+..+##.',
+    '.#++..++#.',
+    '#+++..+++#',
+    '#+++..+++#',
+    '#+++..+++#',
+    '#+++..+++#',
+    '.#++..++#.',
+    '.##+..+##.',
+    '...####...',
   ],
   kreisel: [
-    '...#...',
-    '..###..',
-    '.#+#+#.',
-    '#######',
-    '#+#+#+#',
-    '.#####.',
-    '..#+#..',
-    '...#...',
+    '....##....',
+    '....##....',
+    '..######..',
+    '.#++++++#.',
+    '##########',
+    '#.#.##.#.#',
+    '.########.',
+    '..#++++#..',
+    '...#++#...',
+    '....##....',
   ],
   teddy: [
-    '.##..##.',
-    '#++##++#',
-    '.#....#.',
-    '#.#..#.#',
-    '#..##..#',
-    '.#.++.#.',
-    '#+####+#',
-    '.##..##.',
+    '.##....##.',
+    '#++####++#',
+    '.#......#.',
+    '.#.#..#.#.',
+    '.#..##..#.',
+    '..#.++.#..',
+    '##.####.##',
+    '#+#....#+#',
+    '.##.++.##.',
+    '..##..##..',
   ],
 };
 

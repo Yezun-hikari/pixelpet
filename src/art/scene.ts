@@ -85,7 +85,8 @@ const frameName = (f: number | FrameName): FrameName => (typeof f === 'number' ?
  */
 export function drawPet(lcd: Lcd, look: Look, x: number, y: number, frame: number | FrameName, flip: boolean, ghost = false): void {
   const fn = frameName(frame);
-  const f = petFrame(look.form, look.form === 'egg' && !['wobble', 'crack1', 'crack2'].includes(fn) ? 'idle0' : fn, look.senior);
+  const hatted = !!(look.hat && HATS[look.hat] && look.form !== 'egg');
+  const f = petFrame(look.form, look.form === 'egg' && !['wobble', 'crack1', 'crack2'].includes(fn) ? 'idle0' : fn, look.senior, hatted);
   const w = f.sprite[0].length;
   x = Math.round(x);
   y = Math.round(y);
@@ -94,7 +95,7 @@ export function drawPet(lcd: Lcd, look: Look, x: number, y: number, frame: numbe
     lcd.sprite(CANE, flip ? x - 3 : x + w - 1, cy, { flip });
   }
   lcd.sprite(f.sprite, x, y, ghost ? { flip, all: 2 } : { flip });
-  if (look.hat && HATS[look.hat] && look.form !== 'egg') {
+  if (hatted && look.hat) {
     const hat = HATS[look.hat];
     const hw = hat[0].length;
     const cx = flip ? w - 1 - f.hat[0] : f.hat[0];

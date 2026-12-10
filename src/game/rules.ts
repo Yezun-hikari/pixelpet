@@ -21,7 +21,7 @@ export const LIFESPAN_BONUS = 10 * DAY;
 export const DRAIN: Record<Stage, { hunger: number; happy: number }> = {
   egg: { hunger: Infinity, happy: Infinity },
   baby: { hunger: 3 * HOUR, happy: 2.5 * HOUR },
-  child: { hunger: 6 * HOUR, happy: 5 * HOUR },
+  child: { hunger: 6 * HOUR, happy: 5.5 * HOUR },
   teen: { hunger: 6 * HOUR, happy: 6 * HOUR },
   adult: { hunger: 7 * HOUR, happy: 6 * HOUR },
   senior: { hunger: 6 * HOUR, happy: 6 * HOUR },
@@ -59,7 +59,7 @@ export const CALL_GRACE = 15;
 /** … and again every CALL_REPEAT minutes while it stays unanswered (a school morning costs one mistake, not five). */
 export const CALL_REPEAT = 3 * HOUR;
 /** Lights left on while asleep become a care mistake after this many minutes. */
-export const LIGHT_GRACE = 60;
+export const LIGHT_GRACE = 90;
 /** Health lost per minute (100 = all) from an empty stomach, sickness and three or more poops; together at most HARM_MAX. */
 export const HARM = { hunger: 100 / (24 * HOUR), sick: 100 / (36 * HOUR), dirt: 100 / (72 * HOUR) };
 export const HARM_MAX = 100 / (16 * HOUR);
@@ -76,14 +76,14 @@ export const WEIGHT_FAST = 10;
 
 // ---------- discipline ----------
 
-/** Chance per awake minute of a whim (≈ 2–3 per day); a whim waits up to WHIM_MAX minutes for an answer. */
-export const WHIM_CHANCE = 1 / 300;
+/** Chance per awake minute of a whim (≈ 3–4 per day while discipline < 100); a whim waits up to WHIM_MAX minutes for an answer. */
+export const WHIM_CHANCE = 1 / 240;
 export const WHIM_MAX = 3 * HOUR;
 /** Discipline: + for scolding a whim, − for ignoring it until it passes, − for praising it. */
 export const DISCIPLINE_SCOLD = 25;
 export const DISCIPLINE_IGNORE = 5;
 /** Discipline needed for the best adult forms (Stella also needs Flitz and at most one mistake as a teen). */
-export const DISCIPLINE_STELLA = 65;
+export const DISCIPLINE_STELLA = 75;
 export const DISCIPLINE_PINO = 40;
 /** Child and teen get at least one whim per stage, at the latest after this share of the stage. */
 export const WHIM_GUARANTEE = 0.5;
@@ -116,7 +116,7 @@ export const FORMS: Record<FormId, FormInfo> = {
   mopsi: { name: 'Mopsi', stage: 'child', hint: 'Ein Baby, das öfter warten musste.' },
   flitz: { name: 'Flitz', stage: 'teen', hint: 'Ein gut umsorgtes Kind.' },
   grummel: { name: 'Grummel', stage: 'teen', hint: 'Ein Kind mit ein paar Pflegefehlern.' },
-  stella: { name: 'Stella', stage: 'adult', hint: 'Als Flitz fast keine Fehler und gut erzogen (Disziplin ab 65 %).' },
+  stella: { name: 'Stella', stage: 'adult', hint: 'Als Flitz fast keine Fehler und gut erzogen (Disziplin ab 75 %).' },
   pino: { name: 'Pino', stage: 'adult', hint: 'Wenige Fehler und ordentlich erzogen (Disziplin ab 40 %).' },
   blubb: { name: 'Blubb', stage: 'adult', hint: 'Ganz normal aufgewachsen.' },
   knurz: { name: 'Knurz', stage: 'adult', hint: 'Viele Pflegefehler.' },
