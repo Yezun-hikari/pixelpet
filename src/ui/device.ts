@@ -49,7 +49,7 @@ const KEY_INFO: Record<Key, { cap: string; label: string }> = {
   c: { cap: 'Zurück', label: 'Taste C: zurück' },
 };
 const IDLE_MS = 125;
-const IDLE_HINT = 'A wählt ein Symbol, B bestätigt, C geht zurück.';
+const IDLE_HINT = 'A wählt ein Symbol, B bestätigt, C geht zurück – C ohne Auswahl zeigt die Uhr.';
 
 interface MenuItem extends MenuEntry {
   run: () => void;
@@ -259,7 +259,15 @@ export class Device {
     const m = this.mode;
     if (m.kind === 'game') {
       if (k === 'c') {
-        if (down) this.mode = { kind: 'room' };
+        if (!down) return;
+        // on the result screen C takes the result (coins, mood) instead of throwing it away
+        if ((m.game as unknown as { phase?: string }).phase === 'over') {
+          m.game.press('b', true, Date.now() + 1000);
+          m.game.press('b', false, Date.now() + 1000);
+          this.checkGame();
+          if (this.mode.kind !== 'game') return;
+        }
+        this.mode = { kind: 'room' };
         return;
       }
       m.game.press(k, down, Date.now());
@@ -293,6 +301,12 @@ export class Device {
       this.say(ICON_LABEL[ICON_ORDER[this.selected]]);
     } else if (k === 'b') {
       if (this.selected >= 0) this.activate(ICON_ORDER[this.selected]);
+      else {
+        // nothing chosen yet: start with the first icon
+        this.selected = 0;
+        this.paintIcons();
+        this.say(`${ICON_LABEL[ICON_ORDER[0]]} – B bestätigt, A wählt das nächste Symbol.`);
+      }
     } else if (this.selected >= 0) {
       this.selected = -1;
       this.paintIcons();

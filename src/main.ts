@@ -1,5 +1,6 @@
 import './style.css';
 import { App } from './app.ts';
+import * as A from './game/actions.ts';
 import { goneText } from './game/info.ts';
 import { accountUrl, chipLabel, loginUrl } from './online/account.ts';
 import { button, h } from './ui/dom.ts';
@@ -71,7 +72,7 @@ function renderHeader(): void {
       button('Neues Ei', () => app.newEgg(), { class: 'btn primary' }),
     ];
   } else if (g.daycare) {
-    content = [h('span', { class: 'banner-ico' }, icon('pause')), h('p', { text: `${p.name} ist in der Tagesstätte.` }), button('Abholen', () => panel.show('optionen'))];
+    content = [h('span', { class: 'banner-ico' }, icon('pause')), h('p', { text: `${p.name} ist in der Tagesstätte.` }), button('Abholen', () => app.act(A.setDaycare(app.g, false)), { class: 'btn primary' })];
   }
   banner.replaceChildren(...content);
   banner.hidden = content.length === 0;
