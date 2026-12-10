@@ -25,8 +25,10 @@ document.querySelector('.topbar .right')!.append(coins, chip);
 // banner below the device (pet gone, daycare)
 const banner = h('div', { class: 'banner', role: 'status' });
 
+const play = h('div', { class: 'play' }, app.device.el, banner);
 const root = document.querySelector<HTMLElement>('#app')!;
-root.append(h('div', { class: 'play' }, app.device.el, banner), panel.el);
+root.append(play, panel.el);
+let bannerKey = '';
 
 let lastCoins = -1;
 function renderHeader(): void {
@@ -57,6 +59,10 @@ function renderHeader(): void {
   }
 
   const p = g.pet;
+  // rebuild the banner only when its content changes (keeps keyboard focus on its button)
+  const key = p.stage === 'gone' ? `gone:${goneText(p)}` : g.daycare ? `daycare:${p.name}` : '';
+  if (key === bannerKey) return;
+  bannerKey = key;
   let content: Node[] = [];
   if (p.stage === 'gone') {
     content = [
@@ -69,6 +75,7 @@ function renderHeader(): void {
   }
   banner.replaceChildren(...content);
   banner.hidden = content.length === 0;
+  play.classList.toggle('has-banner', content.length > 0);
 }
 
 app.onChange(() => renderHeader());

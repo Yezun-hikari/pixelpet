@@ -1,6 +1,8 @@
-// Offline support: the app shell is cached on first use. Pages: network first (new versions arrive right away),
-// hashed assets: cache first. Supabase requests are never cached.
-const CACHE = 'pixelpet-v2';
+// Offline support: the app shell is cached on first use.
+// Pages (navigation, index.html): network first, so new versions arrive right away; offline the cached copy.
+// Other same-origin assets (hashed by Vite): cache first. Only successful responses are cached.
+// Supabase and other foreign origins are never touched.
+const CACHE = 'pixelpet-v3';
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => {
@@ -9,19 +11,26 @@ self.addEventListener('activate', (e) => {
   );
 });
 
+function put(req, res) {
+  if (!res || !res.ok || res.type === 'opaque') return;
+  const copy = res.clone();
+  caches.open(CACHE).then((c) => c.put(req, copy));
+}
+
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   const url = new URL(req.url);
-  if (req.method !== 'GET' || url.origin !== self.location.origin || !url.pathname.startsWith(new URL(self.registration.scope).pathname)) return;
-  if (req.mode === 'navigate') {
+  const scope = new URL(self.registration.scope).pathname;
+  if (req.method !== 'GET' || url.origin !== self.location.origin || !url.pathname.startsWith(scope)) return;
+  const isPage = req.mode === 'navigate' || url.pathname === scope || url.pathname.endsWith('/index.html') || url.pathname.endsWith('.webmanifest') || url.pathname.endsWith('/sw.js');
+  if (isPage) {
     e.respondWith(
       fetch(req)
         .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(req, copy));
+          put(req, res);
           return res;
         })
-        .catch(() => caches.match(req).then((r) => r || caches.match(self.registration.scope))),
+        .catch(() => caches.match(req).then((r) => r || caches.match(self.registration.scope)).then((r) => r || Response.error())),
     );
     return;
   }
@@ -30,10 +39,7 @@ self.addEventListener('fetch', (e) => {
       (hit) =>
         hit ||
         fetch(req).then((res) => {
-          if (res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE).then((c) => c.put(req, copy));
-          }
+          put(req, res);
           return res;
         }),
     ),
