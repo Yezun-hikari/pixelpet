@@ -40,7 +40,7 @@ export class App {
 
   constructor() {
     this.sync = new Sync({
-      storage: localStorage,
+      storage: safeStorage(),
       db: () => getClient(),
       now: () => Date.now(),
       choose: (browser, account) => choosePet(browser, account),
@@ -471,5 +471,22 @@ export class App {
     await this.social.declineMarriage(id);
     this.proposals = this.proposals.filter((x) => x.id !== id);
     this.emit(true);
+  }
+}
+
+/** localStorage, or an in-memory stand-in where storage is blocked (private modes, sandboxed frames). */
+function safeStorage(): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> {
+  try {
+    const k = '__pixelpet_probe';
+    localStorage.setItem(k, '1');
+    localStorage.removeItem(k);
+    return localStorage;
+  } catch {
+    const mem = new Map<string, string>();
+    return {
+      getItem: (k) => mem.get(k) ?? null,
+      setItem: (k, v) => void mem.set(k, String(v)),
+      removeItem: (k) => void mem.delete(k),
+    };
   }
 }
