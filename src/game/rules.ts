@@ -226,7 +226,7 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: 'putz100', name: 'Blitzblank', desc: '100 Mal saubergemacht.', reward: 50 },
   { id: 'spiel50', name: 'Spielkind', desc: '50 Spiele gewonnen.', reward: 50 },
   { id: 'reich', name: 'Sparschwein', desc: '500 Münzen auf einmal besessen.', reward: 50 },
-  { id: 'freund', name: 'Gesellig', desc: 'Den ersten Freund hinzugefügt.', reward: 20 },
+  { id: 'freund', name: 'Gesellig', desc: 'Die erste Freundschaft geschlossen.', reward: 20 },
   { id: 'besuch', name: 'Auf Besuch', desc: 'Zum ersten Mal ein anderes Haustier besucht.', reward: 20 },
   { id: 'geschenk', name: 'Großzügig', desc: 'Das erste Geschenk verschickt.', reward: 20 },
   { id: 'treue7', name: 'Treue Seele', desc: '7 Tage in Folge vorbeigeschaut.', reward: 70 },

@@ -3599,3 +3599,7 @@ button.item-art.try:hover {
 :is([data-layout='phone'], [data-layout='land']) .topbar :is(.brand, .auth-chip) {
   min-height: 44px;
 }
+/* friend requests: same layout as marriage proposals, without the wedding colour */
+.card.proposal.request {
+  background: var(--surface);
+}

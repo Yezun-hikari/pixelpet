@@ -6,7 +6,7 @@ import { advance, hatched, localDay, log, startNextGeneration } from './game/sim
 import type { Game, GameEvent } from './game/types.ts';
 import type { Result } from './minigames/games.ts';
 import { getClient, safeConfigured, watchAccount, errorMessage, type OnlineState } from './online/account.ts';
-import { profileKey, Social, STICKERS, type Profile, type Proposal } from './online/social.ts';
+import { profileKey, Social, STICKERS, type FriendRequest, type Profile, type Proposal } from './online/social.ts';
 import { Sync } from './online/sync.ts';
 import { Device } from './ui/device.ts';
 import { askName, choosePet } from './ui/dialogs.ts';
@@ -35,6 +35,9 @@ export class App {
   /** Open marriage proposals for the current pet, refreshed on every poll (for a badge / list in the UI). */
   proposals: Proposal[] = [];
   private seenProposals = new Set<number>();
+  /** Incoming friend requests, refreshed on every poll and by the "Freunde" view. */
+  friendRequests: FriendRequest[] = [];
+  private seenFriendRequests = new Set<string>();
   private asking = false;
   private titleBase = document.title;
 
@@ -123,6 +126,11 @@ export class App {
     void this.maybeName();
 
     void watchAccount((s) => {
+      if (s.status !== this.online.status || s.userId !== this.online.userId) {
+        // another account (or none): the old one's proposals and requests are not this one's
+        this.proposals = [];
+        this.friendRequests = [];
+      }
       this.online = s;
       this.social = s.status === 'active' || s.status === 'guest' || s.status === 'pending' ? new Social(getClient()) : null;
       this.lastProfile = '';
@@ -408,10 +416,38 @@ export class App {
     } catch {
       /* backend without the marriage migration, or offline */
     }
+    try {
+      this.setFriendRequests(await this.social.friendRequests(), true);
+    } catch {
+      /* backend without the friend request migration, or offline */
+    }
     if (changed) {
       this.sync.changed(true);
       this.emit(true);
       void this.publish(true);
+    }
+  }
+
+  // ---------- friend requests (UI: see panel) ----------
+
+  /** Waiting answers on "Freunde": marriage proposals and friend requests (badge in the navigation). */
+  get pending(): number {
+    return this.proposals.length + this.friendRequests.length;
+  }
+
+  /** Keeps the incoming requests of `all` (open requests, both directions); `announce` tells about new ones once. */
+  setFriendRequests(all: FriendRequest[], announce: boolean): void {
+    const incoming = all.filter((r) => r.incoming);
+    const fresh = incoming.filter((r) => !this.seenFriendRequests.has(`${r.user_id}|${r.created_at}`));
+    for (const r of fresh) this.seenFriendRequests.add(`${r.user_id}|${r.created_at}`);
+    if (announce && fresh.length) {
+      toast(fresh.length === 1 ? `${fresh[0].username} möchte mit dir befreundet sein.` : `${fresh.length} neue Freundschaftsanfragen!`, 'freunde');
+      this.notify(fresh.length === 1 ? `${fresh[0].username} möchte mit dir befreundet sein.` : `${fresh.length} neue Freundschaftsanfragen`);
+    }
+    const key = (l: FriendRequest[]) => l.map((r) => `${r.user_id}|${r.created_at}`).join();
+    if (key(incoming) !== key(this.friendRequests)) {
+      this.friendRequests = incoming;
+      this.emit(false);
     }
   }
 

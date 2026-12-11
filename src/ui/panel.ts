@@ -9,9 +9,10 @@ import { ageText, CAUSE_TEXT, friendship, historyText } from '../game/info.ts';
 import { hatched, newGame, normalize } from '../game/sim.ts';
 import type { FormId, Game, GameEvent } from '../game/types.ts';
 import { accountUrl, errorMessage, loginUrl, readSession, statusHint } from '../online/account.ts';
-import { STICKERS, type Board, type Profile, type Proposal } from '../online/social.ts';
+import { STICKERS, type AddFriendResult, type Board, type FriendRequest, type Profile, type Proposal } from '../online/social.ts';
 import { closeUp, itemIcon, miniLcd } from './device.ts';
 import { confirmDialog } from './dialogs.ts';
+import { waitingText } from './nav.ts';
 import { button, formatAge, formatTime, h, modal, toast } from './dom.ts';
 import { icon, type IconName } from './icons.ts';
 import { getShell, onShell, setShell, SHELLS } from './shell.ts';
@@ -193,9 +194,9 @@ export class Panel {
     this.headMini.canvas.setAttribute('aria-label', label);
   }
 
-  /** A dot on "Freunde" while marriage proposals wait. */
+  /** A dot on "Freunde" while marriage proposals or friend requests wait. */
   private badge(): void {
-    const n = this.app.proposals.length;
+    const n = this.app.pending;
     this.el.dataset.proposals = String(n);
     const b = this.tabs.get('freunde')!;
     let dot = b.querySelector<HTMLElement>('.tab-badge');
@@ -209,7 +210,7 @@ export class Panel {
       b.append(dot);
     }
     dot.textContent = String(n);
-    b.setAttribute('aria-description', `${n} ${n === 1 ? 'Heiratsantrag' : 'Heiratsanträge'}`);
+    b.setAttribute('aria-description', waitingText(this.app.proposals.length, this.app.friendRequests.length));
   }
 
   show(view: View): void {
@@ -257,6 +258,7 @@ export class Panel {
     const g = this.app.g;
     const p = g.pet;
     const n = this.app.proposals.length;
+    const r = this.app.friendRequests.length;
     const facts = hatched(p) ? `${STAGE_NAME[p.stage]} · ${p.ageMin < DAY ? formatAge(p.ageMin) : petAge(p.ageMin)} alt · Generation ${p.generation}` : p.stage === 'egg' ? `Ei · Generation ${p.generation}` : `Generation ${p.generation}`;
     const card = h(
       'div',
@@ -286,6 +288,7 @@ export class Panel {
       ),
     ];
     if (n) out.push(h('p', { class: 'note small' }, icon('ring'), h('span', { text: `${n} ${n === 1 ? 'Heiratsantrag wartet' : 'Heiratsanträge warten'} im Bereich „Freunde“.` })));
+    if (r) out.push(h('p', { class: 'note small' }, icon('freunde'), h('span', { text: `${r} ${r === 1 ? 'Freundschaftsanfrage wartet' : 'Freundschaftsanfragen warten'} im Bereich „Freunde“.` })));
     return out;
   }
 
@@ -677,16 +680,14 @@ export class Panel {
     const add = async () => {
       const name = input.value.trim().toLowerCase();
       if (!name) return;
+      err.textContent = '';
       try {
-        await app.social!.addFriend(name);
+        const result = await app.social!.addFriend(name);
         input.value = '';
-        const ev: GameEvent[] = [];
-        A.unlockFriend(app.g, ev);
-        app.act(ev);
-        toast(`${name} ist jetzt in deiner Freundesliste.`, 'freunde');
+        toast(this.friendResult(result, name), 'freunde');
         this.render();
       } catch (e) {
-        err.textContent = await errorMessage(e, 'Hinzufügen fehlgeschlagen.');
+        err.textContent = await errorMessage(e, 'Anfrage fehlgeschlagen.');
       }
     };
     input.addEventListener('keydown', (e) => e.key === 'Enter' && void add());
@@ -706,7 +707,8 @@ export class Panel {
         'section',
         { class: 'card form-card' },
         h('label', { for: 'friend-name', class: 'strong', text: 'Freund hinzufügen' }),
-        h('div', { class: 'field-row' }, input, button('Hinzufügen', () => void add(), { class: 'btn primary' })),
+        h('p', { class: 'small muted', text: 'Du schickst eine Anfrage. Sobald die andere Person sie annimmt, seid ihr beide Freunde.' }),
+        h('div', { class: 'field-row' }, input, button('Anfrage senden', () => void add(), { class: 'btn primary' })),
         err,
         h('p', { class: 'small muted my-name' }, 'Dein Benutzername zum Weitergeben: ', h('strong', { text: mine }), copy),
       ),
@@ -724,15 +726,48 @@ export class Panel {
     showProposals(app.proposals);
     void app.marriageProposals().then((l) => props.isConnected && showProposals(l), () => {});
 
+    const incoming = h('section', { class: 'group friend-requests', hidden: true });
+    const outgoing = h('section', { class: 'group friend-requests sent', hidden: true });
+    out.push(incoming);
+    const showRequests = (all: FriendRequest[]) => {
+      const inc = all.filter((r) => r.incoming);
+      const sent = all.filter((r) => !r.incoming);
+      incoming.hidden = !inc.length;
+      incoming.replaceChildren(
+        h('div', { class: 'group-head' }, h('h3', { text: 'Freundschaftsanfragen' })),
+        h('div', { class: 'grid proposal-list' }, ...inc.map((r) => this.requestCard(r))),
+      );
+      outgoing.hidden = !sent.length;
+      outgoing.replaceChildren(
+        h('div', { class: 'group-head' }, h('h3', { text: 'Gesendete Anfragen' }), h('p', { class: 'small muted', text: 'Warten auf eine Antwort' })),
+        h('div', { class: 'grid proposal-list' }, ...sent.map((r) => this.requestCard(r))),
+      );
+    };
+    showRequests(app.friendRequests);
+    void app.social.friendRequests().then(
+      (all) => {
+        app.setFriendRequests(all, false);
+        if (incoming.isConnected) showRequests(all);
+      },
+      () => {},
+    );
+
     const list = h('div', { class: 'grid friends' }, h('p', { class: 'muted loading', text: 'Lade Freunde …' }));
     out.push(h('section', { class: 'group' }, h('div', { class: 'group-head' }, h('h3', { text: 'Deine Freunde' })), list));
+    out.push(outgoing);
     const token = ++this.req;
     void app.social.friends(me).then(
       (friends) => {
         if (token !== this.req || !list.isConnected) return;
         if (!friends.length) {
-          list.replaceChildren(empty('Noch keine Freunde. Füge jemanden über den Benutzernamen hinzu.', 'freunde'));
+          list.replaceChildren(empty('Noch keine Freunde. Schick jemandem eine Anfrage über den Benutzernamen.', 'freunde'));
           return;
+        }
+        // a request of ours may have been accepted meanwhile: the first friendship counts here at the latest
+        if (!app.g.achievements.includes('freund')) {
+          const ev: GameEvent[] = [];
+          A.unlockFriend(app.g, ev);
+          app.act(ev);
         }
         list.replaceChildren(...friends.map((f) => this.friendCard(f, true)));
       },
@@ -755,6 +790,74 @@ export class Panel {
       mini.el,
       h('div', { class: 'friend-body' }, h('h4', { text: f.pet_name }), h('p', { class: 'small muted', text: `von ${f.username} · ${FORMS[f.form]?.name ?? '?'} · ${petAge(f.age_min)}` }), chips),
       button('Besuchen', () => void this.visit(f, isFriend), { class: 'btn primary small', 'aria-label': `${f.pet_name} von ${f.username} besuchen` }),
+    );
+  }
+
+  /** What a friend request did, as a sentence. Becoming friends right away also unlocks the achievement. */
+  private friendResult(result: AddFriendResult, name: string): string {
+    if (result === 'accepted') {
+      const ev: GameEvent[] = [];
+      A.unlockFriend(this.app.g, ev);
+      this.app.act(ev);
+      return `${name} hatte dich schon angefragt: Ihr seid jetzt Freunde!`;
+    }
+    if (result === 'friends') return `Ihr seid schon Freunde.`;
+    if (result === 'pending') return `Du hast ${name} schon eine Anfrage geschickt.`;
+    return `Anfrage an ${name} geschickt. Sobald ${name} sie annimmt, seid ihr Freunde.`;
+  }
+
+  /** An open friend request: incoming (accept / decline) or sent by me (withdraw). */
+  private requestCard(r: FriendRequest): HTMLElement {
+    const app = this.app;
+    const err = h('p', { class: 'error small', role: 'alert' });
+    let busy = false;
+    const run = async (task: () => Promise<void>, done: string | null, fallback: string) => {
+      if (busy) return;
+      busy = true;
+      err.textContent = '';
+      try {
+        await task();
+        if (done) toast(done, 'freunde');
+        this.render();
+      } catch (e) {
+        err.textContent = await errorMessage(e, fallback);
+      } finally {
+        busy = false;
+      }
+    };
+    const accept = () =>
+      run(
+        async () => {
+          await app.social!.acceptFriend(r.user_id);
+          const ev: GameEvent[] = [];
+          A.unlockFriend(app.g, ev);
+          app.act(ev);
+        },
+        `Du und ${r.username} seid jetzt Freunde!`,
+        'Annehmen fehlgeschlagen.',
+      );
+    const decline = () => run(() => app.social!.declineFriend(r.user_id), null, 'Ablehnen fehlgeschlagen.');
+    const cancel = () => run(() => app.social!.cancelFriendRequest(r.user_id), null, 'Zurückziehen fehlgeschlagen.');
+    const who = `${r.username} · ${r.pet_name}`;
+    return h(
+      'article',
+      { class: `card proposal request${r.incoming ? '' : ' sent'}` },
+      h('span', { class: 'board-art' }, petPortrait({ form: (PETS[r.form] ? r.form : 'egg') as FormId, hat: null, bg: null, senior: r.stage === 'senior' }, 2)),
+      h(
+        'div',
+        { class: 'proposal-body' },
+        h('strong', { text: r.username }),
+        h('p', { class: 'small muted', text: `mit ${r.pet_name} · ${formatTime(r.created_at)}` }),
+        err,
+      ),
+      r.incoming
+        ? h(
+            'div',
+            { class: 'proposal-actions' },
+            button('Ablehnen', () => void decline(), { class: 'btn small ghost', 'aria-label': `Anfrage von ${who} ablehnen` }),
+            button('Annehmen', () => void accept(), { class: 'btn small primary', 'aria-label': `Anfrage von ${who} annehmen` }),
+          )
+        : h('div', { class: 'proposal-actions' }, button('Zurückziehen', () => void cancel(), { class: 'btn small ghost', 'aria-label': `Anfrage an ${who} zurückziehen` })),
     );
   }
 
@@ -863,27 +966,31 @@ export class Panel {
         };
         const sendBtn = button('Schicken', () => void send(), { class: 'btn primary' });
         const remove = async () => {
-          if (!(await confirmDialog('Freund entfernen?', `${f.username} aus deiner Freundesliste entfernen?`, 'Entfernen', true))) return;
+          if (!(await confirmDialog('Freund entfernen?', `${f.username} als Freund entfernen? Ihr seid dann beide keine Freunde mehr.`, 'Entfernen', true))) return;
           try {
-            await app.social!.removeFriend(app.online.userId!, f.user_id);
+            await app.social!.removeFriend(f.user_id);
             close();
             this.render();
           } catch (e) {
             msg.textContent = await errorMessage(e, 'Entfernen fehlgeschlagen.');
           }
         };
+        let asking = false;
         const addFriend = async () => {
+          if (asking) return;
+          asking = true;
           try {
-            await app.social!.addFriend(f.username);
-            const ev: GameEvent[] = [];
-            A.unlockFriend(app.g, ev);
-            app.act(ev);
-            msg.textContent = `${f.username} ist jetzt dein Freund.`;
+            msg.textContent = this.friendResult(await app.social!.addFriend(f.username), f.username);
             msg.className = 'small visit-msg ok';
+            addBtn.disabled = true;
           } catch (e) {
-            msg.textContent = await errorMessage(e, 'Hinzufügen fehlgeschlagen.');
+            msg.textContent = await errorMessage(e, 'Anfrage fehlgeschlagen.');
+            msg.className = 'small visit-msg error';
+          } finally {
+            asking = false;
           }
         };
+        const addBtn = button('Freundschaftsanfrage', () => void addFriend());
         const own = f.user_id === app.online.userId;
         const alive = f.stage !== 'gone' && f.stage !== 'egg';
         const marryWhy = own ? null : app.marriageCheck(f);
@@ -946,7 +1053,7 @@ export class Panel {
             'div',
             { class: 'toolbar' },
             !own && isFriend ? button('Freund entfernen', () => void remove(), { class: 'btn danger ghost' }) : null,
-            !own && !isFriend ? button('Als Freund hinzufügen', () => void addFriend()) : null,
+            !own && !isFriend ? addBtn : null,
             button('Schließen', () => close(), { class: 'btn primary' }),
           ),
         ];

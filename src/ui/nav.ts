@@ -181,12 +181,14 @@ export class Nav {
     this.apply(route, true);
   }
 
-  /** Badges in the tab bar (marriage proposals on "Freunde"). */
-  update(proposals: number): void {
-    this.badge.hidden = proposals === 0;
-    this.badge.textContent = proposals ? String(proposals) : '';
+  /** Badges in the tab bar: marriage proposals and friend requests on "Freunde". */
+  update(proposals: number, requests = 0): void {
+    const n = proposals + requests;
+    this.badge.hidden = n === 0;
+    this.badge.textContent = n ? String(n) : '';
     const a = this.links.get('freunde')!;
-    if (proposals) a.setAttribute('aria-description', `${proposals} ${proposals === 1 ? 'Heiratsantrag' : 'Heiratsanträge'}`);
+    const text = waitingText(proposals, requests);
+    if (text) a.setAttribute('aria-description', text);
     else a.removeAttribute('aria-description');
   }
 
@@ -223,4 +225,12 @@ export class Nav {
     if (this.route === '' && this.layout !== 'wide') this.homeTitle.focus({ preventScroll: true });
     else this.panel.focusTitle();
   }
+}
+
+/** "2 Heiratsanträge, 1 Freundschaftsanfrage" (empty when nothing waits). */
+export function waitingText(proposals: number, requests: number): string {
+  const parts: string[] = [];
+  if (proposals) parts.push(`${proposals} ${proposals === 1 ? 'Heiratsantrag' : 'Heiratsanträge'}`);
+  if (requests) parts.push(`${requests} ${requests === 1 ? 'Freundschaftsanfrage' : 'Freundschaftsanfragen'}`);
+  return parts.join(', ');
 }

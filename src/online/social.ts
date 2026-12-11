@@ -27,6 +27,20 @@ export interface Profile {
   pet_id?: string | null;
 }
 
+/** An open friend request: `incoming` = they asked me, else I asked them. */
+export interface FriendRequest {
+  user_id: string;
+  username: string;
+  pet_name: string;
+  form: FormId;
+  stage: Stage;
+  incoming: boolean;
+  created_at: string;
+}
+
+/** Result of a friend request: sent, already sent, accepted (they had asked me) or already friends. */
+export type AddFriendResult = 'requested' | 'pending' | 'accepted' | 'friends';
+
 /** An incoming, open marriage proposal. */
 export interface Proposal {
   id: number;
@@ -118,14 +132,38 @@ export class Social {
     return (res.data ?? []) as Profile[];
   }
 
-  async addFriend(username: string): Promise<string> {
+  /** Sends a friend request by username; if they had asked me already, we are friends right away. */
+  async addFriend(username: string): Promise<AddFriendResult> {
     const { data, error } = await this.db.rpc('tamagotchi_add_friend', { p_username: username });
     if (error) throw error;
-    return data as string;
+    return data === 'pending' || data === 'accepted' || data === 'friends' ? data : 'requested';
   }
 
-  async removeFriend(userId: string, friendId: string): Promise<void> {
-    const { error } = await this.db.from('tamagotchi_friends').delete().eq('user_id', userId).eq('friend_id', friendId);
+  /** Open friend requests, incoming and outgoing. */
+  async friendRequests(): Promise<FriendRequest[]> {
+    const { data, error } = await this.db.rpc('tamagotchi_friend_requests');
+    if (error) throw error;
+    return (data ?? []) as FriendRequest[];
+  }
+
+  async acceptFriend(from: string): Promise<void> {
+    const { error } = await this.db.rpc('tamagotchi_accept_friend', { p_from: from });
+    if (error) throw error;
+  }
+
+  async declineFriend(from: string): Promise<void> {
+    const { error } = await this.db.rpc('tamagotchi_decline_friend', { p_from: from });
+    if (error) throw error;
+  }
+
+  async cancelFriendRequest(to: string): Promise<void> {
+    const { error } = await this.db.rpc('tamagotchi_cancel_friend_request', { p_to: to });
+    if (error) throw error;
+  }
+
+  /** Ends the friendship for both sides. */
+  async removeFriend(friendId: string): Promise<void> {
+    const { error } = await this.db.rpc('tamagotchi_remove_friend', { p_friend: friendId });
     if (error) throw error;
   }
 

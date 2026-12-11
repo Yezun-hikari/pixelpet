@@ -94,7 +94,7 @@ function renderHeader(): void {
     bannerKey = key;
     line.setBanner(b);
   }
-  nav.update(app.proposals.length);
+  nav.update(app.proposals.length, app.friendRequests.length);
 }
 
 app.onChange(() => renderHeader());
