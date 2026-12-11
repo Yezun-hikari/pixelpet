@@ -89,6 +89,8 @@ export interface Pet {
 
   /** Toy id → sim time (ms) of the last use (cooldown). */
   toyUsed: Record<string, number>;
+  /** Sim time (ms) of the last praise without a whim that lifted the mood (null = never; see PRAISE_COOLDOWN). */
+  praisedAt: number | null;
   cause: DeathCause | null;
   endedAt: number | null;
   /** Names of the parents, when the egg came from a marriage. */

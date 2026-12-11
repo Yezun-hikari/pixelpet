@@ -1,5 +1,5 @@
 /** Read-only helpers for the display (status pages, panel, banner). Pure, no side effects. */
-import { BASE_WEIGHT, DAY, FRIEND_LEVELS, MARRIAGE_FRIENDSHIP, MARRY_STAGES, OVERWEIGHT, SNACK_REFUSE } from './rules.ts';
+import { BASE_WEIGHT, DAY, FRIEND_LEVELS, HUNGRY, MARRIAGE_FRIENDSHIP, MARRY_STAGES, OVERWEIGHT, SNACK_REFUSE } from './rules.ts';
 import { hatched, needsCare, ownNumber } from './sim.ts';
 import type { EndCause, Game, HistoryEntry, Pet } from './types.ts';
 
@@ -43,11 +43,18 @@ export function historyText(e: HistoryEntry): string {
   return `Gen. ${e.generation}: ${e.name} – ${ageText(e)}, ${why}`;
 }
 
-/** Sentence for the "gone" banner. */
+/** Sentence for the "gone" banner (names the pet, no pronoun). */
 export function goneText(p: Pet): string {
-  const cause = { hunger: 'Es hatte zu lange Hunger.', krankheit: 'Es war zu lange krank.', alter: 'Es hatte ein langes, schönes Leben.' }[p.cause ?? 'alter'];
-  return `${p.name} ist zu den Sternen gereist. ${cause}`;
+  const n = p.name;
+  return {
+    hunger: `${n} hatte zu lange Hunger und ist zu den Sternen gereist.`,
+    krankheit: `${n} war zu lange krank und ist zu den Sternen gereist.`,
+    alter: `${n} hatte ein langes, schönes Leben und ist zu den Sternen gereist.`,
+  }[p.cause ?? 'alter'];
 }
+
+/** The one hint for a whim (Laune): it ends by scolding in the Erziehen menu. */
+export const whimText = (name: string): string => `${name} hat eine Laune – erziehen und schimpfen hilft.`;
 
 /** What the pet needs right now, most urgent first (one short German sentence). */
 export function nextNeed(p: Pet, g?: Game): string {
@@ -59,10 +66,10 @@ export function nextNeed(p: Pet, g?: Game): string {
   if (p.hunger <= 0) return `${p.name} hat großen Hunger – gib eine Mahlzeit!`;
   if (p.poop >= 2) return 'Hier muss dringend geputzt werden.';
   if (p.happy <= 0) return `${p.name} ist traurig – spiel mit ihm!`;
-  if (p.whim) return `${p.name} hat eine Laune – schimpfen hilft.`;
+  if (p.whim) return whimText(p.name);
   if (!p.lightsOn) return `Es ist dunkel – mach das Licht an, sonst wird ${p.name} schneller traurig.`;
   if (p.poop) return 'Ein Häufchen wartet aufs Wegmachen.';
-  if (p.hunger <= 25) return `${p.name} bekommt Hunger.`;
+  if (p.hunger <= HUNGRY) return `${p.name} bekommt Hunger.`;
   if (p.happy <= 25) return `${p.name} langweilt sich.`;
   if (p.snackLoad >= SNACK_REFUSE - 1) return `${p.name} hat genug genascht.`;
   if (overweight(p)) return `${p.name} ist zu schwer – Spielen hält fit.`;

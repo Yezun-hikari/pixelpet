@@ -12,12 +12,15 @@ import {
   MARRIAGE_DISCIPLINE,
   MARRY_STAGES,
   MEAL,
+  MIN,
   PET_NAME_RE,
+  PRAISE_COOLDOWN,
   SNACK,
   SNACK_ACHE,
   SNACK_REFUSE,
   VISIT_REWARDS_PER_DAY,
 } from './rules.ts';
+import { whimText } from './info.ts';
 import { addDays, clamp, earn, end, fallSick, hatched, localDay, log, ownNumber, rand, setOwn, startNextGeneration, unlock } from './sim.ts';
 import type { Game, GameEvent, Partner } from './types.ts';
 
@@ -53,11 +56,11 @@ export function feed(g: Game, food: Food): GameEvent[] {
   const p = g.pet;
   if (!canInteract(g, ev) || !awake(g, ev)) return ev;
   if (p.sick && food !== 'suppe') {
-    ev.push({ kind: 'refuse', why: `${p.name} ist krank und mag nichts essen. Medizin hilft – oder Suppe.` });
+    ev.push({ kind: 'refuse', why: `${p.name} ist krank und mag nichts essen – Medizin geben hilft, oder Suppe.` });
     return ev;
   }
   if (p.whim && food === 'meal') {
-    ev.push({ kind: 'refuse', why: `${p.name} hat eine Laune und schüttelt den Kopf.` });
+    ev.push({ kind: 'refuse', why: whimText(p.name) });
     return ev;
   }
   const item = food === 'meal' || food === 'snack' ? null : ITEM[food];
@@ -85,6 +88,9 @@ export function feed(g: Game, food: Food): GameEvent[] {
     g.inventory[food]--;
     if (!g.inventory[food]) delete g.inventory[food];
     fx = item;
+    // shop food counts in the statistics too: sweets as snacks, the rest as meals
+    if (sweet) g.stats.snacks++;
+    else g.stats.meals++;
   }
   if (sweet) {
     p.snacks++;
@@ -183,6 +189,14 @@ export function praise(g: Game): GameEvent[] {
     p.happy = clamp(p.happy + 10);
     ev.push({ kind: 'refuse', why: `${p.name} freut sich – aber lernt so nichts.` });
   } else {
+    // without a whim praise lifts the mood only once per PRAISE_COOLDOWN (a clock set back does not block it)
+    const t = g.lastTick;
+    const last = p.praisedAt;
+    if (last !== null && t >= last && t - last < PRAISE_COOLDOWN * MIN) {
+      ev.push({ kind: 'info', text: `${p.name} freut sich, aber gerade gibt es nichts zu loben.` });
+      return ev;
+    }
+    p.praisedAt = t;
     p.happy = clamp(p.happy + 5);
     ev.push({ kind: 'happy' });
     ev.push({ kind: 'info', text: `${p.name} freut sich.` });
@@ -193,7 +207,8 @@ export function praise(g: Game): GameEvent[] {
 
 /**
  * Result of a minigame. Only the first GAMES_FULL_REWARD games of a day pay the full coins (then 1 coin), and only
- * the first GAMES_COUNTED count for secret forms and the spiel50 achievement – so they take several days.
+ * the first GAMES_COUNTED count for the secret form Sprinti – so it takes several days. The statistics (games played
+ * and won) and the spiel50 achievement count every game.
  */
 export function playResult(g: Game, won: boolean, coins: number): GameEvent[] {
   const ev: GameEvent[] = [];
@@ -205,13 +220,11 @@ export function playResult(g: Game, won: boolean, coins: number): GameEvent[] {
   p.hunger = clamp(p.hunger - 5);
   p.weight = Math.max(1, p.weight - 1);
   g.stats.gamesPlayed++;
-  if (n <= GAMES_COUNTED) {
-    p.games++;
-    if (won) {
-      g.stats.gamesWon++;
-      if (g.stats.gamesWon >= 50) unlock(g, 'spiel50', ev);
-    }
+  if (won) {
+    g.stats.gamesWon++;
+    if (g.stats.gamesWon >= 50) unlock(g, 'spiel50', ev);
   }
+  if (n <= GAMES_COUNTED) p.games++;
   const pay = Math.max(0, Math.min(GAME_MAX_COINS, Math.floor(coins)));
   coins = n <= GAMES_FULL_REWARD ? pay : Math.min(pay, 1);
   if (n === GAMES_FULL_REWARD + 1) ev.push({ kind: 'info', text: `${p.name} ist schon ganz erschöpft vom Spielen – heute gibt es nur noch 1 Münze pro Spiel.` });
@@ -226,7 +239,7 @@ export function canPlay(g: Game): GameEvent[] {
   if (!canInteract(g, ev) || !awake(g, ev)) return ev;
   if (g.pet.sick) ev.push({ kind: 'refuse', why: `${g.pet.name} ist krank und mag nicht spielen.` });
   else if (g.pet.hunger <= 0) ev.push({ kind: 'refuse', why: `${g.pet.name} hat zu großen Hunger zum Spielen.` });
-  else if (g.pet.whim) ev.push({ kind: 'refuse', why: `${g.pet.name} hat eine Laune und will nicht spielen.` });
+  else if (g.pet.whim) ev.push({ kind: 'refuse', why: whimText(g.pet.name) });
   return ev;
 }
 

@@ -9,11 +9,13 @@ import {
   CALL_GRACE,
   CALL_REPEAT,
   DAY,
+  DIRTY_POOP,
   DRAIN,
   FORM_IDS,
   ITEM,
   HARM,
   HARM_MAX,
+  HUNGRY,
   FORMS,
   LIFESPAN_BASE,
   LIFESPAN_BONUS,
@@ -99,6 +101,7 @@ export function newPet(generation: number): Pet {
     needMin: -1,
     whims: 0,
     toyUsed: {},
+    praisedAt: null,
     cause: null,
     endedAt: null,
   };
@@ -142,10 +145,12 @@ export function normalize(raw: unknown, now: number): Game | null {
   const base = newGame(now);
   const obj = <T>(v: T | undefined, d: T): T => (v && typeof v === 'object' && !Array.isArray(v) ? v : d);
   const arr = <T>(v: T[] | undefined, d: T[]): T[] => (Array.isArray(v) ? v : d);
+  const pet = { ...newPet(g.pet.generation ?? 1), ...g.pet };
+  if (typeof pet.praisedAt !== 'number' || !Number.isFinite(pet.praisedAt)) pet.praisedAt = null;
   return {
     ...base,
     ...g,
-    pet: { ...newPet(g.pet.generation ?? 1), ...g.pet },
+    pet,
     inventory: obj(g.inventory, base.inventory),
     owned: arr(g.owned, []),
     lexicon: arr(g.lexicon, base.lexicon).filter(isForm),
@@ -213,11 +218,11 @@ export function sleepTime(stage: Stage, t: number): boolean {
   return from > to ? h >= from || h < to : h >= from && h < to;
 }
 
-/** True while the pet needs the player (hunger, happiness, light at night). Whims are separate. */
+/** True while the pet needs the player (hunger, happiness, a dirty floor, light at night). Whims are separate. */
 export function needsCare(p: Pet): boolean {
   if (!hatched(p)) return false;
   if (p.asleep) return p.lightsOn;
-  return p.hunger <= 0 || p.happy <= 0;
+  return p.hunger <= 0 || p.happy <= 0 || p.poop >= DIRTY_POOP;
 }
 
 export function log(g: Game, t: number, text: string): void {
@@ -299,8 +304,9 @@ function evolve(g: Game, ev: GameEvent[]): void {
   discover(g, to, ev);
   if (stage === 'baby') {
     ev.push({ kind: 'hatch' });
-    // a little hungry, so there is something to do right away
-    p.hunger = 50;
+    // a little hungry (the Füttern icon lights up), so there is something to do right away – the first call for
+    // food only comes when the stomach is empty (about 45 minutes later)
+    p.hunger = HUNGRY;
     p.happy = 75;
     log(g, g.lastTick, 'Das Ei ist geschlüpft!'); // the name follows after the naming dialog (app.maybeName)
     unlock(g, 'schluepfen', ev);
@@ -464,7 +470,7 @@ export function stepMinute(g: Game, ev: GameEvent[]): void {
   let harm = 0;
   if (p.hunger <= 0) harm += HARM.hunger;
   if (p.sick) harm += HARM.sick;
-  if (p.poop >= 3) harm += HARM.dirt;
+  if (p.poop >= DIRTY_POOP) harm += HARM.dirt;
   if (harm) p.health -= Math.min(harm, HARM_MAX) * (p.asleep ? SLEEP_HARM : 1);
   else p.health = clamp(p.health + 100 / (6 * 60));
   if (p.health <= 0) {
@@ -485,7 +491,8 @@ export function stepMinute(g: Game, ev: GameEvent[]): void {
     p.needMin++;
     // already calling because of a whim: still announce the real need (notification)
     if (p.needMin === 0 && !ev.some((e) => e.kind === 'call')) ev.push({ kind: 'call' });
-    if (p.needMin % CALL_REPEAT === CALL_GRACE) mistake(g, p.hunger <= 0 ? 'Hunger wurde nicht gestillt.' : 'War zu lange traurig.', ev);
+    if (p.needMin % CALL_REPEAT === CALL_GRACE)
+      mistake(g, p.hunger <= 0 ? 'Hunger wurde nicht gestillt.' : p.poop >= DIRTY_POOP ? 'Die Häufchen wurden nicht weggemacht.' : 'War zu lange traurig.', ev);
   } else if (!p.asleep) p.needMin = -1;
 
   // growing up

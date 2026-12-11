@@ -60,7 +60,11 @@ export const CALL_GRACE = 15;
 export const CALL_REPEAT = 3 * HOUR;
 /** Lights left on while asleep become a care mistake after this many minutes. */
 export const LIGHT_GRACE = 90;
-/** Health lost per minute (100 = all) from an empty stomach, sickness and three or more poops; together at most HARM_MAX. */
+/** From this many poops the floor is dirty: it hurts health (HARM.dirt) and the pet calls like it does when hungry. */
+export const DIRTY_POOP = 3;
+/** Hunger at or below this is shown as a need (Füttern icon, "bekommt Hunger"); a new baby hatches with it. */
+export const HUNGRY = 25;
+/** Health lost per minute (100 = all) from an empty stomach, sickness and a dirty floor (DIRTY_POOP); together at most HARM_MAX. */
 export const HARM = { hunger: 100 / (24 * HOUR), sick: 100 / (36 * HOUR), dirt: 100 / (72 * HOUR) };
 export const HARM_MAX = 100 / (16 * HOUR);
 /** Harm to health while asleep, relative to awake (nothing drains at night, but sickness still hurts a little). */
@@ -82,6 +86,8 @@ export const WHIM_MAX = 3 * HOUR;
 /** Discipline: + for scolding a whim, − for ignoring it until it passes, − for praising it. */
 export const DISCIPLINE_SCOLD = 25;
 export const DISCIPLINE_IGNORE = 5;
+/** Praise without a whim lifts the mood only once per this many minutes (otherwise it would replace playing). */
+export const PRAISE_COOLDOWN = HOUR;
 /** Discipline needed for the best adult forms (Stella also needs Flitz and at most one mistake as a teen). */
 export const DISCIPLINE_STELLA = 75;
 export const DISCIPLINE_PINO = 40;
@@ -92,7 +98,7 @@ export const WHIM_GUARANTEE = 0.5;
 
 /** Games per local day with the full coin reward (after that 1 coin) … */
 export const GAMES_FULL_REWARD = 8;
-/** … and that count for secret forms / the spiel50 achievement (so they need several days). */
+/** … and that count for the secret form Sprinti (so it needs several days). The statistics count every game. */
 export const GAMES_COUNTED = 20;
 /** Highest coin reward of a single game. */
 export const GAME_MAX_COINS = 30;
