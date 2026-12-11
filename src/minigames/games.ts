@@ -201,7 +201,7 @@ abstract class Base implements MiniGame {
     lcd.sprite(COIN, cx, 25);
     lcd.text(coins, cx + 7, 24);
     if (now - o.at > 700 && Math.floor(now / 500) % 2) {
-      lcd.text('WEITER', W - 1 - textWidth('WEITER', 'small'), 41, 2, 'small');
+      lcd.text('WEITER', W - 1 - textWidth('WEITER', 'small'), 41, 1, 'small');
     }
   }
 
@@ -267,8 +267,8 @@ class Direction extends Base {
       const blink = Math.floor(now / 300) % 2;
       arrow(lcd, 3 - blink, 22, -1);
       arrow(lcd, W - 6 + blink, 22, 1);
-      lcd.text('A', 3, 30, 2, 'small');
-      lcd.text('B', W - 6, 30, 2, 'small');
+      lcd.text('A', 3, 30, 1, 'small');
+      lcd.text('B', W - 6, 30, 1, 'small');
       lcd.textCenter('?', 9);
     }
   }
@@ -704,8 +704,8 @@ class Jump extends Base {
 }
 
 export const GAMES: GameInfo[] = [
-  { id: 'richtung', name: 'Wohin?', lcd: 'WOHIN?', help: 'Rate, in welche Richtung dein Haustier gleich läuft. A = links, B = rechts. 3 von 5 gewinnen.', create: () => new Direction() },
-  { id: 'hochtief', name: 'Hoch oder tief', lcd: 'HOCH/TIEF', help: 'Ist die nächste Karte höher oder tiefer? A = tiefer, B = höher. 3 von 5 gewinnen.', create: () => new HighLow() },
-  { id: 'sterne', name: 'Sternenfang', lcd: 'STERNE', help: 'Fange in 25 Sekunden mindestens 10 Sterne. A/B gedrückt halten zum Laufen.', create: () => new Stars() },
-  { id: 'huepfen', name: 'Hüpfen', lcd: 'HÜPFEN', help: 'Spring mit A oder B über die Steine. Ab 8 Sprüngen gewonnen.', create: () => new Jump() },
+  { id: 'richtung', name: 'Wohin?', lcd: 'WOHIN?', help: 'Wohin läuft es? A links, B rechts. 3 von 5 = Sieg.', create: () => new Direction() },
+  { id: 'hochtief', name: 'Hoch oder tief', lcd: 'HOCH/TIEF', help: 'Höher oder tiefer? A tiefer, B höher. 3 von 5 = Sieg.', create: () => new HighLow() },
+  { id: 'sterne', name: 'Sternenfang', lcd: 'STERNE', help: 'Fang 10 Sterne in 25 s. A/B halten zum Laufen.', create: () => new Stars() },
+  { id: 'huepfen', name: 'Hüpfen', lcd: 'HÜPFEN', help: 'Spring mit A/B über die Steine. 8 Sprünge = Sieg.', create: () => new Jump() },
 ];

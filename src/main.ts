@@ -62,14 +62,16 @@ function renderHeader(): void {
     coins.setAttribute('aria-label', `${g.coins} Münzen`);
   }
   const s = app.online;
-  chipText.textContent = chipLabel(s);
-  chip.dataset.status = s.status;
+  // signed in, but the account cannot be reached (saving / loading failed): no green dot
+  const offline = s.status === 'active' && app.sync.cloudError;
+  chipText.textContent = chipLabel(s, offline);
+  chip.dataset.status = offline ? 'offline' : s.status;
   if (s.status === 'unconfigured') {
     chip.removeAttribute('href');
     chip.title = 'Konten sind in dieser Version nicht eingerichtet – Speicherung nur in diesem Browser.';
   } else if (s.status === 'active' || s.status === 'pending') {
     chip.href = accountUrl();
-    chip.title = 'Konto verwalten';
+    chip.title = offline ? 'Keine Verbindung zum Konto – dein Spielstand wird hochgeladen, sobald sie wieder steht. (Konto verwalten)' : 'Konto verwalten';
   } else {
     chip.href = loginUrl();
     chip.title = 'Mit deinem yezun.de-Konto anmelden: Haustier auf allen Geräten, Freunde besuchen';
@@ -106,7 +108,15 @@ if (import.meta.env.DEV) (window as unknown as { __pixelpet: unknown }).__pixelp
 // Service workers are refused in sandboxed frames (e.g. a preview); the game works without one.
 try {
   if ('serviceWorker' in navigator && import.meta.env.PROD) {
-    navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL }).catch(() => undefined);
+    const sw = navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL, updateViaCache: 'none' });
+    sw.catch(() => undefined);
+    // an app left open for days (installed on a phone) never navigates: look for a new version when it comes back
+    let checked = Date.now();
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible' || Date.now() - checked < 10 * 60_000) return;
+      checked = Date.now();
+      void sw.then((reg) => reg.update()).catch(() => undefined);
+    });
   }
 } catch {
   /* not available here */

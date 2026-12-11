@@ -1,7 +1,7 @@
 /** Regression tests for praise limit, statistics, the first need after hatching, texts and the dirt call. */
 import { describe, expect, it } from 'vitest';
 import * as A from './actions.ts';
-import { calling, goneText, nextNeed, whimText } from './info.ts';
+import { ageText, calling, goneText, nextNeed, whimText } from './info.ts';
 import { BASE_WEIGHT, CALL_GRACE, DAY, GAMES_COUNTED, MIN } from './rules.ts';
 import { advance, needsCare, newGame, normalize, stepMinute } from './sim.ts';
 import type { Game, GameEvent } from './types.ts';
@@ -20,6 +20,7 @@ function adult(): Game {
 describe('praise without a whim', () => {
   it('lifts the mood at most once per hour, otherwise only a friendly message', () => {
     const g = adult();
+    g.pet.discipline = 100; // no whims in between
     g.pet.happy = 50;
     A.praise(g);
     expect(g.pet.happy).toBe(55);
@@ -125,6 +126,8 @@ describe('statistics', () => {
 describe('first need after hatching', () => {
   it('the new baby asks for food, but no call and no mistake before it is really hungry', () => {
     const g = newGame(at(10));
+    g.rng = 1;
+    g.pet.discipline = 100; // no whims (they call too, but are not a need)
     const ev = advance(g, at(10, 2));
     expect(g.pet.stage).toBe('baby');
     expect(g.pet.hunger).toBeLessThanOrEqual(25); // the Füttern icon lights up at ≤ 25
@@ -139,11 +142,25 @@ describe('first need after hatching', () => {
 
   it('one meal right after hatching is enough for the whole baby hour', () => {
     const g = newGame(at(10));
+    g.rng = 1;
+    g.pet.discipline = 100;
     advance(g, at(10, 2));
     A.feed(g, 'meal');
     const ev = advance(g, at(11, 5));
     expect(g.pet.stage).toBe('child');
     expect(ev.some((e) => e.kind === 'call' || e.kind === 'mistake')).toBe(false);
+  });
+
+  it('an ignored baby calls for food only after about 45 minutes, and its one mistake still makes Kiko', () => {
+    const g = newGame(at(10));
+    g.rng = 1;
+    g.pet.discipline = 100;
+    advance(g, at(10, 2));
+    expect(advance(g, at(10, 45)).some((e) => e.kind === 'call')).toBe(false);
+    const ev = advance(g, at(11, 5));
+    expect(ev.some((e) => e.kind === 'call')).toBe(true);
+    expect(g.pet.totalMistakes).toBeLessThanOrEqual(1);
+    expect(g.pet.form).toBe('kiko');
   });
 });
 
@@ -169,6 +186,13 @@ describe('texts', () => {
     expect(A.canPlay(g)).toEqual([{ kind: 'refuse', why: text }]);
     g.pet.hunger = 50;
     expect(A.feed(g, 'meal')).toEqual([{ kind: 'refuse', why: text }]);
+  });
+
+  it('a pet in its first day is "unter 1 Jahr" old, not "0 Jahre"', () => {
+    expect(ageText({ ageMin: 0 })).toBe('unter 1 Jahr');
+    expect(ageText({ ageMin: DAY - 1 })).toBe('unter 1 Jahr');
+    expect(ageText({ ageMin: DAY })).toBe('1 Jahr');
+    expect(ageText({ ageMin: 2 * DAY })).toBe('2 Jahre');
   });
 
   it('sickness hints say "Medizin geben"', () => {

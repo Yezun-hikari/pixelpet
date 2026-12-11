@@ -8,7 +8,7 @@ export const ageYears = (p: Pet): number => Math.floor(Math.max(0, p.ageMin) / D
 
 export const ageText = (p: Pet | { ageMin: number }): string => {
   const y = Math.floor(Math.max(0, p.ageMin) / DAY);
-  return y === 1 ? '1 Jahr' : `${y} Jahre`;
+  return y < 1 ? 'unter 1 Jahr' : y === 1 ? '1 Jahr' : `${y} Jahre`;
 };
 
 /** Weight in grams (one weight unit = one gram). */

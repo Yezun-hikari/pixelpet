@@ -7,10 +7,10 @@ import { H, Lcd, spriteCanvas, W } from '../art/lcd.ts';
 import { drawClock, drawMenu, drawStatus, lcdText, menuRowAt, STATUS_PAGES, type MenuEntry } from '../art/screens.ts';
 import { drawVisit, ANIM_MS, drawBackground, drawPetAt, drawRoom, GROUND, newSceneState, petBounds, petSize, type Anim, type AnimKind, type Look } from '../art/scene.ts';
 import { FOOD, TOY } from '../art/sprites.ts';
-import { ITEM, ITEMS } from '../game/rules.ts';
-import { calling, nextNeed } from '../game/info.ts';
+import { DIRTY_POOP, HUNGRY, ITEM, ITEMS, STAGE_MIN } from '../game/rules.ts';
+import { calling, nextNeed, whimText } from '../game/info.ts';
 import { hatched } from '../game/sim.ts';
-import type { Game } from '../game/types.ts';
+import type { Game, Pet } from '../game/types.ts';
 import { GAMES, type MiniGame, type Result } from '../minigames/games.ts';
 import { h } from './dom.ts';
 import { icon } from './icons.ts';
@@ -52,7 +52,7 @@ const KEY_INFO: Record<Key, { cap: string; label: string }> = {
 };
 const IDLE_MS = 125;
 const COACH_KEY = 'pixelpet-coach';
-/** First start: the short how-to in the message line (the keys pulse as well). */
+/** First start: the short how-to in the message line once the pet has hatched and needs nothing (the keys pulse as well). */
 const COACH_LINE: LineState = { text: 'Tipp: A wählen · B OK · C zurück', icon: 'info', hint: 'oder ein Symbol antippen' };
 
 interface MenuItem extends MenuEntry {
@@ -91,6 +91,8 @@ export class Device {
   /** Try-on from the shop, shown on the LCD where the device is visible next to the shop (wide, landscape). */
   private preview: Partial<Pick<Game, 'hat' | 'bg'>> | null = null;
   private selected = -1;
+  /** The selection came from tapping an icon (not from A): it goes once the icon's action is done. */
+  private tapped = false;
   private mode: Mode = { kind: 'room' };
   private anim: Anim | null = null;
   private readonly scene = newSceneState();
@@ -117,8 +119,11 @@ export class Device {
             return;
           }
           this.selected = ICON_ORDER.indexOf(id);
+          this.tapped = true;
           this.paintIcons();
           this.activate(id);
+          // a direct action (light, clean, medicine) is done at once; menus keep the icon marked while open
+          this.settleTap();
         });
         this.icons.set(id, b);
         row.append(b);
@@ -355,6 +360,8 @@ export class Device {
     }
     // room
     if (k === 'a') {
+      // navigating with A from here on: the selection stays (with its key hint)
+      this.tapped = false;
       this.selected = (this.selected + 1) % ICON_ORDER.length;
       this.paintIcons();
       // the message line shows "<icon>: B bestätigt" right away (older device chatter makes room)
@@ -473,10 +480,19 @@ export class Device {
     if (!hatched(p)) this.say('Gerade ruft niemand.');
     else if (p.asleep && p.lightsOn) this.say(`${p.name} schläft – mach das Licht aus.`);
     else if (p.hunger <= 0) this.say(`${p.name} hat Hunger!`);
+    else if (p.poop >= DIRTY_POOP) this.say('Hier muss dringend geputzt werden.');
     else if (p.happy <= 0) this.say(`${p.name} ist traurig und möchte spielen.`);
-    else if (p.whim) this.say(`${p.name} hat eine Laune – erziehen hilft.`);
-    else if (p.sick) this.say(`${p.name} ist krank – gib Medizin.`);
+    else if (p.whim) this.say(whimText(p.name));
+    else if (p.sick) this.say(`${p.name} ist krank – Medizin geben.`);
     else this.say('Gerade ruft niemand.');
+  }
+
+  /** After a tapped icon's action (back in the room): no selection, so the line shows the pet's need again. */
+  private settleTap(): void {
+    if (!this.tapped || this.mode.kind !== 'room') return;
+    this.tapped = false;
+    this.selected = -1;
+    this.paintIcons();
   }
 
   private paintIcons(): void {
@@ -493,7 +509,7 @@ export class Device {
     const live = hatched(p) && !g.daycare;
     const awake = live && !p.asleep;
     const on: Partial<Record<IconId, boolean>> = {
-      feed: awake && p.hunger <= 25,
+      feed: awake && p.hunger <= HUNGRY,
       light: live && p.asleep === p.lightsOn,
       play: awake && p.happy <= 25,
       medicine: live && p.sick > 0,
@@ -521,6 +537,7 @@ export class Device {
   private draw(now: number): void {
     // news never cover the rules of a running minigame (they show once it is over)
     this.line.setHold(this.mode.kind === 'game');
+    this.settleTap();
     const g = this.host.game();
     const lcd = this.lcd;
     const m = this.mode;
@@ -556,7 +573,7 @@ export class Device {
     const m = this.mode;
     // behind a subpage the keys are out of sight: only what the pet needs
     if (hidden) return m.kind === 'game' ? { text: 'Spiel pausiert', icon: 'play', hint: 'geht beim Gerät weiter' } : this.needState(g);
-    if (this.el.classList.contains('coach')) return COACH_LINE;
+    if (this.el.classList.contains('coach')) return this.coachState(g);
     if (m.kind === 'game') return m.game.paused ? { text: 'Spiel pausiert', icon: 'play', hint: 'C: Ende' } : { text: this.gameHelp || 'Minispiel', icon: 'play', hint: 'C: Ende' };
     if (m.kind === 'menu') return { text: 'A: weiter · B: OK', icon: 'info', hint: 'C: zurück' };
     if (m.kind === 'status') return { text: 'A oder B: blättern', icon: 'status', hint: 'C: zurück' };
@@ -569,12 +586,28 @@ export class Device {
     return this.needState(g, true);
   }
 
+  /** First start: the egg first, then the hungry newborn (which icon to tap), otherwise the key tip. */
+  private coachState(g: Game): LineState {
+    const p = g.pet;
+    if (!hatched(p) || g.daycare) return this.needState(g);
+    if (!p.asleep && p.hunger <= HUNGRY) return { text: `${p.name} hat Hunger – tippe auf „Füttern“.`, icon: 'feed' };
+    if (calling(g)) return this.needState(g);
+    return COACH_LINE;
+  }
+
   private needState(g: Game, keys = false): LineState {
     const call = calling(g);
-    const need = nextNeed(g.pet, g);
+    const need = g.pet.stage === 'egg' && !g.daycare ? eggText(g.pet) : nextNeed(g.pet, g);
     const fine = !call && hatched(g.pet) && !g.daycare && need.endsWith('rundum zufrieden.');
     return { text: need, icon: call ? 'call' : fine ? 'heart' : 'info', hint: fine && keys ? 'C: Uhr' : undefined };
   }
+}
+
+/** The egg: roughly when it hatches (the game counts whole minutes). */
+function eggText(p: Pet): string {
+  const min = Math.max(0, (STAGE_MIN.egg ?? 0) - p.stageMin);
+  if (min <= 0) return 'Dein Ei schlüpft gleich!';
+  return `Dein Ei schlüpft in etwa ${min === 1 ? 'einer Minute' : `${min} Minuten`} – schau gleich wieder rein.`;
 }
 
 interface MiniEntry {

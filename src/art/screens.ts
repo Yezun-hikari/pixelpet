@@ -137,9 +137,11 @@ export function drawStatus(lcd: Lcd, g: Game, page: number, now: number): void {
       const tx = 30;
       const col = W - 2 - tx;
       lcd.text(clipText(STAGE_LCD[p.stage] ?? lcdText(STAGE_NAME[p.stage]), col, 'small'), tx, 14, 1, 'small');
-      lcd.text('ALTER', tx, 21, 2, 'small');
-      lcd.text(clipText(`${ageYears(p)} J`, col, 'small'), tx, 27, 1, 'small');
-      lcd.text('GEWICHT', tx, 33, 2, 'small');
+      lcd.text('ALTER', tx, 21, 1, 'small');
+      // one real day is one year: in its first day the pet is "<1 J", not "0 J"
+      const age = ageYears(p);
+      lcd.text(clipText(`${age < 1 ? '<1' : age} J`, col, 'small'), tx, 27, 1, 'small');
+      lcd.text('GEWICHT', tx, 33, 1, 'small');
       lcd.text(clipText(`${weightGrams(p)} G`, col, 'small'), tx, 39, 1, 'small');
       break;
     }
@@ -164,9 +166,9 @@ export function drawStatus(lcd: Lcd, g: Game, page: number, now: number): void {
       break;
     default: {
       title(lcd, `GEN. ${p.generation}`);
-      lcd.text('FEHLER', 4, 16, 2, 'small');
+      lcd.text('FEHLER', 4, 16, 1, 'small');
       lcd.text(`${p.mistakes}`, W - 4 - textWidth(`${p.mistakes}`), 15);
-      lcd.text('MÜNZEN', 4, 28, 2, 'small');
+      lcd.text('MÜNZEN', 4, 28, 1, 'small');
       lcd.sprite(COIN, W - 12 - textWidth(`${g.coins}`), 27);
       lcd.text(`${g.coins}`, W - 4 - textWidth(`${g.coins}`), 26);
     }

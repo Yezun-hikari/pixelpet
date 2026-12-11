@@ -35,7 +35,8 @@ export async function watchAccount(cb: (s: OnlineState) => void): Promise<void> 
     cb({ status: 'unconfigured' });
     return;
   }
-  await ready;
+  // a stored session that cannot be loaded is no account: the game must not wait for one forever
+  await ready.catch(() => undefined);
   let last = '';
   const emit = (u: AuthUser | null) => {
     const s = stateFor(u, true);
@@ -67,10 +68,11 @@ export async function readSession(): Promise<boolean> {
 
 export { accountUrl, getClient, loginUrl };
 
-export function chipLabel(s: OnlineState): string {
+/** `offline`: signed in, but the account cannot be reached right now (Sync.cloudError). */
+export function chipLabel(s: OnlineState, offline = false): string {
   switch (s.status) {
     case 'active':
-      return s.username!;
+      return offline ? `${s.username!} (offline)` : s.username!;
     case 'pending':
       return s.username ? `${s.username} (unbestätigt)` : 'Konto unvollständig';
     case 'guest':
@@ -82,10 +84,12 @@ export function chipLabel(s: OnlineState): string {
   }
 }
 
-export function statusHint(s: OnlineState): string {
+export function statusHint(s: OnlineState, offline = false): string {
   switch (s.status) {
     case 'active':
-      return 'Dein Haustier wird in deinem Konto gespeichert und ist auf allen Geräten dabei.';
+      return offline
+        ? 'Keine Verbindung zum Konto. Dein Haustier ist in diesem Browser gesichert und wird in deinem Konto gespeichert, sobald die Verbindung wieder steht.'
+        : 'Dein Haustier wird in deinem Konto gespeichert und ist auf allen Geräten dabei.';
     case 'pending':
       return 'Bitte bestätige zuerst deine E-Mail-Adresse (bzw. wähle einen Benutzernamen), dann sind die Online-Funktionen frei.';
     case 'guest':

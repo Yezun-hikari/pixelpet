@@ -4,21 +4,60 @@ import { H, Lcd, spriteCanvas, W } from '../art/lcd.ts';
 import { drawBackground, drawPet, petPortrait, type Look } from '../art/scene.ts';
 import { PETS, silhouette } from '../art/sprites.ts';
 import * as A from '../game/actions.ts';
-import { ACHIEVEMENTS, DAY, FORM_IDS, FORMS, GIFT_ITEMS, ITEM, ITEMS, STAGE_NAME, type ItemKind } from '../game/rules.ts';
+import {
+  ACHIEVEMENTS,
+  CALL_GRACE,
+  CALL_REPEAT,
+  DAILY_BONUS,
+  DAY,
+  DIRTY_POOP,
+  DISCIPLINE_IGNORE,
+  DISCIPLINE_PINO,
+  DISCIPLINE_SCOLD,
+  DISCIPLINE_STELLA,
+  FORM_IDS,
+  FORMS,
+  GAME_MAX_COINS,
+  GAMES_FULL_REWARD,
+  GIFT_ITEMS,
+  HOUR,
+  ITEM,
+  ITEMS,
+  LIFESPAN_BASE,
+  LIFESPAN_BONUS,
+  LIGHT_GRACE,
+  MAX_DOSES,
+  MEAL,
+  MORNING_MIN,
+  MORNING_SLOW,
+  OVERWEIGHT,
+  PRAISE_COOLDOWN,
+  SENIOR_AT,
+  SLEEP,
+  SNACK,
+  SNACK_ACHE,
+  SNACK_REFUSE,
+  STAGE_MIN,
+  STAGE_NAME,
+  WHIM_MAX,
+  type Item,
+  type ItemKind,
+} from '../game/rules.ts';
 import { ageText, CAUSE_TEXT, friendship, historyText } from '../game/info.ts';
 import { hatched, newGame, normalize } from '../game/sim.ts';
-import type { FormId, Game, GameEvent } from '../game/types.ts';
+import type { FormId, Game, GameEvent, Stage } from '../game/types.ts';
+import { currentUser, ready as kontoReady } from '@yezun/konto';
 import { accountUrl, errorMessage, loginUrl, readSession, statusHint } from '../online/account.ts';
 import { STICKERS, type AddFriendResult, type Board, type FriendRequest, type Profile, type Proposal } from '../online/social.ts';
 import { closeUp, itemIcon, miniLcd } from './device.ts';
 import { confirmDialog } from './dialogs.ts';
 import { waitingText } from './nav.ts';
-import { button, formatAge, formatTime, h, modal, toast } from './dom.ts';
+import { button, formatAge, formatTime, h, keyboardInput, modal, pixelText, toast } from './dom.ts';
 import { icon, type IconName } from './icons.ts';
 import { getShell, onShell, setShell, SHELLS } from './shell.ts';
 import { setSound } from './sound.ts';
 
-export type Tab = 'laden' | 'schrank' | 'lexikon' | 'erfolge' | 'tagebuch' | 'freunde' | 'rangliste' | 'optionen';
+export type Tab = 'laden' | 'schrank' | 'lexikon' | 'erfolge' | 'tagebuch' | 'freunde' | 'rangliste' | 'optionen' | 'hilfe';
 /** A view of the panel: one of the sections, the "Mehr" list (phones) or the short how-to next to the device (phone landscape). */
 export type View = Tab | 'mehr' | 'geraet';
 export const TABS: [Tab, string][] = [
@@ -30,11 +69,15 @@ export const TABS: [Tab, string][] = [
   ['freunde', 'Freunde'],
   ['rangliste', 'Bestenliste'],
   ['optionen', 'Optionen'],
+  ['hilfe', 'So geht’s'],
 ];
 /** Views with form fields or network data (or static ones): not re-rendered by game ticks. */
-const STICKY: View[] = ['freunde', 'rangliste', 'optionen', 'mehr', 'geraet'];
+const STICKY: View[] = ['freunde', 'rangliste', 'optionen', 'hilfe', 'mehr', 'geraet'];
+/** Views that show the account box or online data: re-rendered when the account changes. */
+const ONLINE_VIEWS: View[] = ['freunde', 'rangliste', 'optionen'];
 /** The sections in the "Mehr" list on phones (the others have their own entry in the tab bar). */
 export const MORE: { id: Tab; lead: string }[] = [
+  { id: 'hilfe', lead: 'Tasten, Symbole und Pflege kurz erklärt' },
   { id: 'lexikon', lead: 'Alle Formen, die du schon entdeckt hast' },
   { id: 'erfolge', lead: 'Ziele und Belohnungen, Statistik' },
   { id: 'tagebuch', lead: 'Was zuletzt passiert ist, Ahnengalerie' },
@@ -44,11 +87,11 @@ export const MORE: { id: Tab; lead: string }[] = [
 const VIEW_TITLE: Record<View, string> = { ...(Object.fromEntries(TABS) as Record<Tab, string>), mehr: 'Mehr', geraet: 'Gerät' };
 
 const petAge = (min: number) => ageText({ ageMin: min });
-const KIND_NAME: Record<ItemKind, string> = { food: 'Essen', toy: 'Spielzeug', hat: 'Hüte', bg: 'Hintergründe' };
+const KIND_NAME: Record<ItemKind, string> = { food: 'Essen', toy: 'Spielzeug', hat: 'Kopfschmuck', bg: 'Hintergründe' };
 const SHOP_KINDS: ItemKind[] = ['food', 'toy', 'hat', 'bg'];
 const KIND_LEAD: Record<ItemKind, string> = {
-  food: 'Landet im Vorrat – füttern über das Gabel-Symbol.',
-  toy: 'Einmal kaufen, immer wieder spielen (Ball-Symbol).',
+  food: 'Mahlzeit und Snack gibt es am Gerät immer gratis. Gekauftes Essen kommt in den Vorrat und steht dann mit im Menü „Füttern“.',
+  toy: 'Einmal kaufen, immer wieder spielen – im Menü „Spielen“ am Gerät.',
   hat: 'Tippe auf ein Bild zum Anprobieren – oben siehst du, wie es aussieht.',
   bg: 'Tippe auf ein Bild zum Anprobieren – oben siehst du, wie es aussieht.',
 };
@@ -145,15 +188,28 @@ export class Panel {
     this.body = h('div', { class: 'panel-body', id: 'panel-body', role: 'tabpanel', tabindex: -1, 'aria-labelledby': 'view-title' });
     this.el = h('section', { class: 'panel', 'aria-labelledby': 'view-title' }, list, head, this.body);
     let requests = '';
+    const accountKey = () => `${app.online.status}:${app.online.userId ?? ''}`;
+    let account = accountKey();
+    // someone is typing in this view (friend's name, pet name): no re-render under their fingers
+    const typing = () => {
+      const a = document.activeElement;
+      return a instanceof HTMLInputElement && a.type === 'text' && this.body.contains(a);
+    };
     app.onChange((full) => {
       this.badge();
       this.paintHead();
-      if (full && !STICKY.includes(this.view)) this.render();
-      // new or answered friend requests: refresh "Freunde" unless someone is typing a name there
+      let again = full && !STICKY.includes(this.view);
+      // signed in / out, or confirmed meanwhile: the views with the account box or online data follow
+      if (accountKey() !== account) {
+        account = accountKey();
+        if (ONLINE_VIEWS.includes(this.view)) again = true;
+      }
+      // new or answered friend requests: refresh "Freunde"
       if (app.requestsKey !== requests) {
         requests = app.requestsKey;
-        if (this.view === 'freunde' && document.activeElement?.id !== 'friend-name') this.render();
+        if (this.view === 'freunde') again = true;
       }
+      if (again && !typing()) this.render();
     });
     onShell(() => {
       if (this.view === 'optionen') this.render();
@@ -171,8 +227,12 @@ export class Panel {
     return this.view;
   }
 
-  /** Move the keyboard focus to the title of the view (after a view change). */
+  /**
+   * Move the focus to the title of the view (after a view change), for screen readers and keyboard users. The ring
+   * shows only after keyboard input: not after a tap, the back gesture or a link opened from outside.
+   */
   focusTitle(): void {
+    this.title.classList.toggle('no-ring', !keyboardInput());
     this.title.focus({ preventScroll: true });
   }
 
@@ -273,7 +333,7 @@ export class Panel {
       'div',
       { class: 'more-card' },
       h('div', { class: 'more-card-art' }, portrait({ form: previewForm(g), hat: g.hat, bg: null, senior: p.stage === 'senior' }, 4)),
-      h('div', { class: 'more-card-text' }, h('span', { class: 'eyebrow', text: 'Steckbrief' }), h('strong', { class: 'more-card-name', text: p.name }), h('span', { class: 'small muted', text: facts })),
+      h('div', { class: 'more-card-text' }, h('span', { class: 'eyebrow', text: 'Steckbrief' }), h('strong', { class: 'more-card-name' }, ...pixelText(p.name)), h('span', { class: 'small muted', text: facts })),
     );
     const out: Node[] = [
       card,
@@ -314,7 +374,18 @@ export class Panel {
         row('C', 'geht zurück – ohne Auswahl zeigt es die Uhr'),
       ),
       h('p', { class: 'small muted', text: 'Du kannst die Symbole auch direkt antippen. Blinkt das Ruf-Symbol, braucht dein Haustier etwas – die Zeile über diesem Text sagt dir, was.' }),
+      this.helpLink(),
     ];
+  }
+
+  /** A link to the full how-to ("So geht’s"). */
+  private helpLink(): HTMLElement {
+    const a = h('a', { class: 'btn small help-link', href: '#hilfe', 'data-focus': 'help-link' }, h('span', { class: 'btn-in' }, icon('hilfe'), 'Alles erklärt: So geht’s'));
+    a.addEventListener('click', (e) => {
+      e.preventDefault();
+      this.go('hilfe');
+    });
+    return a;
   }
 
   // ---------- local ----------
@@ -361,7 +432,7 @@ export class Panel {
             'data-focus': `buy-${item.id}`,
           }),
         ];
-      } else if (kind === 'toy') foot = [h('span', { class: 'small ok strong', text: 'Gekauft – im Spiel-Menü' })];
+      } else if (kind === 'toy') foot = [h('span', { class: 'small ok strong', text: 'Gekauft – im Menü „Spielen“' })];
       else if (worn) foot = [button('Ablegen', () => this.equip(kind as 'hat' | 'bg', null, true), { class: 'btn small ghost wide', 'aria-label': `${item.name} ablegen`, 'data-focus': `use-${item.id}` })];
       else foot = [button('Anziehen', () => this.equip(kind as 'hat' | 'bg', item.id, true), { class: 'btn small ghost wide', 'aria-label': `${item.name} anziehen`, 'data-focus': `use-${item.id}` })];
 
@@ -375,12 +446,13 @@ export class Panel {
             { class: 'item-body' },
             h('h4', { text: item.name }),
             h('p', { class: 'small muted', text: worn ? 'Trägt dein Haustier gerade.' : missing > 0 && !owned ? `${item.desc} Dir fehlen noch ${missing} Münzen.` : item.desc }),
+            kind === 'food' ? foodFacts(item) : null,
           ),
           wearable && !owned
-            ? button(trying ? 'Ablegen' : 'Probieren', () => (trying ? this.tryItem(kind, null) : this.tryItem(kind, item.id)), {
+            ? button(trying ? 'Anprobe beenden' : 'Probieren', () => (trying ? this.tryItem(kind, null) : this.tryItem(kind, item.id)), {
                 class: `btn small ghost wide try-btn${trying ? ' on' : ''}`,
                 'aria-pressed': String(trying),
-                'aria-label': trying ? `Anprobe von ${item.name} ablegen` : `${item.name} anprobieren`,
+                'aria-label': trying ? `Anprobe von ${item.name} beenden` : `${item.name} anprobieren`,
                 'data-focus': `try-${item.id}`,
               })
             : null,
@@ -391,7 +463,22 @@ export class Panel {
     return [
       this.head('Laden', 'Münzen gibt es für Minispiele, den Tagesbonus, Erfolge und Besuche.'),
       seg,
-      h('section', { class: 'group shop-group', 'aria-label': KIND_NAME[kind] }, h('p', { class: 'small muted shop-lead', text: KIND_LEAD[kind] }), grid),
+      h(
+        'section',
+        { class: 'group shop-group', 'aria-label': KIND_NAME[kind] },
+        h('p', { class: 'small muted shop-lead', text: KIND_LEAD[kind] }),
+        kind === 'food'
+          ? h(
+              'p',
+              { class: 'note small shop-note' },
+              icon('info'),
+              h('span', {
+                text: `Süßes zählt wie ein Snack: Nascht dein Haustier ${SNACK_ACHE}-mal oder öfter kurz hintereinander, kann es Bauchweh bekommen. Suppe isst es auch, wenn es krank ist – sie wirkt wie eine Dosis Medizin.`,
+              }),
+            )
+          : null,
+        grid,
+      ),
     ];
   }
 
@@ -432,7 +519,7 @@ export class Panel {
       item.kind === 'food'
         ? `${item.name} gekauft – jetzt ${g.inventory[id] ?? 0} im Vorrat.`
         : item.kind === 'toy'
-          ? `${item.name} gekauft – im Spiel-Menü (Ball-Symbol).`
+          ? `${item.name} gekauft – jetzt im Menü „Spielen“.`
           : `${item.name} gekauft und angezogen.`;
     // several purchases in a row become one message (a hat or background put on says so by itself)
     const wear = item.kind === 'hat' || item.kind === 'bg';
@@ -450,14 +537,14 @@ export class Panel {
   private schrank(): Node[] {
     const g = this.app.g;
     const out: Node[] = [];
-    out.push(this.head('Schrank', 'Vorrat, Hüte und Hintergründe – such aus, was dein Haustier trägt. Oben siehst du es sofort.'));
+    out.push(this.head('Schrank', 'Vorrat, Kopfschmuck und Hintergründe – such aus, was dein Haustier trägt. Oben siehst du es sofort.'));
 
     const food = Object.entries(g.inventory).filter(([, n]) => n > 0);
     out.push(
       h(
         'section',
         { class: 'group' },
-        h('div', { class: 'group-head' }, h('h3', { text: 'Vorrat' }), h('p', { class: 'small muted', text: 'Füttern über das Gabel-Symbol am Gerät.' })),
+        h('div', { class: 'group-head' }, h('h3', { text: 'Vorrat' }), h('p', { class: 'small muted', text: 'Füttern über „Füttern“ am Gerät.' })),
         food.length
           ? h(
               'ul',
@@ -483,7 +570,7 @@ export class Panel {
           'button',
           { type: 'button', class: 'tile', 'aria-pressed': String(on), 'data-focus': `${kind}-${id ?? 'none'}` },
           h('span', { class: `tile-art ${kind}` }, kind === 'hat' ? portrait({ ...look, bg: null }, 4) : lookCanvas(look, 2)),
-          h('span', { class: 'tile-name', text: id ? ITEM[id].name : 'Keins' }),
+          h('span', { class: 'tile-name', text: id ? ITEM[id].name : 'Ohne' }),
           on ? h('span', { class: 'tile-check' }, icon('check')) : null,
         );
         b.addEventListener('click', () => this.equip(kind, id, !on));
@@ -497,7 +584,7 @@ export class Panel {
       h(
         'section',
         { class: 'group' },
-        h('div', { class: 'group-head' }, h('h3', { text: 'Spielzeug' }), h('p', { class: 'small muted', text: 'Zu finden im Spiel-Menü (Ball-Symbol).' })),
+        h('div', { class: 'group-head' }, h('h3', { text: 'Spielzeug' }), h('p', { class: 'small muted', text: 'Zu finden im Menü „Spielen“ am Gerät.' })),
         toys.length
           ? h(
               'ul',
@@ -515,7 +602,7 @@ export class Panel {
     if (this.tryOn?.kind === kind) this.setTry(null);
     this.app.act([]);
     this.headMini.refresh();
-    if (say) this.app.device.line.post(id ? `${ITEM[id].name} angezogen.` : kind === 'hat' ? 'Hut abgelegt.' : 'Hintergrund abgelegt.', 'say', 'check');
+    if (say) this.app.device.line.post(id ? `${ITEM[id].name} angezogen.` : kind === 'hat' ? 'Kopfschmuck abgelegt.' : 'Hintergrund abgelegt.', 'say', 'check');
   }
 
   private openShop(kind: ItemKind): void {
@@ -528,17 +615,24 @@ export class Panel {
     const grid = h('ol', { class: 'grid album' });
     FORM_IDS.forEach((f, i) => {
       const known = g.lexicon.includes(f);
+      const secret = isSecret(f);
       const pic = known ? portrait({ form: f, hat: null, bg: null, senior: false }) : spriteCanvas(silhouette(PETS[f]), PORTRAIT_SCALE, { color: '#23301f' });
       if (!known) pic.classList.add('silhouette');
+      // not found yet: the care hint already shows the way (secret forms keep theirs until found)
+      const hint = known ? FORMS[f].hint : secret ? 'Wie es dazu kommt, steht hier, sobald du es entdeckt hast.' : FORMS[f].hint;
       grid.append(
         h(
           'li',
-          { class: known ? 'slot' : 'slot unknown', 'aria-label': known ? `${FORMS[f].name}, ${STAGE_NAME[FORMS[f].stage]}` : `Unentdeckt, ${STAGE_NAME[FORMS[f].stage]}` },
+          {
+            class: known ? 'slot' : 'slot unknown',
+            'aria-label': known ? `${FORMS[f].name}, ${STAGE_NAME[FORMS[f].stage]}` : `Noch nicht entdeckt${secret ? ', geheim' : ''}, ${STAGE_NAME[FORMS[f].stage]}`,
+          },
           h('span', { class: 'slot-no', text: `Nr. ${String(i + 1).padStart(2, '0')}` }),
           h('div', { class: 'slot-art' }, pic, known ? null : h('span', { class: 'slot-q', text: '?' })),
-          h('strong', { text: known ? FORMS[f].name : '???' }),
+          h('strong', { text: known ? FORMS[f].name : secret ? 'Geheim' : '???' }),
           h('span', { class: `stage-chip st-${FORMS[f].stage}`, text: STAGE_NAME[FORMS[f].stage] }),
-          known ? h('p', { class: 'small muted', text: FORMS[f].hint }) : h('p', { class: 'small muted', text: 'Noch nicht entdeckt.' }),
+          h('p', { class: 'small muted', text: hint }),
+          known ? null : h('p', { class: 'small slot-todo', text: 'Noch nicht entdeckt' }),
         ),
       );
     });
@@ -658,12 +752,17 @@ export class Panel {
 
   private accountBox(): Node {
     const s = this.app.online;
-    const ico: IconName = s.status === 'active' ? 'check' : s.status === 'unconfigured' ? 'info' : 'user';
+    // signed in, but the account cannot be reached (offline, server error): the save stays in this browser for now
+    const unreachable = s.status === 'active' && this.app.sync.cloudError;
+    const ico: IconName = unreachable ? 'alert' : s.status === 'active' ? 'check' : s.status === 'unconfigured' ? 'info' : 'user';
+    const hint = unreachable
+      ? 'Dein Konto ist gerade nicht erreichbar. Bis dahin wird dein Haustier in diesem Browser gesichert und danach automatisch im Konto gespeichert.'
+      : statusHint(s);
     const box = h(
       'div',
-      { class: `account-box ${s.status}` },
+      { class: `account-box ${s.status}${unreachable ? ' unreachable' : ''}` },
       h('span', { class: 'account-ico' }, icon(ico)),
-      h('div', { class: 'account-text' }, h('p', { text: statusHint(s) })),
+      h('div', { class: 'account-text' }, h('p', { text: hint })),
     );
     const actions = h('div', { class: 'account-actions' });
     if (s.status === 'guest' || s.status === 'signedOut') actions.append(h('a', { class: 'btn primary', href: loginUrl(), text: 'Anmelden oder registrieren' }));
@@ -671,7 +770,6 @@ export class Panel {
     if (actions.childElementCount) box.append(actions);
     const text = box.querySelector('.account-text')!;
     if (this.app.profileError) text.append(h('p', { class: 'error small', text: `Profil: ${this.app.profileError}` }));
-    if (this.app.sync.cloudError && s.status === 'active') text.append(h('p', { class: 'error small', text: 'Speichern im Konto gerade nicht möglich – wird automatisch erneut versucht.' }));
     return box;
   }
 
@@ -1099,7 +1197,7 @@ export class Panel {
               marryWhy ? h('p', { class: 'small muted', id: 'marry-why', text: marryWhy }) : null,
             );
         return [
-          h('h2', { text: `Zu Besuch bei ${f.pet_name}` }),
+          h('h2', {}, ...pixelText(`Zu Besuch bei ${f.pet_name}`)),
           h('p', { class: 'muted visit-sub', text: `von ${f.username} · ${FORMS[f.form]?.name ?? '?'} · ${STAGE_NAME[f.stage]} · Generation ${f.generation}` }),
           h(
             'div',
@@ -1157,8 +1255,24 @@ export class Panel {
 
   private rangliste(): Node[] {
     const app = this.app;
-    const out: Node[] = [this.head('Bestenliste', 'Die eifrigsten Haustier-Halter. Tippe auf einen Eintrag, um zu Besuch zu gehen.')];
-    if (app.online.status === 'unconfigured') return [...out, this.accountBox()];
+    const status = app.online.status;
+    // visiting needs a confirmed account: only then the rows are buttons
+    const canVisit = status === 'active';
+    const out: Node[] = [this.head('Bestenliste', `Die eifrigsten Haustier-Halter.${canVisit ? ' Tippe auf einen Eintrag, um zu Besuch zu gehen.' : ''}`)];
+    if (status === 'unconfigured') return [...out, this.accountBox()];
+    if (status === 'signedOut') {
+      // the account may still be checked right after the start: a found session re-renders this view (onChange)
+      const slot = h('div', { class: 'board-login' }, h('p', { class: 'muted loading', role: 'status', text: 'Lade …' }));
+      const token = this.req;
+      void kontoReady.then(
+        () => {
+          if (token !== this.req || !slot.isConnected || this.app.online.status !== 'signedOut' || currentUser()) return;
+          slot.replaceChildren(h('p', { class: 'board-login-lead', text: 'Melde dich an, um die Bestenliste zu sehen.' }), this.accountBox());
+        },
+        () => {},
+      );
+      return [...out, slot];
+    }
     const boards: [Board, string][] = [
       ['age_min', 'Ältestes'],
       ['generation', 'Generationen'],
@@ -1182,9 +1296,11 @@ export class Panel {
     out.push(seg);
     const table = h('div', { class: 'board-wrap' }, h('p', { class: 'muted loading', text: 'Lade …' }));
     out.push(table);
-    if (app.online.status !== 'active') out.push(h('p', { class: 'small muted', text: 'Mit einem bestätigten Konto erscheint auch dein Haustier hier.' }));
+    if (!canVisit) {
+      out.push(h('p', { class: 'small muted board-note', text: 'Mit einem bestätigten Konto erscheint auch dein Haustier hier, und du kannst die anderen besuchen.' }), this.accountBox());
+    }
     void (async () => {
-      if (!app.social || !(app.online.status === 'active' || (await readSession()))) {
+      if (!app.social || !(canVisit || (await readSession()))) {
         table.replaceChildren(h('p', { class: 'error', text: 'Bestenliste gerade nicht erreichbar.' }));
         return;
       }
@@ -1213,7 +1329,7 @@ export class Panel {
             h('span', { class: 'who' }, h('strong', { text: r.pet_name }), h('span', { class: 'small muted', text: r.username }), me ? h('span', { class: 'me-chip', text: 'Du' }) : null),
             h('span', { class: 'val', text: value(r) }),
           );
-          if (app.online.status === 'active' && !me) {
+          if (canVisit && !me) {
             li.tabIndex = 0;
             li.setAttribute('role', 'button');
             li.setAttribute('aria-label', `Platz ${i + 1}: ${r.pet_name} von ${r.username}, ${value(r)} – besuchen`);
@@ -1433,6 +1549,24 @@ function price(n: number): HTMLElement {
   return h('span', { class: 'price', 'aria-label': `${n} Münzen` }, icon('coin'), h('span', { text: String(n) }));
 }
 
+/** Sweet food counts as a snack (same rule as actions.feed). */
+const isSweet = (item: Item): boolean => (item.happy ?? 0) > (item.hunger ?? 0);
+
+/** What a food does, as small chips from the item data (Hunger +15, Laune +5, …), plus "Süß" and the soup's effect. */
+function foodFacts(item: Item): HTMLElement {
+  const chips: [string, string][] = [];
+  const add = (v: number | undefined, label: string, unit = '') => {
+    if (v) chips.push([`${label} ${v > 0 ? '+' : '−'}${Math.abs(v)}${unit}`, '']);
+  };
+  add(item.hunger, 'Hunger');
+  add(item.happy, 'Laune');
+  add(item.health, 'Gesundheit');
+  add(item.weight, 'Gewicht', ' g');
+  if (isSweet(item)) chips.push(['Süß', 'warn']);
+  if (item.id === 'suppe') chips.push(['Hilft bei Krankheit', 'okay']);
+  return h('ul', { class: 'food-fx', 'aria-label': 'Wirkung' }, ...chips.map(([t, c]) => h('li', { class: `chip-s${c ? ` ${c}` : ''}`, text: t })));
+}
+
 function meter(n: number, max: number, word: string): HTMLElement {
   return h(
     'div',
@@ -1485,6 +1619,9 @@ function portrait(look: Look, scale = PORTRAIT_SCALE): HTMLCanvasElement {
   c.setAttribute('aria-hidden', 'true');
   return c;
 }
+
+/** Secret forms: their care hint gives the secret away, so it stays hidden until the form is discovered. */
+const isSecret = (f: FormId): boolean => FORMS[f].hint.startsWith('Geheim');
 
 const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 

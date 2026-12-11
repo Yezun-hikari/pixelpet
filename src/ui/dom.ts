@@ -28,6 +28,27 @@ export function button(label: string | Node, onClick: (e: MouseEvent) => void, a
   return b;
 }
 
+/**
+ * Text for the pixel font (Pixelify Sans): its "ß" looks like a capital B, so each ß is set in the body font
+ * (class "sz"). For headings and names in the pixel font.
+ */
+export function pixelText(text: string): (string | HTMLElement)[] {
+  const out: (string | HTMLElement)[] = [];
+  text.split('ß').forEach((part, i) => {
+    if (i) out.push(h('span', { class: 'sz', text: 'ß' }));
+    if (part) out.push(part);
+  });
+  return out;
+}
+
+/** Was the last input a key (not a pointer)? Then focus moved by script shows its ring (see Panel.focusTitle). */
+let keyboard = false;
+if (typeof window !== 'undefined') {
+  window.addEventListener('keydown', () => (keyboard = true), true);
+  window.addEventListener('pointerdown', () => (keyboard = false), true);
+}
+export const keyboardInput = (): boolean => keyboard;
+
 type Sink = (msg: string, ico: IconName, error: boolean) => void;
 let sink: Sink | null = null;
 const pending: Parameters<Sink>[] = [];

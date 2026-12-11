@@ -1,7 +1,7 @@
 /** Glue: game loop, events → animation / sound / messages, saving, online polling. */
 import * as A from './game/actions.ts';
-import { marriageFriendshipMissing, ownMarriageBlock } from './game/info.ts';
-import { ACHIEVEMENT, FORMS, ITEM, MARRY_STAGES } from './game/rules.ts';
+import { marriageFriendshipMissing, ownMarriageBlock, whimText } from './game/info.ts';
+import { ACHIEVEMENT, DIRTY_POOP, FORMS, ITEM, MARRY_STAGES } from './game/rules.ts';
 import { advance, hatched, localDay, log, startNextGeneration } from './game/sim.ts';
 import type { Game, GameEvent } from './game/types.ts';
 import type { Result } from './minigames/games.ts';
@@ -41,6 +41,8 @@ export class App {
   /** Identifies the open requests of both directions (changes when one is sent, answered or withdrawn). */
   requestsKey = '';
   private asking = false;
+  /** The game shown is the one really played (account known): catch-up summary and daily bonus were given to it. */
+  private welcomed = false;
   private titleBase = document.title;
 
   constructor() {
@@ -106,11 +108,9 @@ export class App {
   }
 
   start(): void {
-    // offline time since the last visit (the save was caught up when it was loaded)
-    const ev = [...this.sync.takeOffline(), ...advance(this.g, Date.now())];
-    this.summarise(ev);
-    this.events(A.dailyBonus(this.g, Date.now()), true);
-    this.sync.changed(true);
+    // until the account is known a signed-in player sees this browser's pet (or a placeholder egg): no summary,
+    // bonus or achievements for it – they go to the pet that is really played
+    void this.sync.settled().then(() => this.welcome());
     this.device.start();
     setInterval(() => this.tick(), 1000);
     setInterval(() => void this.poll(), 120_000);
@@ -145,6 +145,19 @@ export class App {
     });
   }
 
+  /** Once the played game is known: what happened since the last visit, and today's bonus. */
+  private welcome(): void {
+    // offline time since the last visit (empty if the account's game replaced the browser's: replaced() told about it)
+    const ev = [...this.sync.takeOffline(), ...advance(this.g, Date.now())];
+    this.summarise(ev);
+    const bonus = A.dailyBonus(this.g, Date.now());
+    this.events(bonus, true);
+    // only the bonus is worth an upload (simulation minutes stay in the browser, see Sync.changed)
+    this.sync.changed(bonus.length > 0);
+    this.welcomed = true;
+    this.emit(true);
+  }
+
   private tick(): void {
     const before = this.g.lastTick;
     const ev = advance(this.g, Date.now());
@@ -155,8 +168,9 @@ export class App {
       this.sync.changed(false);
       this.emit(ev.length > 0);
     }
-    // the page stayed open over midnight: today's bonus
-    if (localDay(Date.now()) !== this.g.bonusDay) this.act(A.dailyBonus(this.g, Date.now()));
+    // the page stayed open over midnight (or another account's pet came in): today's bonus, never for a pet that is
+    // only shown until the account is known or is being replaced
+    if (this.welcomed && !this.sync.switchingAccount && localDay(Date.now()) !== this.g.bonusDay) this.act(A.dailyBonus(this.g, Date.now()));
     void this.sync.flush();
     if (this.sync.online) void this.publish(false);
     const calling = this.g.pet.callMin !== null && !this.g.daycare;
@@ -201,7 +215,7 @@ export class App {
           this.device.say(`Guten Morgen, ${p.name}!`);
           break;
         case 'sick':
-          this.device.say(`${p.name} ist krank! Gib Medizin.`);
+          this.device.say(`${p.name} ist krank – Medizin geben.`);
           sfx.bad();
           this.notify(`${p.name} ist krank!`);
           break;
@@ -212,11 +226,12 @@ export class App {
           sfx.call();
           if (p.hunger <= 0) this.notify(`${p.name} hat Hunger!`);
           else if (p.happy <= 0) this.notify(`${p.name} ist traurig.`);
+          else if (p.poop >= DIRTY_POOP) this.notify(`${p.name} braucht ein sauberes Zuhause.`);
           break;
         case 'whim':
           sfx.call();
-          this.device.say(`${p.name} ruft – aber eigentlich fehlt nichts. Eine Laune? Schimpfen hilft.`);
-          this.notify(`${p.name} hat eine Laune – erziehen!`);
+          this.device.say(whimText(p.name));
+          this.notify(whimText(p.name));
           break;
         case 'info':
           this.device.say(e.text);
@@ -309,11 +324,20 @@ export class App {
   private notify(text: string): void {
     if (!document.hidden || !this.g.settings.notify || typeof Notification === 'undefined') return;
     if (Notification.permission !== 'granted') return;
-    try {
-      new Notification('Pixelpet', { body: text, tag: 'pixelpet', icon: `${import.meta.env.BASE_URL}icon.svg` });
-    } catch {
-      /* some browsers only allow notifications from a service worker */
-    }
+    const opts: NotificationOptions = { body: text, tag: 'pixelpet', icon: `${import.meta.env.BASE_URL}icon.svg` };
+    const page = () => {
+      try {
+        new Notification('Pixelpet', opts);
+      } catch {
+        /* not allowed outside a service worker here */
+      }
+    };
+    // Android (Chrome, Brave …) only shows notifications of a service worker: `new Notification` throws there
+    const sw = typeof navigator !== 'undefined' ? navigator.serviceWorker : undefined;
+    if (!sw) return page();
+    sw.getRegistration()
+      .then((reg) => (reg?.active ? reg.showNotification('Pixelpet', opts) : page()))
+      .catch(page);
   }
 
   private async maybeName(): Promise<void> {

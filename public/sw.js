@@ -1,8 +1,9 @@
 // Offline support: the app shell is cached on first use.
-// Pages (navigation, index.html): network first, so new versions arrive right away; offline the cached copy.
+// Pages (navigation, index.html, manifest, sw.js): network first and past the HTTP cache (GitHub Pages lets browsers
+// keep index.html for 10 minutes: an old page would load the old bundle after a deploy); offline the cached copy.
 // Other same-origin assets (hashed by Vite): cache first. Only successful responses are cached.
 // Supabase and other foreign origins are never touched.
-const CACHE = 'pixelpet-v7';
+const CACHE = 'pixelpet-v8';
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => {
@@ -17,6 +18,17 @@ function put(req, res) {
   caches.open(CACHE).then((c) => c.put(req, copy));
 }
 
+// Notifications come from here (Android shows no others): a tap opens the game
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      const open = list.find((c) => c.url.startsWith(self.registration.scope) && 'focus' in c);
+      return open ? open.focus() : self.clients.openWindow(self.registration.scope);
+    }),
+  );
+});
+
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   const url = new URL(req.url);
@@ -25,7 +37,7 @@ self.addEventListener('fetch', (e) => {
   const isPage = req.mode === 'navigate' || url.pathname === scope || url.pathname.endsWith('/index.html') || url.pathname.endsWith('.webmanifest') || url.pathname.endsWith('/sw.js');
   if (isPage) {
     e.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-cache' })
         .then((res) => {
           put(req, res);
           return res;

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import * as A from '../game/actions.ts';
 import { advance, hatched, newGame } from '../game/sim.ts';
 import type { Game } from '../game/types.ts';
 import type { Db } from './cloud.ts';
-import { GUEST_KEY, Sync, type SyncDeps } from './sync.ts';
+import { GUEST_KEY, meaningful, playedWith, Sync, type SyncDeps } from './sync.ts';
 
 /** In-memory stand-in for the tamagotchi_saves table (only the calls cloud.ts makes). */
 class FakeDb {
@@ -62,11 +63,13 @@ class MemStorage {
 const NOW = new Date(2026, 0, 5, 10, 0).getTime();
 const active = (id = 'u1') => ({ status: 'active' as const, userId: id, username: 'alice' });
 
+/** A hatched pet the player has named (as every pet does that hatched while the game was open). */
 function hatchedGame(name: string): Game {
   const g = newGame(NOW);
   g.pet.stage = 'baby';
   g.pet.form = 'pip';
   g.pet.name = name;
+  g.pet.named = true;
   return g;
 }
 
@@ -430,6 +433,7 @@ describe('naming dialog on every visit (signed-in player)', () => {
     const storage = new MemStorage();
     // a browser already affected by the bug: an unnamed browser pet the player once declined
     const phantom = hatchedGame('Pixel');
+    phantom.pet.named = false;
     storage.setItem(GUEST_KEY, JSON.stringify({ game: phantom, rev: null }));
     storage.setItem('tamagotchi-declined:u1', phantom.pet.id);
     const { sync, asked } = setup({ storage, db });
@@ -444,10 +448,11 @@ describe('naming dialog on every visit (signed-in player)', () => {
     expect(sync.game.pet.name).toBe('Konto');
     expect(wantsName(sync.game)).toBe(false);
     expect(asked).toEqual([]);
-    // later switches: settled() waits for them too
+    // later switches: settled() waits for them too (the phantom is gone: signing out gives a new egg)
     const out = sync.setAccount({ status: 'signedOut' });
     await sync.settled();
-    expect(sync.game.pet.name).toBe('Pixel');
+    expect(sync.game.pet.id).not.toBe(phantom.pet.id);
+    expect(sync.game.pet.stage).toBe('egg');
     await out;
   });
 
@@ -468,5 +473,184 @@ describe('naming dialog on every visit (signed-in player)', () => {
     await reloaded.settled();
     expect(reloaded.game.pet.name).toBe('Bello');
     expect(wantsName(reloaded.game)).toBe(false);
+  });
+});
+
+describe('phantom browser pets (left behind by the old start-up bug)', () => {
+  const HOUR = 60 * 60_000;
+  /**
+   * What the old App.start() left in this browser for a signed-in player: a new egg, the daily bonus, ticks – saved
+   * as "the browser pet" before the account was known – and caught up on the next visits (hatched, poops, maybe gone).
+   */
+  function phantomGame(hoursAgo: number): Game {
+    const g = newGame(NOW - hoursAgo * HOUR);
+    A.dailyBonus(g, NOW - hoursAgo * HOUR);
+    advance(g, NOW - 1000);
+    return g;
+  }
+  function accountWith(name: string) {
+    const db = new FakeDb();
+    db.rows.set('u1', { state: hatchedGame(name), rev: 3 });
+    return db;
+  }
+
+  it('a hatched pet the player never named or cared for is no pet of theirs', () => {
+    for (const g of [phantomGame(3), phantomGame(24 * 14)]) {
+      expect(meaningful(g)).toBe(true); // hatched (or even gone with a history entry): looked like a real pet
+      expect(playedWith(g)).toBe(false);
+    }
+    expect(phantomGame(24 * 14).pet.stage).toBe('gone');
+  });
+
+  it('is not offered and is removed once the account has loaded (declined before or not)', async () => {
+    for (const declined of [false, true]) {
+      for (const hours of [3, 24 * 14]) {
+        const db = accountWith('Konto');
+        const storage = new MemStorage();
+        const phantom = phantomGame(hours);
+        storage.setItem(GUEST_KEY, JSON.stringify({ game: phantom, rev: null }));
+        if (declined) storage.setItem('tamagotchi-declined:u1', phantom.pet.id);
+        const { sync, asked } = setup({ storage, db, choose: 'browser' });
+        await sync.setAccount(active());
+        expect(asked).toEqual([]); // "Browser-Haustier übernehmen" would have uploaded it over the account pet
+        expect(sync.game.pet.name).toBe('Konto');
+        expect((db.rows.get('u1')!.state as Game).pet.name).toBe('Konto');
+        expect(storage.getItem(GUEST_KEY)).toBeNull();
+        // next visit: nothing left to offer; signing out starts a new egg instead of the phantom
+        const again = setup({ storage, db });
+        await again.sync.setAccount(active());
+        expect(again.asked).toEqual([]);
+        await again.sync.setAccount({ status: 'signedOut' });
+        expect(again.sync.game.pet.id).not.toBe(phantom.pet.id);
+      }
+    }
+  });
+
+  it('is removed as well when the account cannot be reached (this device has the account copy)', async () => {
+    const db = accountWith('Konto');
+    const storage = new MemStorage();
+    const first = setup({ storage, db });
+    await first.sync.setAccount(active()); // account copy in this browser
+    const phantom = phantomGame(5);
+    storage.setItem(GUEST_KEY, JSON.stringify({ game: phantom, rev: null }));
+    db.offline = true;
+    const { sync, asked } = setup({ storage, db });
+    await sync.setAccount(active());
+    expect(asked).toEqual([]);
+    expect(sync.game.pet.name).toBe('Konto');
+    expect(storage.getItem(GUEST_KEY)).toBeNull();
+  });
+
+  it('a browser pet the player named or cared for is still offered and kept', async () => {
+    const cases: [string, (g: Game) => void][] = [
+      ['named', (g) => (g.pet.named = true)],
+      ['fed an apple', (g) => A.feed(g, 'apfel')],
+      ['fed a meal', (g) => ((g.pet.hunger = 50), (g.pet.whim = false), A.feed(g, 'meal'))],
+      ['bought food', (g) => A.buy(g, 'apfel')],
+      ['bought a toy', (g) => ((g.coins = 999), A.buy(g, 'ball'))],
+      ['played a game', (g) => A.playResult(g, true, 3)],
+      ['scolded a whim', (g) => ((g.pet.whim = true), A.scold(g))],
+      ['in daycare', (g) => A.setDaycare(g, true)],
+      ['next generation', (g) => (g.pet.generation = 2)],
+    ];
+    for (const [what, act] of cases) {
+      const db = accountWith('Konto');
+      const storage = new MemStorage();
+      const g = phantomGame(3);
+      g.pet.name = 'Bello';
+      g.pet.asleep = false;
+      g.pet.sick = 0;
+      act(g);
+      expect(playedWith(g), what).toBe(true);
+      storage.setItem(GUEST_KEY, JSON.stringify({ game: g, rev: null }));
+      const { sync, asked } = setup({ storage, db });
+      await sync.setAccount(active());
+      expect(asked, what).toEqual(['Bello/Konto']);
+      expect(sync.game.pet.name).toBe('Konto');
+      expect(JSON.parse(storage.getItem(GUEST_KEY)!).game.pet.id, what).toBe(g.pet.id); // kept for signing out
+    }
+  });
+
+  it('an empty account still takes this browser’s pet, played with or not', async () => {
+    const storage = new MemStorage();
+    const g = phantomGame(3);
+    storage.setItem(GUEST_KEY, JSON.stringify({ game: g, rev: null }));
+    const { sync, db } = setup({ storage });
+    await sync.setAccount(active());
+    expect(sync.game.pet.id).toBe(g.pet.id);
+    expect((db.rows.get('u1')!.state as Game).pet.id).toBe(g.pet.id);
+  });
+});
+
+describe('catch-up of the start belongs to the pet that is played', () => {
+  const stale = () => {
+    const g = hatchedGame('Bobo');
+    g.lastTick = NOW - 6 * 60 * 60_000;
+    return g;
+  };
+
+  it('dropped when the account’s pet replaces the browser pet', async () => {
+    const storage = new MemStorage();
+    storage.setItem(GUEST_KEY, JSON.stringify({ game: stale(), rev: null }));
+    const db = new FakeDb();
+    db.rows.set('u1', { state: hatchedGame('Konto'), rev: 3 });
+    const { sync } = setup({ storage, db });
+    await sync.setAccount(active());
+    expect(sync.game.pet.name).toBe('Konto');
+    expect(sync.takeOffline()).toEqual([]);
+  });
+
+  it('kept for a guest, and for the browser pet that moves into an empty account', async () => {
+    for (const s of [{ status: 'signedOut' as const }, active()]) {
+      const storage = new MemStorage();
+      storage.setItem(GUEST_KEY, JSON.stringify({ game: stale(), rev: null }));
+      const { sync } = setup({ storage });
+      await sync.setAccount(s);
+      expect(sync.game.pet.name).toBe('Bobo');
+      expect(sync.takeOffline().length).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('connection state (cloudError)', () => {
+  it('clears when the account can be reached again, even without anything to upload', async () => {
+    const db = new FakeDb();
+    const { sync } = setup({ db });
+    await sync.setAccount(active());
+    db.offline = true;
+    await sync.pull();
+    expect(sync.cloudError).toBe(true);
+    db.offline = false;
+    await sync.pull();
+    expect(sync.cloudError).toBe(false);
+  });
+
+  it('a successful account load clears an error of the previous account', async () => {
+    const db = new FakeDb();
+    const { sync } = setup({ db });
+    await sync.setAccount(active('u1'));
+    db.offline = true;
+    await sync.pull();
+    expect(sync.cloudError).toBe(true);
+    db.offline = false;
+    db.rows.set('u2', { state: hatchedGame('Bert'), rev: 2 }); // loaded, nothing to upload
+    await sync.setAccount(active('u2'));
+    expect(sync.game.pet.name).toBe('Bert');
+    expect(sync.cloudError).toBe(false);
+  });
+
+  it('stays set while changes wait for the upload', async () => {
+    const db = new FakeDb();
+    const { sync } = setup({ db });
+    await sync.setAccount(active());
+    db.offline = true;
+    sync.game.coins = 5;
+    sync.changed(true);
+    await sync.flush(true);
+    db.offline = false;
+    await sync.pull();
+    expect(sync.cloudError).toBe(true); // the action is not in the account yet
+    await sync.flush(true);
+    expect(sync.cloudError).toBe(false);
   });
 });

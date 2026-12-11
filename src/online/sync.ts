@@ -7,7 +7,7 @@
  * pet, the player chooses which one to keep (never silently overwritten).
  */
 import { applyMail, type MailOp } from '../game/actions.ts';
-import { advance, newGame, normalize } from '../game/sim.ts';
+import { advance, newGame, normalize, ownNumber } from '../game/sim.ts';
 import type { Game, GameEvent } from '../game/types.ts';
 import type { OnlineState } from './account.ts';
 import { loadCloud, saveCloud, StaleSave, type Db } from './cloud.ts';
@@ -232,6 +232,8 @@ export class Sync {
     const uid = this.state.userId!;
     try {
       const cloud = await loadCloud(this.d.db(), uid);
+      // reachable again; with an action still waiting for its upload the error stays until that upload succeeds
+      if (!this.dirty) this.cloudError = false;
       if (!cloud || !this.online || this.state.userId !== uid) return;
       if (cloud.rev === this.rev && !why) return;
       const g = normalize(cloud.state, this.d.now());
@@ -260,11 +262,12 @@ export class Sync {
   /**
    * Before the account state is known, a signed-in player's page shows and saves this browser's pet – a new egg if
    * there is none (it moved into the account). That egg is no pet of the player: left in the browser it would hatch
-   * by the next visit, ask for a name and offer itself as "the browser pet" every time. Fresh eggs go when the
-   * account takes over (a real browser pet is kept for signing out).
+   * by the next visit, ask for a name and offer itself as "the browser pet" every time. Such placeholders (fresh
+   * eggs, and pets hatched from them that the player never named or cared for, see `ownPet`) go when the account
+   * takes over; a real browser pet is kept for signing out.
    */
   private dropPlaceholder(guest: Game | undefined, playing: Game): void {
-    if (guest && guest.pet.id !== playing.pet.id && !meaningful(guest)) this.d.storage.removeItem(GUEST_KEY);
+    if (guest && guest.pet.id !== playing.pet.id && !ownPet(guest)) this.d.storage.removeItem(GUEST_KEY);
   }
 
   /** The account changed: decide where the game comes from. Serialised (a second change waits for the first). */
@@ -314,6 +317,8 @@ export class Sync {
       this.baseSavedAt = base;
       this.pending = pending;
       const ev = advance(game, this.d.now());
+      // the start's catch-up was the browser pet's: another pet's catch-up comes with replaced()
+      if (game !== this.game) this.offline = [];
       this.game = game;
       if (upload) this.changed(true);
       else this.saveLocal();
@@ -335,6 +340,7 @@ export class Sync {
       let cloud: { game: Game; rev: number } | null = null;
       try {
         const c = await loadCloud(this.d.db(), uid);
+        this.cloudError = false;
         const g = c && normalize(c.state, this.d.now());
         if (c && g) cloud = { game: g, rev: c.rev };
       } catch {
@@ -362,7 +368,7 @@ export class Sync {
           dirty = true;
         }
         const declined = this.d.storage.getItem(declinedKey(uid));
-        if (guestGame && guestGame.pet.id !== game.pet.id && meaningful(guestGame) && declined !== guestGame.pet.id) {
+        if (guestGame && guestGame.pet.id !== game.pet.id && ownPet(guestGame) && declined !== guestGame.pet.id) {
           const pick = await this.d.choose(guestGame, game);
           if (pick === 'browser') {
             game = guestGame;
@@ -390,4 +396,33 @@ export class Sync {
 /** A pet worth keeping (not just a fresh egg). */
 export function meaningful(g: Game): boolean {
   return g.pet.stage !== 'egg' || g.pet.generation > 1 || g.history.length > 0;
+}
+
+/**
+ * The player did something with this game. Every pet that hatches while the game is open gets the naming dialog
+ * (answered or dismissed: `named`), so a hatched pet without a name and without any trace of care only ever lived in
+ * the background: a placeholder egg of a signed-in player (old start-up bug), never shown long enough to be played.
+ * Traces: the name, feeding (meals, snacks, the starting apples), cleaning, medicine, minigames, shopping, scolding,
+ * daycare, deliveries, a further generation. (Simulation alone – hatching, growing, poops, care mistakes, daily bonus
+ * and achievements – leaves none of these.)
+ */
+export function playedWith(g: Game): boolean {
+  const s = g.stats;
+  const start = newGame(0).inventory;
+  const food = new Set([...Object.keys(start), ...Object.keys(g.inventory)]);
+  return (
+    g.pet.named === true ||
+    g.pet.generation > 1 ||
+    g.pet.discipline > 0 ||
+    g.daycare ||
+    s.meals + s.snacks + s.cleaned + s.healed + s.gamesPlayed + s.visits + s.giftsSent + s.giftsReceived > 0 ||
+    g.owned.length > 0 ||
+    g.mailSeen.length > 0 ||
+    [...food].some((k) => ownNumber(g.inventory, k) !== ownNumber(start, k))
+  );
+}
+
+/** This browser's pet is the player's own: offered when signing in to an account with another pet, kept for signing out. */
+function ownPet(g: Game): boolean {
+  return meaningful(g) && playedWith(g);
 }
