@@ -710,11 +710,18 @@ main:focus {
   width: 16px;
   height: 16px;
 }
-[data-layout='phone']:not([data-view='geraet']) :is(.msg-body, .msg-body.two) {
+[data-layout='phone']:not([data-view='geraet']) .msg-body {
   display: block;
   white-space: nowrap;
   font-size: 0.84rem;
   line-height: 28px;
+}
+/* too long for one line: two smaller lines in the same strip (nothing cut off, the height stays) */
+[data-layout='phone']:not([data-view='geraet']) .msg-body.two {
+  display: -webkit-box;
+  white-space: normal;
+  font-size: 0.75rem;
+  line-height: 14px;
 }
 [data-layout='phone']:not([data-view='geraet']) :is(.msg-hint, .msg-action) {
   display: none;
@@ -1036,6 +1043,13 @@ main:focus {
 .icon.selected::before {
   background: var(--sh-print);
   box-shadow: 0 0.6cqw 0 color-mix(in srgb, var(--sh-print) 55%, transparent);
+}
+/* on small devices the 11 px label is wider than the sticker: it gets the same print behind it (no layout shift) */
+.icon.selected .icon-label {
+  margin: -0.3cqw -0.8cqw;
+  padding: 0.3cqw 0.8cqw;
+  border-radius: 0.8cqw;
+  background: var(--sh-print);
 }
 .icon.selected.active::after {
   box-shadow: 0 0 0 0.35cqw var(--sh-sel);

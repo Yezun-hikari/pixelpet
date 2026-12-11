@@ -435,7 +435,7 @@ export class Panel {
         ['Snack:', `macht froh – Laune +${SNACK.happy}, Hunger +${SNACK.hunger}, Gewicht +${SNACK.weight} g.`],
         'Beides ist immer da und kostet nichts. Gekauftes Essen steht im selben Menü.',
         'Hunger und Laune reichen bis 100; unter „Status“ steht jedes Herz für 25.',
-        ['Naschen:', `Süßes (Snack${sweets.length ? `, ${sweets.join(', ')}` : ''}) ${SNACK_ACHE}-mal oder öfter kurz hintereinander kann Bauchweh machen; nach dem ${SNACK_REFUSE}. Mal will es nichts Süßes mehr. Pro Stunde wird es wieder etwas weniger.`],
+        ['Naschen:', `Süßes (Snack${sweets.length ? `, ${sweets.join(', ')}` : ''}) ${SNACK_ACHE}-mal oder öfter kurz hintereinander kann Bauchweh machen; nach dem ${SNACK_REFUSE}. Mal will es nichts Süßes mehr. Jede Stunde zählt ein Naschen weniger.`],
         ['Gewicht:', `Mehr als ${OVERWEIGHT} g über dem Normalgewicht macht es leichter krank. Spielen macht wieder schlanker.`],
       ),
     );
