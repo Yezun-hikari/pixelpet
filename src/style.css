@@ -3603,3 +3603,21 @@ button.item-art.try:hover {
 .card.proposal.request {
   background: var(--surface);
 }
+
+/* ---------- friends view: sent friend requests (always visible section under the form) ---------- */
+.friend-requests.sent .sent-body > p {
+  margin: 0;
+}
+.friend-requests.sent .sent-empty {
+  padding: 10px 12px;
+  border: 1px dashed var(--line);
+  border-radius: var(--r-md);
+}
+.card.proposal.request.sent .request-status {
+  display: inline-block;
+  margin: 4px 0 0;
+  padding: 1px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 0.8rem;
+}

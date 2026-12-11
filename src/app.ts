@@ -317,13 +317,22 @@ export class App {
   }
 
   private async maybeName(): Promise<void> {
-    const p = this.g.pet;
-    if (this.asking || !hatched(p) || p.named) return;
+    if (this.asking) return;
     this.asking = true;
+    let again = false;
     try {
+      // a signed-in player first sees this browser's pet: only the pet that is really played gets a name
+      await this.sync.settled();
+      const p = this.g.pet;
+      if (!hatched(p) || p.named) return;
       const name = await askName(p.name);
+      // an account switch meanwhile: the name goes to the pet that is played afterwards, not into a discarded one
+      await this.sync.settled();
       const g = this.g;
-      if (g.pet.id !== p.id) return;
+      if (g.pet.id !== p.id) {
+        again = true; // another pet now (other account / device): ask for that one
+        return;
+      }
       if (name) A.rename(g, name);
       g.pet.named = true;
       log(g, Date.now(), `Das Haustier heißt jetzt ${g.pet.name}.`);
@@ -331,6 +340,7 @@ export class App {
       this.emit(true);
     } finally {
       this.asking = false;
+      if (again) void this.maybeName();
     }
   }
 

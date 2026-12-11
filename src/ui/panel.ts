@@ -87,6 +87,9 @@ export class Panel {
   private stops: (() => void)[] = [];
   /** Bumped on every render: late network answers for an older render are ignored. */
   private req = 0;
+  /** Last loaded open friend requests (both directions), so a re-render does not flash "Lade …". */
+  private requestsCache: { user: string; list: FriendRequest[] } | null = null;
+  private requestsSeq = 0;
 
   constructor(private readonly app: App) {
     const list = h('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Bereiche' });
@@ -693,6 +696,8 @@ export class Panel {
       try {
         const result = await app.social!.addFriend(name);
         input.value = '';
+        // the list below is reloaded by render(); drop the old one so it cannot show the state before this request
+        if (result === 'requested') this.requestsCache = null;
         toast(this.friendResult(result, name), 'freunde');
         this.render();
       } catch (e) {
@@ -739,35 +744,49 @@ export class Panel {
     showProposals(app.proposals);
     void app.marriageProposals().then((l) => props.isConnected && showProposals(l), () => {});
 
-    const incoming = h('section', { class: 'group friend-requests', hidden: true });
-    const outgoing = h('section', { class: 'group friend-requests sent', hidden: true });
-    out.push(incoming);
-    const showRequests = (all: FriendRequest[]) => {
-      const inc = all.filter((r) => r.incoming);
-      const sent = all.filter((r) => !r.incoming);
+    // incoming requests (only when there are any), then the requests I sent: always shown once loaded,
+    // directly under the form, so a fresh request is visible right where it was sent
+    const incoming = h('section', { class: 'group friend-requests', hidden: true, 'aria-labelledby': 'requests-in-title' });
+    const sentBody = h('div', { class: 'sent-body' });
+    const outgoing = h(
+      'section',
+      { class: 'group friend-requests sent', 'aria-labelledby': 'requests-out-title' },
+      h('div', { class: 'group-head' }, h('h3', { id: 'requests-out-title', text: 'Gesendete Anfragen' }), h('p', { class: 'small muted', text: 'bis die andere Person annimmt' })),
+      sentBody,
+    );
+    out.push(incoming, outgoing);
+    const showRequests = (all: FriendRequest[] | null, error?: string) => {
+      const inc = (all ?? app.friendRequests).filter((r) => r.incoming);
       incoming.hidden = !inc.length;
       incoming.replaceChildren(
-        h('div', { class: 'group-head' }, h('h3', { text: 'Freundschaftsanfragen' })),
+        h('div', { class: 'group-head' }, h('h3', { id: 'requests-in-title', text: 'Freundschaftsanfragen' }), h('p', { class: 'small muted', text: 'an dich' })),
         h('div', { class: 'grid proposal-list' }, ...inc.map((r) => this.requestCard(r))),
       );
-      outgoing.hidden = !sent.length;
-      outgoing.replaceChildren(
-        h('div', { class: 'group-head' }, h('h3', { text: 'Gesendete Anfragen' }), h('p', { class: 'small muted', text: 'Warten auf eine Antwort' })),
-        h('div', { class: 'grid proposal-list' }, ...sent.map((r) => this.requestCard(r))),
-      );
+      const sent = all?.filter((r) => !r.incoming) ?? [];
+      if (error) sentBody.replaceChildren(h('p', { class: 'error small', role: 'alert', text: error }));
+      else if (!all) sentBody.replaceChildren(h('p', { class: 'small muted loading', role: 'status', text: 'Lade Anfragen …' }));
+      else if (!sent.length) sentBody.replaceChildren(h('p', { class: 'small muted sent-empty', text: 'Keine offenen Anfragen. Wenn du jemandem eine Anfrage schickst, steht sie hier, bis sie angenommen wird.' }));
+      else sentBody.replaceChildren(h('div', { class: 'grid proposal-list' }, ...sent.map((r) => this.requestCard(r))));
     };
-    showRequests(app.friendRequests);
+    const cached = this.requestsCache?.user === me ? this.requestsCache.list : null;
+    showRequests(cached);
+    // only the latest load counts: an older answer (e.g. from before a request was sent) must not overwrite a newer one
+    const seq = ++this.requestsSeq;
     void app.social.friendRequests().then(
       (all) => {
+        if (seq !== this.requestsSeq) return;
+        this.requestsCache = { user: me, list: all };
+        if (outgoing.isConnected) showRequests(all);
         app.setFriendRequests(all, false);
-        if (incoming.isConnected) showRequests(all);
       },
-      () => {},
+      async (e) => {
+        const text = await errorMessage(e, 'Anfragen konnten nicht geladen werden.');
+        if (seq === this.requestsSeq && outgoing.isConnected) showRequests(this.requestsCache?.user === me ? this.requestsCache.list : null, text);
+      },
     );
 
-    const list = h('div', { class: 'grid friends' }, h('p', { class: 'muted loading', text: 'Lade Freunde …' }));
-    out.push(h('section', { class: 'group' }, h('div', { class: 'group-head' }, h('h3', { text: 'Deine Freunde' })), list));
-    out.push(outgoing);
+    const list = h('div', { class: 'grid friends' }, h('p', { class: 'muted loading', role: 'status', text: 'Lade Freunde …' }));
+    out.push(h('section', { class: 'group', 'aria-labelledby': 'friends-title' }, h('div', { class: 'group-head' }, h('h3', { id: 'friends-title', text: 'Deine Freunde' })), list));
     const token = ++this.req;
     void app.social.friends(me).then(
       (friends) => {
@@ -852,6 +871,21 @@ export class Panel {
     const decline = () => run(() => app.social!.declineFriend(r.user_id), null, 'Ablehnen fehlgeschlagen.');
     const cancel = () => run(() => app.social!.cancelFriendRequest(r.user_id), null, 'Zurückziehen fehlgeschlagen.');
     const who = `${r.username} · ${r.pet_name}`;
+    // not a friend yet, but the pet can be visited already (like from the leaderboard)
+    const look = async () => {
+      if (busy) return;
+      busy = true;
+      err.textContent = '';
+      try {
+        const p = await app.social!.profile(r.user_id);
+        if (p) void this.visit(p, false);
+        else err.textContent = `${r.username} hat gerade kein sichtbares Haustier.`;
+      } catch (e) {
+        err.textContent = await errorMessage(e, 'Besuch fehlgeschlagen.');
+      } finally {
+        busy = false;
+      }
+    };
     return h(
       'article',
       { class: `card proposal request${r.incoming ? '' : ' sent'}` },
@@ -861,6 +895,7 @@ export class Panel {
         { class: 'proposal-body' },
         h('strong', { text: r.username }),
         h('p', { class: 'small muted', text: `mit ${r.pet_name} · ${formatTime(r.created_at)}` }),
+        r.incoming ? null : h('p', { class: 'small request-status', text: 'Wartet auf Antwort' }),
         err,
       ),
       r.incoming
@@ -870,7 +905,12 @@ export class Panel {
             button('Ablehnen', () => void decline(), { class: 'btn small ghost', 'aria-label': `Anfrage von ${who} ablehnen` }),
             button('Annehmen', () => void accept(), { class: 'btn small primary', 'aria-label': `Anfrage von ${who} annehmen` }),
           )
-        : h('div', { class: 'proposal-actions' }, button('Zurückziehen', () => void cancel(), { class: 'btn small ghost', 'aria-label': `Anfrage an ${who} zurückziehen` })),
+        : h(
+            'div',
+            { class: 'proposal-actions' },
+            button('Besuchen', () => void look(), { class: 'btn small', 'aria-label': `${r.pet_name} von ${r.username} besuchen` }),
+            button('Zurückziehen', () => void cancel(), { class: 'btn small ghost', 'aria-label': `Anfrage an ${who} zurückziehen` }),
+          ),
     );
   }
 
@@ -936,6 +976,14 @@ export class Panel {
   private async visit(f: Profile, isFriend: boolean): Promise<void> {
     const app = this.app;
     if (!app.social || app.online.status !== 'active') return;
+    // open requests between us decide the friend button (errors: the plain request button)
+    const pending: Promise<FriendRequest | null> =
+      isFriend || f.user_id === app.online.userId
+        ? Promise.resolve(null)
+        : app.social.friendRequests().then(
+            (all) => all.find((r) => r.user_id === f.user_id) ?? null,
+            () => null,
+          );
     let first = false;
     try {
       if (f.user_id !== app.online.userId) first = await app.social.visit(f.user_id);
@@ -989,21 +1037,51 @@ export class Panel {
           }
         };
         let asking = false;
+        let theyAsked = false;
+        const setAdd = (text: string, label: string, disabled: boolean) => {
+          addBtn.textContent = text;
+          addBtn.setAttribute('aria-label', label);
+          addBtn.disabled = disabled;
+        };
+        const sentState = () => setAdd('Anfrage gesendet', `Anfrage an ${f.username} gesendet, wartet auf Antwort`, true);
         const addFriend = async () => {
           if (asking) return;
           asking = true;
           try {
-            msg.textContent = this.friendResult(await app.social!.addFriend(f.username), f.username);
+            if (theyAsked) {
+              await app.social!.acceptFriend(f.user_id);
+              const ev: GameEvent[] = [];
+              A.unlockFriend(app.g, ev);
+              app.act(ev);
+              msg.textContent = `Du und ${f.username} seid jetzt Freunde!`;
+              setAdd('Ihr seid Freunde', `Du und ${f.username} seid Freunde`, true);
+            } else {
+              const result = await app.social!.addFriend(f.username);
+              msg.textContent = this.friendResult(result, f.username);
+              if (result === 'requested' || result === 'pending') {
+                this.requestsCache = null;
+                sentState();
+              } else setAdd('Ihr seid Freunde', `Du und ${f.username} seid Freunde`, true);
+            }
             msg.className = 'small visit-msg ok';
-            addBtn.disabled = true;
+            // the "Freunde" view and the badge follow (silently: errors change nothing here)
+            void app.social!.friendRequests().then((all) => app.setFriendRequests(all, false), () => {});
+            if (this.view === 'freunde') this.render();
           } catch (e) {
-            msg.textContent = await errorMessage(e, 'Anfrage fehlgeschlagen.');
+            msg.textContent = await errorMessage(e, theyAsked ? 'Annehmen fehlgeschlagen.' : 'Anfrage fehlgeschlagen.');
             msg.className = 'small visit-msg error';
           } finally {
             asking = false;
           }
         };
-        const addBtn = button('Freundschaftsanfrage', () => void addFriend());
+        const addBtn = button('Freundschaftsanfrage', () => void addFriend(), { 'aria-label': `Freundschaftsanfrage an ${f.username} senden` });
+        void pending.then((r) => {
+          if (!r || asking || addBtn.disabled) return;
+          if (r.incoming) {
+            theyAsked = true;
+            setAdd('Anfrage annehmen', `Freundschaftsanfrage von ${f.username} annehmen`, false);
+          } else sentState();
+        });
         const own = f.user_id === app.online.userId;
         const alive = f.stage !== 'gone' && f.stage !== 'egg';
         const marryWhy = own ? null : app.marriageCheck(f);

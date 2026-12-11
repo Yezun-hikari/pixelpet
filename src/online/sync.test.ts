@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { newGame } from '../game/sim.ts';
+import { advance, hatched, newGame } from '../game/sim.ts';
 import type { Game } from '../game/types.ts';
 import type { Db } from './cloud.ts';
 import { GUEST_KEY, Sync, type SyncDeps } from './sync.ts';
@@ -378,5 +378,95 @@ describe('import', () => {
     expect(sync.game.pet.stage).toBe('adult');
     expect(sync.mail(op)).toBeNull(); // the next poll lists the marriage again
     expect(sync.game.pet.name).toBe('Bobo');
+  });
+});
+
+describe('naming dialog on every visit (signed-in player)', () => {
+  /** Mirrors App.maybeName's condition: a hatched pet that never got a name. */
+  const wantsName = (g: Game) => hatched(g.pet) && !g.pet.named;
+
+  it('a page load before the account is known does not leave a phantom browser pet behind', async () => {
+    const db = new FakeDb();
+    const konto = hatchedGame('Konto');
+    konto.pet.named = true;
+    db.rows.set('u1', { state: konto, rev: 3 });
+    // the browser pet moved into the account long ago: no guest save in this browser any more
+    const storage = new MemStorage();
+    let t = NOW;
+    const deps: SyncDeps = {
+      storage,
+      db: () => db as unknown as Db,
+      now: () => t,
+      choose: async (b, a) => {
+        asked.push(`${b.pet.name}/${a.pet.name}`);
+        return 'account';
+      },
+      replaced: () => undefined,
+      notify: () => undefined,
+    };
+    const asked: string[] = [];
+    // three visits, each like App.start(): save + a few ticks before the account state arrives, then the account
+    for (let visit = 0; visit < 3; visit++) {
+      const sync = new Sync(deps);
+      expect(wantsName(sync.game)).toBe(false); // what the naming dialog would be shown for before the account loads
+      sync.changed(true);
+      for (let i = 0; i < 3; i++) {
+        t += 1000;
+        sync.changed(false);
+      }
+      await sync.setAccount(active());
+      expect(sync.game.pet.name).toBe('Konto');
+      expect(wantsName(sync.game)).toBe(false);
+      t += 30 * 60_000; // next visit half an hour later
+    }
+    expect(asked).toEqual([]); // and never a "which pet do you want to keep?" for a pet the player never had
+  });
+
+  it('settled() waits for the account: the browser pet shown first is not the one to name', async () => {
+    const db = new FakeDb();
+    const konto = hatchedGame('Konto');
+    konto.pet.named = true;
+    db.rows.set('u1', { state: konto, rev: 3 });
+    const storage = new MemStorage();
+    // a browser already affected by the bug: an unnamed browser pet the player once declined
+    const phantom = hatchedGame('Pixel');
+    storage.setItem(GUEST_KEY, JSON.stringify({ game: phantom, rev: null }));
+    storage.setItem('tamagotchi-declined:u1', phantom.pet.id);
+    const { sync, asked } = setup({ storage, db });
+    expect(wantsName(sync.game)).toBe(true); // shown until the account state arrives
+    let done = false;
+    const s = sync.settled().then(() => (done = true));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(done).toBe(false); // no account state yet: the app must not ask now
+    const p = sync.setAccount(active());
+    await s;
+    await p;
+    expect(sync.game.pet.name).toBe('Konto');
+    expect(wantsName(sync.game)).toBe(false);
+    expect(asked).toEqual([]);
+    // later switches: settled() waits for them too
+    const out = sync.setAccount({ status: 'signedOut' });
+    await sync.settled();
+    expect(sync.game.pet.name).toBe('Pixel');
+    await out;
+  });
+
+  it('a guest is asked right away and the name stays after a reload', async () => {
+    const storage = new MemStorage();
+    const { sync, deps } = setup({ storage });
+    await sync.setAccount({ status: 'signedOut' });
+    sync.game.lastTick -= 10 * 60_000; // let the egg hatch
+    sync.takeOffline();
+    await sync.settled();
+    advance(sync.game, NOW);
+    expect(wantsName(sync.game)).toBe(true);
+    sync.game.pet.name = 'Bello';
+    sync.game.pet.named = true;
+    sync.changed(true);
+    const reloaded = new Sync(deps);
+    await reloaded.setAccount({ status: 'signedOut' });
+    await reloaded.settled();
+    expect(reloaded.game.pet.name).toBe('Bello');
+    expect(wantsName(reloaded.game)).toBe(false);
   });
 });

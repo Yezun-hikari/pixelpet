@@ -45,6 +45,9 @@ export class Sync {
   private dirtySince = 0;
   private saving: Promise<void> | null = null;
   private switching: Promise<void> = Promise.resolve();
+  /** Resolves once the first account state has been handled (until then `game` is only a guess: the browser pet). */
+  private accountKnown!: () => void;
+  private readonly firstAccount = new Promise<void>((r) => (this.accountKnown = r));
   /**
    * True while an account switch is deciding where the game comes from (cloud request, pet choice dialog). Meanwhile
    * `game` may still be the previous pet: nothing is saved, uploaded or delivered into it.
@@ -254,10 +257,34 @@ export class Sync {
     }
   }
 
+  /**
+   * Before the account state is known, a signed-in player's page shows and saves this browser's pet – a new egg if
+   * there is none (it moved into the account). That egg is no pet of the player: left in the browser it would hatch
+   * by the next visit, ask for a name and offer itself as "the browser pet" every time. Fresh eggs go when the
+   * account takes over (a real browser pet is kept for signing out).
+   */
+  private dropPlaceholder(guest: Game | undefined, playing: Game): void {
+    if (guest && guest.pet.id !== playing.pet.id && !meaningful(guest)) this.d.storage.removeItem(GUEST_KEY);
+  }
+
   /** The account changed: decide where the game comes from. Serialised (a second change waits for the first). */
   setAccount(s: OnlineState): Promise<void> {
     this.switching = this.switching.then(() => this.switchTo(s)).catch(() => undefined);
+    void this.switching.then(() => this.accountKnown());
     return this.switching;
+  }
+
+  /**
+   * Resolves when the shown game is the real one: the first account state was handled and no account switch is under
+   * way. Before that a signed-in player sees this browser's own pet (or a placeholder egg) – nothing to ask about.
+   */
+  async settled(): Promise<void> {
+    await this.firstAccount;
+    let s: Promise<void>;
+    do {
+      s = this.switching;
+      await s;
+    } while (s !== this.switching);
   }
 
   private async switchTo(s: OnlineState): Promise<void> {
@@ -314,6 +341,7 @@ export class Sync {
         // offline: play the cached copy, upload later
         this.cloudError = true;
         const g = cached?.game ?? guestGame ?? newGame(this.d.now());
+        if (cached) this.dropPlaceholder(guestGame, g);
         await finish(g, cached?.rev ?? null, null, cached?.pending ?? [], 'Offline – dein Spielstand wird hochgeladen, sobald wieder Verbindung besteht.', false);
         this.dirty = true;
         return;
@@ -347,6 +375,7 @@ export class Sync {
         dirty = true;
         why = meaningful(game) ? `${game.pet.name} lebt jetzt in deinem Konto und ist auf allen Geräten dabei.` : null;
       }
+      this.dropPlaceholder(guestGame, game);
       // deliveries this device applied (or parked) before but never uploaded
       this.pending = cached?.pending ?? [];
       if (this.reapply(game)) dirty = true;
