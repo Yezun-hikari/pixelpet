@@ -16,6 +16,7 @@ import {
   DISCIPLINE_SCOLD,
   DISCIPLINE_STELLA,
   FORM_IDS,
+  FRIEND_LEVELS,
   FORMS,
   GAME_MAX_COINS,
   GAMES_FULL_REWARD,
@@ -26,6 +27,7 @@ import {
   LIFESPAN_BASE,
   LIFESPAN_BONUS,
   LIGHT_GRACE,
+  MARRIAGE_FRIENDSHIP,
   MAX_DOSES,
   MEAL,
   MORNING_MIN,
@@ -90,7 +92,7 @@ const petAge = (min: number) => ageText({ ageMin: min });
 const KIND_NAME: Record<ItemKind, string> = { food: 'Essen', toy: 'Spielzeug', hat: 'Kopfschmuck', bg: 'Hintergründe' };
 const SHOP_KINDS: ItemKind[] = ['food', 'toy', 'hat', 'bg'];
 const KIND_LEAD: Record<ItemKind, string> = {
-  food: 'Mahlzeit und Snack gibt es am Gerät immer gratis. Gekauftes Essen kommt in den Vorrat und steht dann mit im Menü „Füttern“.',
+  food: 'Mahlzeit und Snack sind am Gerät immer gratis. Gekauftes Essen kommt in den Vorrat (Menü „Füttern“).',
   toy: 'Einmal kaufen, immer wieder spielen – im Menü „Spielen“ am Gerät.',
   hat: 'Tippe auf ein Bild zum Anprobieren – oben siehst du, wie es aussieht.',
   bg: 'Tippe auf ein Bild zum Anprobieren – oben siehst du, wie es aussieht.',
@@ -388,6 +390,166 @@ export class Panel {
     return a;
   }
 
+  /** "So geht’s": the whole game in short. Every number comes from the rules (src/game/rules.ts). */
+  private hilfe(): Node[] {
+    const sections: { id: string; title: string; body: Node[] }[] = [];
+    const add = (id: string, title: string, ...body: (Node | null)[]) => sections.push({ id, title, body: body.filter((b): b is Node => !!b) });
+    const list = (...items: (string | [string, string])[]) =>
+      h('ul', { class: 'help-list' }, ...items.map((it) => (typeof it === 'string' ? h('li', { text: it }) : h('li', {}, h('strong', { text: `${it[0]} ` }), it[1]))));
+    const key = (k: string, text: string) => h('li', {}, h('span', { class: 'howto-key', text: k }), h('span', { text }));
+
+    add(
+      'tasten',
+      'Die Tasten',
+      h('ul', { class: 'howto' }, key('A', 'wählt das nächste Symbol, im Menü den nächsten Eintrag'), key('B', 'bestätigt (OK)'), key('C', 'geht zurück – ohne Auswahl zeigt es die Uhr')),
+      h('p', { class: 'small muted', text: 'Symbole und Menüzeilen kannst du auch direkt antippen. Mit der Tastatur: 1 oder ← für A, 2, → oder Enter für B, 3 oder Esc für C.' }),
+    );
+
+    const symbols: [IconName, string, string][] = [
+      ['feed', 'Füttern', 'Mahlzeit, Snack oder Essen aus deinem Vorrat.'],
+      ['light', 'Licht', 'An oder aus. Schläft dein Haustier, mach das Licht aus.'],
+      ['play', 'Spielen', 'Minispiele für gute Laune und Münzen; auch dein Spielzeug ist hier.'],
+      ['medicine', 'Medizin', 'Macht ein krankes Haustier gesund, manchmal erst nach mehreren Dosen.'],
+      ['clean', 'Putzen', 'Macht die Häufchen weg.'],
+      ['status', 'Status', 'Alter und Gewicht, Hunger, Laune, Disziplin, Gesundheit und Pflegefehler. A oder B blättert weiter, C geht zurück.'],
+      ['discipline', 'Erziehen', '„Schimpfen“ oder „Loben“ – wichtig bei Launen.'],
+      ['call', 'Ruf', 'Blinkt, wenn dein Haustier etwas braucht. Antippen verrät, was los ist.'],
+    ];
+    add(
+      'symbole',
+      'Die acht Symbole',
+      h(
+        'ul',
+        { class: 'help-icons' },
+        ...symbols.map(([ico, name, text]) => h('li', {}, h('span', { class: 'help-ico' }, icon(ico)), h('span', {}, h('strong', { text: name }), h('span', { class: 'small', text })))),
+      ),
+      h('p', { class: 'small muted', text: 'Ein Punkt an einem Symbol zeigt, was gerade gebraucht wird.' }),
+    );
+
+    const sweets = ITEMS.filter((i) => i.kind === 'food' && isSweet(i)).map((i) => i.name);
+    add(
+      'essen',
+      'Mahlzeit oder Snack',
+      list(
+        ['Mahlzeit:', `macht satt – Hunger +${MEAL.hunger}, Gewicht +${MEAL.weight} g. Ist dein Haustier satt, lehnt es ab.`],
+        ['Snack:', `macht froh – Laune +${SNACK.happy}, Hunger +${SNACK.hunger}, Gewicht +${SNACK.weight} g.`],
+        'Beides ist immer da und kostet nichts. Gekauftes Essen steht im selben Menü.',
+        'Hunger und Laune reichen bis 100; unter „Status“ steht jedes Herz für 25.',
+        ['Naschen:', `Süßes (Snack${sweets.length ? `, ${sweets.join(', ')}` : ''}) ${SNACK_ACHE}-mal oder öfter kurz hintereinander kann Bauchweh machen; nach dem ${SNACK_REFUSE}. Mal will es nichts Süßes mehr. Pro Stunde wird es wieder etwas weniger.`],
+        ['Gewicht:', `Mehr als ${OVERWEIGHT} g über dem Normalgewicht macht es leichter krank. Spielen macht wieder schlanker.`],
+      ),
+    );
+
+    add(
+      'launen',
+      'Launen und Disziplin',
+      list(
+        'Manchmal ruft dein Haustier, obwohl ihm nichts fehlt: Es hat eine Laune. Dann will es keine Mahlzeit und nicht spielen.',
+        ['Schimpfen', `(„Erziehen“ → „Schimpfen“) beendet die Laune: Disziplin +${DISCIPLINE_SCOLD} %.`],
+        ['Loben', `bei einer Laune verwöhnt es – die Disziplin sinkt. Wartest du ab, vergeht die Laune nach ${durDat(WHIM_MAX)} von selbst (Disziplin −${DISCIPLINE_IGNORE} %).`],
+        `Schimpfen ohne Laune macht traurig. Loben ohne Laune freut es – höchstens einmal in ${durDat(PRAISE_COOLDOWN)}.`,
+        'Die besten erwachsenen Formen brauchen Disziplin. Ab 100 % hat es keine Launen mehr.',
+      ),
+    );
+
+    add(
+      'fehler',
+      'Pflegefehler',
+      list(
+        `Ruft dein Haustier, weil es großen Hunger hat, traurig ist oder ${DIRTY_POOP} oder mehr Häufchen herumliegen, und du kommst nicht innerhalb von ${durDat(CALL_GRACE)}, zählt ein Pflegefehler – und danach ${durEvery(CALL_REPEAT)} wieder, solange es so bleibt.`,
+        `Brennt ${durDat(LIGHT_GRACE)} nach dem Einschlafen noch das Licht, ist das auch ein Pflegefehler.`,
+        'Launen sind keine Pflegefehler.',
+        'Die Fehler zählen in jeder Lebensphase neu und entscheiden, welche Form als Nächstes kommt. Du siehst sie unter „Status“ auf der letzten Seite.',
+      ),
+    );
+
+    const sleepers = (['child', 'teen', 'adult', 'senior'] as Stage[]).filter((st) => SLEEP[st][0] <= 24);
+    add(
+      'schlafen',
+      'Schlafen und Licht',
+      h('ul', { class: 'help-times' }, ...sleepers.map((st) => h('li', {}, h('strong', { text: STAGE_NAME[st] }), h('span', { text: `${SLEEP[st][0]}–${SLEEP[st][1]} Uhr` })))),
+      list(
+        ...(SLEEP.baby[0] > 24 ? ['Babys schlafen noch nicht.'] : []),
+        'Im Schlaf werden Hunger und Laune nicht weniger. Mach das Licht aus, sobald es schläft. Morgens wacht es von selbst auf, und das Licht geht an.',
+        `${cap(morningText())} nach dem Aufwachen sinken Hunger und Laune ${MORNING_SLOW === 0.5 ? 'nur halb so schnell' : 'langsamer'} – Zeit für Schule oder Arbeit.`,
+        'Ist es wach und das Licht aus, wird es schneller traurig.',
+      ),
+    );
+
+    add(
+      'krank',
+      'Krank und schmutzig',
+      list(
+        ['Häufchen', `macht „Putzen“ weg. Je mehr herumliegen, desto leichter wird es krank; ab ${DIRTY_POOP} leidet auch die Gesundheit, und es ruft.`],
+        ['Krank', 'wird es leichter bei vielen Häufchen, Übergewicht, schwacher Gesundheit und im Alter – oder vom Naschen. Dann blinkt „Ruf“.'],
+        ['Medizin', `geben, bis es gesund ist (bis zu ${MAX_DOSES} Dosen). Suppe aus dem Laden wirkt wie eine Dosis. Krank isst es nur Suppe und spielt nicht. Ohne Krankheit mag es keine Medizin.`],
+        ['Gesundheit', '(unter „Status“) sinkt bei großem Hunger, Krankheit und vielen Häufchen und erholt sich von selbst, wenn alles in Ordnung ist. Fällt sie auf null, reist dein Haustier zu den Sternen.'],
+      ),
+    );
+
+    const steps: [Stage, string][] = (['egg', 'baby', 'child', 'teen'] as Stage[]).map((st) => [st, durNom(STAGE_MIN[st] ?? 0)]);
+    add(
+      'formen',
+      'Wie es aufwächst',
+      h(
+        'ol',
+        { class: 'help-steps' },
+        ...steps.map(([st, d]) => h('li', {}, h('strong', { text: STAGE_NAME[st] }), h('span', { text: d }))),
+        h('li', {}, h('strong', { text: STAGE_NAME.adult }), h('span', { text: `bis ${SENIOR_AT / DAY} Jahre` })),
+        h('li', {}, h('strong', { text: STAGE_NAME.senior }), h('span', { text: 'danach' })),
+      ),
+      list(
+        'Ein echter Tag ist ein Jahr.',
+        `Welche Form als Nächstes kommt, hängt von den Pflegefehlern der Phase davor ab: je weniger, desto besser. Die besten erwachsenen Formen brauchen auch Disziplin (Pino ab ${DISCIPLINE_PINO} %, Stella ab ${DISCIPLINE_STELLA} %). Dazu gibt es geheime Formen. Alle Formen mit Tipps stehen im Lexikon.`,
+        `Im hohen Alter (ab ${LIFESPAN_BASE / DAY} Jahren) reist es zu den Sternen – mit guter Pflege in der Jugend bis zu ${LIFESPAN_BONUS / DAY} Jahre später. Dann beginnt mit einem neuen Ei die nächste Generation, und du erbst Münzen.`,
+      ),
+    );
+
+    add(
+      'muenzen',
+      'Münzen und Laden',
+      list(
+        `Münzen gibt es für Minispiele (bis zu ${GAME_MAX_COINS} pro Spiel; nach ${GAMES_FULL_REWARD} Spielen am Tag nur noch höchstens 1), den Tagesbonus (${DAILY_BONUS} Münzen, an Folgetagen mehr), Erfolge und Besuche.`,
+        'Im Laden gibt es Essen für den Vorrat, Spielzeug (im Menü „Spielen“, nach jedem Spielen mit einer Pause), Kopfschmuck und Hintergründe (wechseln im Schrank).',
+      ),
+    );
+
+    add(
+      'tagesstaette',
+      'Tagesstätte',
+      list('Keine Zeit, z. B. im Urlaub? Bring dein Haustier unter „Optionen“ in die Tagesstätte: Dort steht die Zeit still – es wird weder hungrig noch älter. Pflegen kannst du es erst wieder, wenn du es abholst.'),
+    );
+
+    const marryLevel = FRIEND_LEVELS.find((l) => l.min >= MARRIAGE_FRIENDSHIP)?.name ?? FRIEND_LEVELS[1].name;
+    add(
+      'online',
+      'Online mit Freunden',
+      h('p', { class: 'help-p', text: 'Mit einem bestätigten yezun.de-Konto ist dein Haustier auf allen Geräten dabei, und es gibt:' }),
+      list(
+        ['Freunde:', 'Schick unter „Freunde“ eine Anfrage an einen Benutzernamen. Erst wenn die andere Person annimmt, seid ihr Freunde.'],
+        ['Besuche:', 'Beim ersten Besuch bei einem Haustier am Tag bekommst du Münzen, und beide Haustiere freuen sich.'],
+        ['Geschenke:', 'Schick Essen aus deinem Vorrat an andere Haustiere.'],
+        ['Heiraten:', `Freundschaft wächst mit Besuchen und Geschenken. Ab der Stufe „${marryLevel}“ können erwachsene Haustiere heiraten – dann bekommt ihr beide ein Ei der nächsten Generation.`],
+        ['Bestenliste:', 'die ältesten Haustiere, die meisten Generationen, das größte Lexikon, die meisten Münzen.'],
+      ),
+    );
+
+    // contents: buttons (not #links – the hash is the page route), scrolling to the section and focusing its heading
+    const toc = h('nav', { class: 'help-toc', 'aria-label': 'Inhalt' });
+    const out: Node[] = [this.head('So geht’s', 'Alles Wichtige zur Pflege, kurz erklärt. Dein Haustier lebt in echter Zeit weiter, auch wenn die Seite geschlossen ist.'), toc];
+    for (const sec of sections) {
+      const title = h('h3', { id: `hilfe-${sec.id}`, tabindex: -1 }, ...pixelText(sec.title));
+      const b = button(sec.title, () => {
+        title.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+        title.classList.toggle('no-ring', !keyboardInput());
+        title.focus({ preventScroll: true });
+      }, { class: 'chip', 'data-focus': `toc-${sec.id}` });
+      toc.append(b);
+      out.push(h('section', { class: 'group help-sec', 'aria-labelledby': `hilfe-${sec.id}` }, h('div', { class: 'group-head' }, title), ...sec.body));
+    }
+    return out;
+  }
+
   // ---------- local ----------
 
   private laden(): Node[] {
@@ -473,7 +635,7 @@ export class Panel {
               { class: 'note small shop-note' },
               icon('info'),
               h('span', {
-                text: `Süßes zählt wie ein Snack: Nascht dein Haustier ${SNACK_ACHE}-mal oder öfter kurz hintereinander, kann es Bauchweh bekommen. Suppe isst es auch, wenn es krank ist – sie wirkt wie eine Dosis Medizin.`,
+                text: `Süßes zählt wie ein Snack: ${SNACK_ACHE}-mal oder öfter kurz hintereinander genascht, kann es Bauchweh machen. Suppe isst dein Haustier auch krank – sie wirkt wie eine Dosis Medizin.`,
               }),
             )
           : null,
@@ -1618,6 +1780,33 @@ function portrait(look: Look, scale = PORTRAIT_SCALE): HTMLCanvasElement {
   const c = petPortrait(look, scale);
   c.setAttribute('aria-hidden', 'true');
   return c;
+}
+
+/** A duration after "nach", "in", "innerhalb von" (dative): "15 Minuten", "einer Stunde", "3 Stunden". */
+function durDat(min: number): string {
+  if (min % HOUR) return min === 1 ? 'einer Minute' : `${min} Minuten`;
+  const n = min / HOUR;
+  return n === 1 ? 'einer Stunde' : `${n} Stunden`;
+}
+
+/** A repetition: "jede Stunde", "alle 3 Stunden", "alle 90 Minuten". */
+function durEvery(min: number): string {
+  if (min % HOUR) return `alle ${min} Minuten`;
+  const n = min / HOUR;
+  return n === 1 ? 'jede Stunde' : `alle ${n} Stunden`;
+}
+
+/** A duration as a plain fact: "2 Minuten", "1 Stunde", "1 Tag", "3 Tage". */
+function durNom(min: number): string {
+  if (min % DAY === 0) return min === DAY ? '1 Tag' : `${min / DAY} Tage`;
+  if (min % HOUR === 0) return min === HOUR ? '1 Stunde' : `${min / HOUR} Stunden`;
+  return min === 1 ? '1 Minute' : `${min} Minuten`;
+}
+
+/** The slow start after waking up (MORNING_MIN), e.g. "in den ersten 3 Stunden". */
+function morningText(): string {
+  if (MORNING_MIN === HOUR) return 'in der ersten Stunde';
+  return MORNING_MIN % HOUR ? `in den ersten ${MORNING_MIN} Minuten` : `in den ersten ${MORNING_MIN / HOUR} Stunden`;
 }
 
 /** Secret forms: their care hint gives the secret away, so it stays hidden until the form is discovered. */

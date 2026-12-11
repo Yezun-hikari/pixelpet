@@ -29,11 +29,12 @@ export const LCD: Box = { x: BEZEL.x + BEZEL_PAD, y: BEZEL.y + BEZEL_PAD, w: LCD
 
 export const WORDMARK: Box = { x: 32, y: 19, w: 36, h: 7 };
 /**
- * Icon rows: the boxes are the touch areas (transparent, as large as the egg allows: ≥ 44 px on a 285 px wide device),
- * the printed icons sit in their middle.
+ * Icon rows: the boxes are the touch areas (transparent, at least 17 × 17 units: ≥ 44 px from a 259 px wide device on,
+ * e.g. landscape 640×360); their corners may reach past the egg's curve. The printed icons sit in the middle of their
+ * columns; the extra units at the top of each row are padding (style.css), so the icons keep their height on the shell.
  */
-export const ICONS_TOP: Box = { x: 19, y: 26, w: 62, h: 16 };
-export const ICONS_BOTTOM: Box = { x: 9, y: BEZEL.y + BEZEL.h - 1, w: 82, h: 15.5 };
+export const ICONS_TOP: Box = { x: 16, y: 25, w: 68, h: 17 };
+export const ICONS_BOTTOM: Box = { x: 9, y: BEZEL.y + BEZEL.h - 2.5, w: 82, h: 17 };
 
 /** Keys: centre and radius. B sits a little lower (thumb arc). */
 const KEY_Y = BEZEL.y + BEZEL.h + 23.5;

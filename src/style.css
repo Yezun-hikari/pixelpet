@@ -972,7 +972,8 @@ main:focus {
 .icon-label {
   font-family: var(--font-display);
   font-weight: 500;
-  font-size: 2.9cqw;
+  /* readable on small devices too (landscape phones) */
+  font-size: max(11px, 2.9cqw);
   line-height: 1;
   white-space: nowrap;
   letter-spacing: 0.02em;
@@ -1005,6 +1006,27 @@ main:focus {
   border-radius: 0.4cqw;
   background: var(--key-b);
   box-shadow: 0 0 0 0.35cqw var(--sh-print);
+}
+/* the touch areas reach a little higher than the printed icons (shell-geometry.ts): padding keeps the icons,
+   the sticker and the dot where they were (sticker 13.5 × 13.6 units on top, 18.5 × 13.1 below) */
+.icon-row.top .icon {
+  padding-top: 1cqw;
+}
+.icon-row.top .icon::before {
+  inset: 2.2cqw 1.75cqw 1.2cqw;
+}
+.icon-row.top .icon.active::after {
+  top: 2.8cqw;
+  right: 2.95cqw;
+}
+.icon-row.bottom .icon {
+  padding-top: 1.5cqw;
+}
+.icon-row.bottom .icon::before {
+  inset: 2.7cqw 1cqw 1.2cqw;
+}
+.icon-row.bottom .icon.active::after {
+  top: 3.3cqw;
 }
 /* selected with A: printed in reverse, like a sticker */
 .icon.selected {
@@ -1324,6 +1346,8 @@ main:focus {
 
 .panel {
   container: panel / inline-size;
+  /* containing block for visually hidden parts (e.g. the file input in Optionen): they must not stretch the page */
+  position: relative;
   min-width: 0;
   background: var(--paper);
   border: 2px solid var(--ink);
@@ -1333,15 +1357,15 @@ main:focus {
 }
 .tabs {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 0;
   padding: 0;
   background: var(--surface-2);
   border-bottom: 2px solid var(--ink);
 }
-@container panel (min-width: 620px) {
+@container panel (min-width: 700px) {
   .tabs {
-    grid-template-columns: repeat(8, minmax(0, 1fr));
+    grid-template-columns: repeat(9, minmax(0, 1fr));
   }
 }
 .tab {
@@ -1825,6 +1849,13 @@ ul.stock li {
 .slot.unknown strong {
   color: var(--muted);
   letter-spacing: 0.15em;
+}
+.slot.unknown .slot-todo {
+  margin-top: auto;
+  padding-top: 2px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 700;
 }
 .stage-chip {
   display: inline-block;
@@ -2392,6 +2423,10 @@ ol.board li.me {
 .account-box.active .account-ico {
   background: var(--ok-soft);
   color: var(--ok);
+}
+.account-box.active.unreachable .account-ico {
+  background: var(--err-soft);
+  color: var(--err);
 }
 .account-text {
   display: grid;
@@ -3247,6 +3282,15 @@ dl.facts > div {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
 }
+/* focus moved there after a tap or the back gesture: no ring (keyboard users still get it) */
+.view-title.no-ring:focus-visible,
+.help-sec h3.no-ring:focus-visible {
+  outline: none;
+}
+/* the pixel font's ß looks like a B: set it in the body font (dom.ts pixelText) */
+.sz {
+  font-family: var(--font);
+}
 .view-sub {
   overflow: hidden;
   white-space: nowrap;
@@ -3573,6 +3617,169 @@ button.item-art.try:hover {
 }
 .try-btn.on {
   background: var(--accent-soft);
+}
+/* narrow panels: the four index tabs do not fit in one row – a 2 × 2 choice like the other segmented controls */
+@container panel (max-width: 540px) {
+  .panel .segmented.shop-kinds {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+    width: 100%;
+    margin: 0;
+    padding: 4px;
+    overflow: visible;
+    border-radius: var(--r-md);
+    background: var(--surface-2);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .panel .segmented.shop-kinds .seg,
+  .panel .segmented.shop-kinds .seg[aria-checked='true'] {
+    min-height: 44px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: var(--r-md);
+    background: none;
+    color: var(--muted);
+    box-shadow: none;
+  }
+  .panel .segmented.shop-kinds .seg[aria-checked='true'] {
+    background: color-mix(in srgb, var(--sh-a) 45%, var(--paper));
+    color: var(--ink);
+    box-shadow: inset 0 0 0 2px var(--ink);
+  }
+}
+@media (prefers-color-scheme: dark) {
+  @container panel (max-width: 540px) {
+    .panel .segmented.shop-kinds .seg[aria-checked='true'] {
+      background: color-mix(in srgb, var(--sh-a) 26%, var(--paper));
+    }
+  }
+}
+/* shop food: what it does, as small chips */
+.food-fx {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.food-fx .chip-s {
+  white-space: nowrap;
+}
+.shop-note {
+  align-items: flex-start;
+  margin-top: 0;
+}
+.shop-note .ico {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  color: var(--accent);
+}
+
+/* "So geht’s": the manual in short */
+.help-link {
+  margin-top: 4px;
+  text-decoration: none;
+}
+.help-toc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: var(--s3);
+}
+.help-sec {
+  margin-top: var(--s4);
+  padding-top: var(--s3);
+  border-top: 2px dashed var(--line);
+}
+.help-sec h3 {
+  scroll-margin-top: 96px;
+}
+[data-layout='wide'] .help-sec h3 {
+  scroll-margin-top: calc(var(--top-h) + 96px);
+}
+.help-sec h3:focus {
+  outline: none;
+}
+.help-sec h3:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.help-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0 0 0 1.1em;
+  line-height: 1.45;
+}
+.help-list li::marker {
+  color: var(--accent);
+}
+.help-p {
+  margin-bottom: 6px;
+}
+.help-icons {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: 10px 16px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+.help-icons li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  line-height: 1.35;
+}
+.help-icons li > span:last-child {
+  display: grid;
+  gap: 1px;
+}
+.help-ico {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 2px solid var(--ink);
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--sh-a) 45%, var(--paper));
+  color: var(--ink);
+}
+.help-ico .ico {
+  width: 24px;
+  height: 24px;
+}
+.help-times,
+.help-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+}
+.help-times li,
+.help-steps li {
+  display: grid;
+  padding: 6px 10px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: 0.88rem;
+  line-height: 1.3;
+}
+.board-login {
+  display: grid;
+  gap: var(--s3);
+  margin-top: var(--s3);
+}
+.board-note {
+  margin: var(--s3) 0;
 }
 
 /* touch targets ≥ 44 px on phones (and anywhere with a coarse pointer) */

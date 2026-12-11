@@ -3,7 +3,7 @@ import { FORMS, NAME_IDEAS, PET_NAME_RE, STAGE_NAME } from '../game/rules.ts';
 import type { Game } from '../game/types.ts';
 import { miniLcd } from './device.ts';
 import { ageText } from '../game/info.ts';
-import { button, h, modal } from './dom.ts';
+import { button, h, modal, pixelText } from './dom.ts';
 
 export function askName(current: string): Promise<string | null> {
   return modal<string | null>(
@@ -34,7 +34,7 @@ export function askName(current: string): Promise<string | null> {
       };
       pick();
       return [
-        h('h2', { text: 'Wie soll dein Haustier heißen?' }),
+        h('h2', { text: 'Wie nennst du dein Haustier?' }),
         h('p', { class: 'muted', text: 'Gib ihm einen Namen – du kannst ihn später in den Optionen ändern.' }),
         h('label', { for: 'pet-name', text: 'Name' }),
         input,
@@ -96,7 +96,7 @@ export function choosePet(browser: Game, account: Game): Promise<'browser' | 'ac
 export function confirmDialog(title: string, text: string, okLabel: string, danger = false): Promise<boolean> {
   return modal<boolean>(
     (close) => [
-      h('h2', { text: title }),
+      h('h2', {}, ...pixelText(title)),
       h('p', { class: 'muted', text }),
       h('div', { class: 'toolbar' }, button('Abbrechen', () => close(false)), button(okLabel, () => close(true), { class: danger ? 'btn danger solid' : 'btn primary' })),
     ],
