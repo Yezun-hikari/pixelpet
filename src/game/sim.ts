@@ -11,6 +11,7 @@ import {
   DAY,
   DRAIN,
   FORM_IDS,
+  ITEM,
   HARM,
   HARM_MAX,
   FORMS,
@@ -136,6 +137,8 @@ export function normalize(raw: unknown, now: number): Game | null {
   if (!raw || typeof raw !== 'object') return null;
   const g = raw as Partial<Game>;
   if (g.v !== 1 || !g.pet || typeof g.lastTick !== 'number') return null;
+  // a pet must have a known form and stage, otherwise nothing can be drawn (hand-edited or damaged files)
+  if (!isForm(g.pet.form) || !STAGES.includes(g.pet.stage as Stage)) return null;
   const base = newGame(now);
   const obj = <T>(v: T | undefined, d: T): T => (v && typeof v === 'object' && !Array.isArray(v) ? v : d);
   const arr = <T>(v: T[] | undefined, d: T[]): T[] => (Array.isArray(v) ? v : d);
@@ -145,9 +148,9 @@ export function normalize(raw: unknown, now: number): Game | null {
     pet: { ...newPet(g.pet.generation ?? 1), ...g.pet },
     inventory: obj(g.inventory, base.inventory),
     owned: arr(g.owned, []),
-    lexicon: arr(g.lexicon, base.lexicon),
+    lexicon: arr(g.lexicon, base.lexicon).filter(isForm),
     achievements: arr(g.achievements, []),
-    history: arr(g.history, []),
+    history: arr(g.history, []).filter((h) => h && isForm(h.form)),
     log: arr(g.log, []),
     stats: { ...base.stats, ...(g.stats ?? {}) },
     settings: { ...base.settings, ...(g.settings ?? {}) },
@@ -155,10 +158,18 @@ export function normalize(raw: unknown, now: number): Game | null {
     mailSeen: arr(g.mailSeen, []),
     visitRewards: Array.isArray(g.visitRewards) && g.visitRewards.length === 2 ? g.visitRewards : base.visitRewards,
     gamesToday: Array.isArray(g.gamesToday) && g.gamesToday.length === 2 ? g.gamesToday : base.gamesToday,
+    hat: typeof g.hat === 'string' && ITEM[g.hat]?.kind === 'hat' ? g.hat : null,
+    bg: typeof g.bg === 'string' && ITEM[g.bg]?.kind === 'bg' ? g.bg : null,
   } as Game;
 }
 
 // ---------- helpers ----------
+
+const STAGES: Stage[] = ['egg', 'baby', 'child', 'teen', 'adult', 'senior', 'gone'];
+
+function isForm(f: unknown): f is FormId {
+  return typeof f === 'string' && (FORM_IDS as readonly string[]).includes(f);
+}
 
 /** Own value of a key (usernames like "constructor" or "__proto__" must not hit Object.prototype). */
 export function ownNumber(o: Record<string, number>, k: string): number {

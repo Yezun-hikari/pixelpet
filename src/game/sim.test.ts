@@ -183,3 +183,21 @@ describe('actions', () => {
     expect(normalize({ v: 2 }, Date.now())).toBeNull();
   });
 });
+
+describe('normalize rejects saves that cannot be drawn', () => {
+  it('returns null for an unknown pet form or stage, and drops unknown hats, backgrounds and history forms', () => {
+    const now = Date.UTC(2026, 11, 11, 12);
+    const good = JSON.parse(JSON.stringify(newGame(now)));
+    expect(normalize(good, now)).not.toBeNull();
+    expect(normalize({ ...good, pet: { ...good.pet, form: 'quatsch' } }, now)).toBeNull();
+    expect(normalize({ ...good, pet: { ...good.pet, stage: 'riesig' } }, now)).toBeNull();
+    const g = normalize(
+      { ...good, hat: 'krone-xxl', bg: 'apfel', history: [{ ...good.pet, form: 'quatsch' }], lexicon: ['egg', 'quatsch'] },
+      now,
+    )!;
+    expect(g.hat).toBeNull();
+    expect(g.bg).toBeNull();
+    expect(g.history).toHaveLength(0);
+    expect(g.lexicon).toEqual(['egg']);
+  });
+});
