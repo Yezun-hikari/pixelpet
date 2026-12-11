@@ -1,6 +1,6 @@
 /* =====================================================================
    Pixelpet – design system
-   Fonts → tokens → shell colours → base → header → layout → device → talk → panel → components → dialogs/toast
+   Fonts → tokens → shell colours → base → header → layout → device → message line → tab bar → panel → components → dialogs
    The look: a molded toy with its printed instruction sheet – flat ink, hard edges, no glass.
    ===================================================================== */
 
@@ -563,22 +563,28 @@ a.auth-chip:hover {
 }
 
 /* =====================================================================
-   layout
-   Phone: the device fills the first screen, the panel follows below.
-   Landscape phone: device left, everything else right.
-   Desktop: device column (sticky) + panel.
+   layout – chosen by the page navigation (html[data-layout], same breakpoints as nav.ts):
+   phone: the device view or a subpage fills the screen above a tab bar, nothing scrolls but the subpage;
+   land:  phone on its side: device left at full height, header, message line, view and tab bar right;
+   wide:  device column (sticky) next to the panel, the page scrolls.
    ===================================================================== */
 
+:root {
+  --vh: 100vh;
+  --bar-h: 56px;
+  --line-h: 44px;
+}
+@supports (height: 100dvh) {
+  :root {
+    --vh: 100dvh;
+  }
+}
+
 main {
-  /* height left for the device on the first screen (header, gaps, a peek of the bubble) */
-  --dev-room: calc(100svh - var(--top-h) - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 92px);
-  --dev-w: min(100%, 440px, calc(var(--dev-room) * 100 / 142));
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 20px;
-  max-width: 1240px;
-  margin: 0 auto;
-  padding: 10px var(--gutter) calc(48px + env(safe-area-inset-bottom));
+  min-width: 0;
+}
+main:focus {
+  outline: none;
 }
 .play {
   display: flex;
@@ -586,20 +592,172 @@ main {
   align-items: center;
   min-width: 0;
 }
+.tabbar {
+  display: none;
+}
 
-@media (min-width: 900px) and (min-height: 600px) {
-  main {
-    --dev-room: calc(100svh - var(--top-h) - 170px);
-    --dev-w: min(100%, 430px, calc(var(--dev-room) * 100 / 142));
-    grid-template-columns: 440px minmax(0, 1fr);
-    gap: 40px;
-    align-items: start;
-    padding-top: 24px;
-  }
-  .play {
-    position: sticky;
-    top: calc(var(--top-h) + 16px);
-  }
+/* ---------- wide ---------- */
+[data-layout='wide'] main {
+  display: grid;
+  grid-template-columns: 440px minmax(0, 1fr);
+  gap: 40px;
+  align-items: start;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 24px var(--gutter) calc(48px + env(safe-area-inset-bottom));
+}
+[data-layout='wide'] .play {
+  position: sticky;
+  top: calc(var(--top-h) + 18px);
+  gap: 14px;
+}
+[data-layout='wide'] .device {
+  width: min(100%, 430px, calc((100svh - var(--top-h) - 24px - var(--line-h) - 14px - 40px) * 100 / 142));
+}
+
+/* ---------- phone (portrait, also tablets in portrait) ---------- */
+[data-layout='phone'] body {
+  display: flex;
+  flex-direction: column;
+  height: var(--vh);
+  overflow: hidden;
+}
+[data-layout='phone'] .topbar {
+  flex: none;
+  position: relative;
+}
+[data-layout='phone'] main {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    'view'
+    'msg'
+    'nav';
+}
+[data-layout='phone'] .tabbar,
+[data-layout='land'] .tabbar {
+  grid-area: nav;
+  display: grid;
+}
+/* device view: device + message line, centred, sized to the free height (no scrolling at all) */
+[data-layout='phone'][data-view='geraet'] .play {
+  grid-area: view;
+  justify-content: center;
+  gap: 8px;
+  min-height: 0;
+  padding: 6px var(--gutter) 8px;
+}
+[data-layout='phone'] .device {
+  --dev-h: calc(var(--vh) - var(--top-h) - 2px - env(safe-area-inset-top) - var(--bar-h) - env(safe-area-inset-bottom) - var(--line-h) - 26px);
+  width: min(100%, 440px, calc(var(--dev-h) * 100 / 142));
+}
+[data-layout='phone'][data-view='geraet'] .panel {
+  display: none;
+}
+/* subpage: full view with its own scrolling, the message line stays as a strip above the tab bar */
+[data-layout='phone']:not([data-view='geraet']) .panel {
+  grid-area: view;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+[data-layout='phone']:not([data-view='geraet']) .play {
+  grid-area: msg;
+  padding: 6px var(--gutter);
+  background: var(--surface-2);
+  border-top: 2px solid var(--ink);
+}
+[data-layout='phone']:not([data-view='geraet']) .device {
+  display: none;
+}
+[data-layout='phone']:not([data-view='geraet']) .msgline {
+  box-shadow: none;
+}
+/* the coins are in the subpage header then */
+[data-layout='phone']:not([data-view='geraet']) .topbar .coins {
+  display: none;
+}
+
+/* ---------- land (phone on its side, short wide windows) ---------- */
+[data-layout='land'] {
+  --top-h: 44px;
+}
+[data-layout='land'] body {
+  --dev-h: calc(var(--vh) - 8px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  --dev-w: calc(var(--dev-h) * 100 / 142);
+  display: grid;
+  height: var(--vh);
+  overflow: hidden;
+  grid-template-columns: calc(var(--dev-w) + 16px) minmax(0, 1fr) 76px;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-areas:
+    'dev head nav'
+    'dev msg nav'
+    'dev view nav';
+  padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}
+[data-layout='land'] main,
+[data-layout='land'] .play {
+  display: contents;
+}
+[data-layout='land'] .topbar {
+  grid-area: head;
+  position: relative;
+  border-left: 2px solid var(--ink);
+}
+[data-layout='land'] .topbar-inner {
+  padding: 0 12px;
+  max-width: none;
+}
+[data-layout='land'] .brand-name {
+  font-size: 1.2rem;
+}
+[data-layout='land'] .device {
+  grid-area: dev;
+  align-self: center;
+  justify-self: center;
+  width: var(--dev-w);
+}
+[data-layout='land'] .msgline {
+  grid-area: msg;
+  width: auto;
+  margin: 8px 12px 0;
+}
+[data-layout='land'] .panel {
+  grid-area: view;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 8px 12px 0;
+  box-shadow: none;
+}
+/* the tab bar as a rail on the right edge (keeps the height for the view) */
+[data-layout='land'] .tabbar {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: repeat(5, minmax(48px, 1fr));
+  height: auto;
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  border-top: 0;
+  border-left: 2px solid var(--ink);
+}
+[data-layout='land'] .view-head {
+  min-height: 60px;
+  padding: 4px 10px;
+}
+[data-layout='land'] .view-head .mini-screen.live {
+  width: 64px;
+}
+[data-layout='land'] .panel {
+  margin-bottom: 8px;
+}
+[data-layout='land'] .topbar .coins {
+  display: none;
 }
 
 /* =====================================================================
@@ -913,134 +1071,208 @@ main {
 }
 
 /* =====================================================================
-   talk: speech bubble, banner and toasts – below the device, never on the LCD
+   message line – one fixed line under the device: what the pet needs, news for a few seconds,
+   banners with their button. Same height whatever it says (never on top of the LCD).
    ===================================================================== */
 
-.talk {
+.msgline {
   position: relative;
-  width: 100%;
-  max-width: 440px;
-  margin-top: 14px;
-  display: grid;
-  gap: 10px;
-}
-.bubble {
-  position: relative;
+  flex: none;
   display: flex;
   align-items: center;
-  justify-content: center;
-  min-height: 3.2em;
-  padding: 10px 16px;
+  width: min(100%, 440px);
+  height: var(--line-h);
   border: 2px solid var(--ink);
   border-radius: var(--r-lg);
   background: var(--paper);
   box-shadow: var(--shadow-md);
   color: var(--fg);
-  text-align: center;
-  font-weight: 700;
-  font-size: 1rem;
-  line-height: 1.35;
-  user-select: text;
-  -webkit-user-select: text;
+  transition:
+    background-color 0.15s,
+    color 0.15s;
 }
-.bubble::before {
-  content: '';
-  position: absolute;
-  left: 50%;
-  top: -9px;
-  width: 14px;
-  height: 14px;
-  transform: translateX(-50%) rotate(45deg);
-  background: var(--paper);
-  border-left: 2px solid var(--ink);
-  border-top: 2px solid var(--ink);
-}
-.bubble-text {
-  overflow-wrap: anywhere;
-}
-.bubble-text.idle {
-  color: var(--muted);
-  font-weight: 400;
-  font-size: 0.93rem;
-}
-.bubble.pop .bubble-text {
-  animation: pop-in 0.3s var(--ease-out);
-}
-@keyframes pop-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-}
-
-/* banner (pet gone, daycare) */
-.banner {
+.msg-live {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: var(--s3);
-  padding: 10px 10px 10px 12px;
-  border: 2px solid var(--ink);
-  border-radius: var(--r-lg);
-  background: var(--accent-soft);
-  box-shadow: var(--shadow-md);
+  gap: 8px;
+  height: 100%;
+  padding: 0 10px 0 5px;
 }
-.banner[hidden] {
-  display: none;
-}
-.banner p {
-  flex: 1;
-  font-weight: 700;
-}
-.banner-ico {
+.msg-ico {
+  flex: none;
   display: grid;
   place-items: center;
-  flex: none;
-  width: 36px;
-  height: 36px;
+  width: 30px;
+  height: 30px;
   border-radius: var(--r-sm);
-  background: var(--paper);
+  background: var(--surface-2);
   color: var(--accent);
-  box-shadow: inset 0 0 0 2px var(--ink);
+}
+.msg-ico .ico {
+  width: 20px;
+  height: 20px;
+}
+.msg-body {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 700;
+  font-size: 0.95rem;
+  line-height: 1.25;
+}
+/* too long for one line: two smaller lines in the same height */
+.msg-body.two {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+  font-size: 0.8rem;
+  line-height: 1.2;
+}
+.msg-hint {
+  color: var(--muted);
+  font-weight: 400;
+}
+.msg-live.pop .msg-body {
+  animation: msg-in 0.22s var(--ease-out);
+}
+@keyframes msg-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+/* news: printed in reverse */
+.msgline[data-kind='event'] {
+  background: var(--ink);
+  color: var(--paper);
+}
+.msgline[data-kind='event'] .msg-ico {
+  background: color-mix(in srgb, var(--paper) 16%, transparent);
+  color: var(--paper);
+}
+.msgline[data-kind='event'] .msg-hint {
+  color: inherit;
+}
+.msgline[data-kind='error'] {
+  background: var(--err-soft);
+  border-color: var(--err);
+}
+.msgline[data-kind='error'] .msg-ico {
+  background: var(--err);
+  color: #fff;
+}
+@media (prefers-color-scheme: dark) {
+  .msgline[data-kind='error'] .msg-ico {
+    color: #2b0f0c;
+  }
+}
+.msgline[data-kind='banner'] {
+  background: var(--accent-soft);
+}
+.msgline[data-kind='banner'] .msg-ico {
+  background: var(--paper);
+}
+/* the banner's button: the right end of the line, full height (44 px) */
+.msg-action:empty {
+  display: none;
+}
+.msg-action .btn {
+  height: var(--line-h);
+  min-height: var(--line-h);
+  margin: -2px -2px -2px 0;
+  padding: 0 14px;
+  border-radius: 0 var(--r-lg) var(--r-lg) 0;
+}
+.msg-action .btn:active:not(:disabled) {
+  transform: none;
 }
 
-/* landscape phone: device scaled to the height on the left, bubble + panel on the right */
-@media (orientation: landscape) and (max-height: 560px) {
-  :root {
-    --top-h: 44px;
+/* =====================================================================
+   tab bar (phones): Gerät · Laden · Schrank · Freunde · Mehr
+   ===================================================================== */
+
+.tabbar {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  height: calc(var(--bar-h) + env(safe-area-inset-bottom));
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: var(--paper);
+  border-top: 2px solid var(--ink);
+}
+.tabbar-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: 48px;
+  color: var(--fg-2);
+  text-decoration: none;
+  font-size: 0.78rem;
+  font-weight: 700;
+  -webkit-tap-highlight-color: transparent;
+}
+.tabbar-ico {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 30px;
+  border-radius: var(--r-md);
+  transition: background-color 0.12s;
+}
+.tabbar-ico .ico {
+  width: 24px;
+  height: 24px;
+}
+.tabbar-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tabbar-item[aria-current='page'] {
+  color: var(--ink);
+}
+.tabbar-item[aria-current='page'] .tabbar-ico {
+  background: color-mix(in srgb, var(--sh-a) 55%, var(--paper));
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+@media (prefers-color-scheme: dark) {
+  .tabbar-item[aria-current='page'] .tabbar-ico {
+    background: color-mix(in srgb, var(--sh-a) 30%, var(--paper));
   }
-  .brand-name {
-    font-size: 1.2rem;
-  }
-  main {
-    --dev-room: calc(100svh - var(--top-h) - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 16px);
-    --dev-w: calc(var(--dev-room) * 100 / 142);
-    grid-template-columns: var(--dev-w) minmax(0, 1fr);
-    grid-template-areas:
-      'dev talk'
-      'dev panel';
-    grid-template-rows: auto 1fr;
-    gap: 10px 20px;
-    align-items: start;
-    padding-top: 6px;
-  }
-  .play {
-    display: contents;
-  }
-  .device {
-    grid-area: dev;
-    position: sticky;
-    top: calc(var(--top-h) + env(safe-area-inset-top) + 6px);
-  }
-  .talk {
-    grid-area: talk;
-    margin-top: 0;
-    max-width: none;
-  }
-  .talk .bubble::before {
-    display: none;
-  }
-  .panel {
-    grid-area: panel;
+}
+.tabbar-item:focus-visible {
+  outline-offset: -4px;
+}
+.tabbar-badge {
+  position: absolute;
+  top: 5px;
+  left: calc(50% + 8px);
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--r-tag);
+  background: var(--err);
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 800;
+  line-height: 18px;
+  text-align: center;
+}
+.tabbar-badge[hidden] {
+  display: none;
+}
+@media (prefers-color-scheme: dark) {
+  .tabbar-badge {
+    color: #2b0f0c;
   }
 }
 
@@ -1055,7 +1287,7 @@ main {
   border: 2px solid var(--ink);
   border-radius: var(--r-xl);
   box-shadow: var(--shadow-lg);
-  overflow: hidden;
+  overflow: clip;
 }
 .tabs {
   display: grid;
@@ -1351,19 +1583,6 @@ main {
 }
 
 /* wardrobe */
-.fitting {
-  display: flex;
-  align-items: center;
-  gap: var(--s4);
-  padding: 12px;
-  border-radius: var(--r-lg);
-  background: var(--surface-2);
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-.fitting .mini-screen {
-  flex: none;
-  width: min(44%, 200px);
-}
 .mini-screen canvas.lcd {
   display: block;
   width: 100%;
@@ -1973,13 +2192,13 @@ ol.timeline::before {
   color: var(--fg);
 }
 .seg[aria-checked='true'] {
-  background: var(--surface);
-  color: var(--fg);
-  box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--line);
+  background: color-mix(in srgb, var(--sh-a) 45%, var(--paper));
+  color: var(--ink);
+  box-shadow: inset 0 0 0 2px var(--ink);
 }
 @media (prefers-color-scheme: dark) {
   .seg[aria-checked='true'] {
-    background: var(--surface-3);
+    background: color-mix(in srgb, var(--sh-a) 26%, var(--paper));
   }
 }
 .board-wrap {
@@ -2047,9 +2266,21 @@ ol.board li[role='button']:hover {
   white-space: nowrap;
 }
 .val {
+  flex: 0 1 auto;
+  min-width: 0;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   text-align: right;
+  overflow-wrap: anywhere;
+}
+@container panel (max-width: 380px) {
+  ol.board li {
+    gap: 8px;
+    padding-right: 10px;
+  }
+  .board-art {
+    width: 48px;
+  }
 }
 ol.board li.top {
   background: var(--surface);
@@ -2173,12 +2404,16 @@ ol.board li.me {
   border-top: 0;
   padding-top: 2px;
 }
-.check-text label {
-  font-weight: 700;
+.check {
+  min-height: 44px;
   cursor: pointer;
 }
-.check-text p {
-  margin-top: 2px;
+.check-text {
+  display: grid;
+  gap: 2px;
+}
+.check-label {
+  font-weight: 700;
 }
 input.switch {
   appearance: none;
@@ -2658,72 +2893,6 @@ dl.facts dd {
 }
 
 /* =====================================================================
-   toast – shown over the speech bubble (below the device, never on the LCD);
-   when the bubble is scrolled out of view it sits at the bottom of the window instead
-   ===================================================================== */
-
-.toast {
-  position: absolute;
-  left: 50%;
-  top: 0;
-  z-index: 30;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: max-content;
-  max-width: 100%;
-  min-height: 3.2em;
-  padding: 8px 16px 8px 8px;
-  border: 2px solid var(--ink);
-  border-radius: var(--r-lg);
-  background: var(--ink);
-  color: var(--paper);
-  box-shadow: var(--shadow-md);
-  font-weight: 700;
-  font-size: 0.97rem;
-  line-height: 1.3;
-  opacity: 0;
-  transform: translate(-50%, 10px) scale(0.97);
-  transition:
-    opacity 0.18s,
-    transform 0.28s var(--ease-spring);
-  pointer-events: none;
-}
-.toast.float {
-  position: fixed;
-  top: auto;
-  bottom: max(16px, calc(env(safe-area-inset-bottom) + 10px));
-  max-width: min(calc(100vw - 24px), 460px);
-}
-.toast.show {
-  opacity: 1;
-  transform: translate(-50%, 0) scale(1);
-}
-.toast-ico {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--r-sm);
-  background: color-mix(in srgb, var(--paper) 16%, transparent);
-}
-.toast-ico.coin,
-.toast-ico.star {
-  color: #f2c14e;
-}
-@media (prefers-color-scheme: dark) {
-  .toast-ico.coin,
-  .toast-ico.star {
-    color: #9a6a06;
-  }
-}
-.toast-ico .ico {
-  width: 20px;
-  height: 20px;
-}
-
-/* =====================================================================
    reduced motion
    ===================================================================== */
 
@@ -2844,10 +3013,6 @@ dl.facts dd {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
-/* the banner already says it: no speech bubble below the device then */
-.play.has-banner .bubble {
-  display: none;
-}
 canvas.portrait {
   image-rendering: pixelated;
 }
@@ -2947,4 +3112,291 @@ dialog h2 {
 }
 dl.facts > div {
   box-shadow: inset 0 0 0 2px var(--line);
+}
+
+/* =====================================================================
+   views: compact sticky header (live mini LCD, title, coins), Mehr list, how-to, shop groups and try-on
+   ===================================================================== */
+
+.view-head {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 78px;
+  padding: 7px 12px;
+  background: var(--surface-2);
+  border-bottom: 2px solid var(--ink);
+}
+[data-layout='wide'] .view-head {
+  top: calc(var(--top-h) + 2px + env(safe-area-inset-top));
+}
+.view-head .mini-screen.live {
+  flex: none;
+  width: 84px;
+  margin: 4px 5px;
+  border-radius: var(--r-sm);
+  box-shadow:
+    0 0 0 4px #3a3f34,
+    0 0 0 5px rgba(0, 0, 0, 0.2);
+}
+.panel[data-view='geraet'] .view-head .mini-screen,
+.panel[data-view='mehr'] .view-head .mini-screen {
+  display: none;
+}
+.view-name {
+  flex: 1;
+  min-width: 0;
+}
+.view-title {
+  margin: 0;
+  font-size: 1.4rem;
+  line-height: 1.1;
+}
+.view-title:focus {
+  outline: none;
+}
+.view-title:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.view-sub {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+.view-sub-money {
+  display: none;
+  align-items: center;
+  gap: 3px;
+  margin-right: 6px;
+  color: var(--fg);
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.view-sub-money .ico {
+  width: 16px;
+  height: 16px;
+  color: var(--gold);
+  align-self: center;
+}
+.view-sub.trying .view-sub-text {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.view-money {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+  padding: 0 9px 0 5px;
+  border: 2px solid var(--ink);
+  border-radius: var(--r-sm);
+  background: var(--gold-soft);
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.view-money .ico {
+  width: 20px;
+  height: 20px;
+  color: var(--gold);
+}
+.view-back {
+  flex: none;
+  padding-left: 6px;
+}
+[data-layout='wide'] .view-back {
+  display: none;
+}
+/* narrow: the back button shows only its arrow (it is labelled), the LCD gets smaller */
+@container panel (max-width: 420px) {
+  .view-head {
+    gap: 8px;
+    padding: 6px 10px;
+  }
+  .view-back {
+    width: 44px;
+    padding: 0;
+  }
+  .view-back-label {
+    display: none;
+  }
+  .view-head .mini-screen.live {
+    width: 68px;
+  }
+  .view-title {
+    font-size: 1.25rem;
+  }
+  /* the coin pill gives its room to the title; the coins show in the line below it */
+  .view-money {
+    display: none;
+  }
+  .view-sub-money {
+    display: inline-flex;
+  }
+}
+
+/* phones: the tab bar replaces the panel tabs */
+[data-layout='phone'] .panel .tabs,
+[data-layout='land'] .panel .tabs {
+  display: none;
+}
+[data-layout='phone'] .panel-body,
+[data-layout='land'] .panel-body {
+  min-height: 0;
+  padding: 14px var(--gutter) 24px;
+}
+[data-layout='phone'] .pane-head,
+[data-layout='land'] .pane-head {
+  margin-bottom: var(--s3);
+}
+
+/* Mehr */
+.more-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.more-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 10px 12px;
+  border-radius: var(--r-lg);
+  background: var(--paper);
+  box-shadow: inset 0 0 0 2px var(--line);
+  text-decoration: none;
+}
+.more-item:hover {
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 2px var(--line-strong);
+}
+.more-item:active {
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+.more-ico {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--sh-a) 30%, var(--paper));
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+.more-ico .ico {
+  width: 24px;
+  height: 24px;
+}
+.more-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+.more-text strong {
+  font-size: 1.02rem;
+}
+.more-chev {
+  color: var(--muted);
+}
+
+/* how to play (next to the device, phone on its side) */
+.howto-title {
+  margin: 0 0 8px;
+  font-size: 1.1rem;
+}
+.howto {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+}
+.howto li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.howto-key {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--key-a);
+  color: var(--key-ink);
+  box-shadow: 0 2px 0 var(--key-lo);
+  font-weight: 700;
+}
+
+/* shop: one group at a time */
+.segmented.shop-kinds {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  width: 100%;
+}
+@container panel (max-width: 460px) {
+  .segmented.shop-kinds {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.seg {
+  min-height: 40px;
+}
+.shop-group {
+  margin-top: var(--s3);
+}
+.shop-lead {
+  margin-bottom: var(--s3);
+}
+button.item-art.try {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+}
+button.item-art.try:hover {
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+.card.item.is-trying {
+  box-shadow: inset 0 0 0 3px var(--accent);
+}
+.try-btn {
+  margin: 2px 4px 0;
+}
+.try-btn.on {
+  background: var(--accent-soft);
+}
+
+/* touch targets ≥ 44 px on phones (and anywhere with a coarse pointer) */
+:is([data-layout='phone'], [data-layout='land']) :is(.btn, .btn.small, .seg, .chip, input[type='text'], select),
+:is([data-layout='phone'], [data-layout='land']) .dialog-close {
+  min-height: 44px;
+}
+:is([data-layout='phone'], [data-layout='land']) .dialog-close {
+  width: 44px;
+  height: 44px;
+  top: 8px;
+  right: 8px;
+}
+@media (pointer: coarse) {
+  .btn,
+  .btn.small,
+  .seg,
+  .chip {
+    min-height: 44px;
+  }
 }

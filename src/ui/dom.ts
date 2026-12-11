@@ -28,26 +28,22 @@ export function button(label: string | Node, onClick: (e: MouseEvent) => void, a
   return b;
 }
 
-let toastTimer = 0;
-/** A short message at the bottom of the screen. The icon is picked from the text unless given. */
-export function toast(msg: string, kind?: IconName): void {
-  const el = document.getElementById('toast');
-  if (!el) return;
-  const ico: IconName =
-    kind ?? (/Münze/.test(msg) ? 'coin' : /Erfolg|geschafft/i.test(msg) ? 'star' : /nicht|fehlgeschlagen|Fehler|ungültig/i.test(msg) ? 'info' : 'check');
-  el.replaceChildren(h('span', { class: `toast-ico ${ico}` }, icon(ico)), h('span', { class: 'toast-text', text: msg }));
-  el.classList.remove('show');
-  // normally over the speech bubble below the device; if that is scrolled away, at the bottom of the window
-  const host = el.parentElement?.getBoundingClientRect();
-  el.classList.toggle('float', !host || host.bottom < 0 || host.top > window.innerHeight - 40);
-  void el.offsetWidth;
-  el.classList.add('show');
-  el.setAttribute('aria-hidden', 'false');
-  clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => {
-    el.classList.remove('show');
-    el.setAttribute('aria-hidden', 'true');
-  }, 3600);
+type Sink = (msg: string, ico: IconName, error: boolean) => void;
+let sink: Sink | null = null;
+const pending: Parameters<Sink>[] = [];
+
+/** Where short messages go (the message line under the device); messages sent before are delivered then. */
+export function setMessageSink(fn: Sink): void {
+  sink = fn;
+  for (const args of pending.splice(0)) fn(...args);
+}
+
+/** A short message in the message line under the device. The icon is picked from the text unless given; errors stay longer. */
+export function toast(msg: string, kind?: IconName, opts: { error?: boolean } = {}): void {
+  const error = opts.error ?? /nicht möglich|nicht erlaubt|fehlgeschlagen|Fehler|ungültig|kein gültig|konnte nicht|nicht geladen|nicht gespeichert/i.test(msg);
+  const ico: IconName = kind ?? (error ? 'alert' : /Münze/.test(msg) ? 'coin' : /Erfolg|geschafft/i.test(msg) ? 'star' : 'check');
+  if (sink) sink(msg, ico, error);
+  else pending.push([msg, ico, error]);
 }
 
 let dialogSeq = 0;

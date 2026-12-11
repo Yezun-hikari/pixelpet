@@ -3,8 +3,10 @@ import { App } from './app.ts';
 import * as A from './game/actions.ts';
 import { goneText } from './game/info.ts';
 import { accountUrl, chipLabel, loginUrl } from './online/account.ts';
-import { button, h } from './ui/dom.ts';
+import { h, setMessageSink } from './ui/dom.ts';
 import { icon, logoMark } from './ui/icons.ts';
+import type { LineState } from './ui/msgline.ts';
+import { Nav } from './ui/nav.ts';
 import { Panel } from './ui/panel.ts';
 import { initShell } from './ui/shell.ts';
 
@@ -12,6 +14,9 @@ initShell();
 
 const app = new App();
 const panel = new Panel(app);
+const line = app.device.line;
+// every short message (coins, purchases, errors …) goes to the message line under the device
+setMessageSink((msg, ico, error) => line.post(msg, error ? 'error' : 'event', ico));
 
 // header: logo, coins, account chip
 const brand = document.querySelector<HTMLAnchorElement>('.topbar .brand')!;
@@ -23,15 +28,13 @@ const chipDot = h('span', { class: 'chip-dot', 'aria-hidden': 'true' });
 const chip = h('a', { class: 'auth-chip', id: 'auth-status' }, h('span', { class: 'chip-avatar' }, icon('user'), chipDot), chipText);
 document.querySelector('.topbar .right')!.append(coins, chip);
 
-// banner below the device (pet gone, daycare)
-const banner = h('div', { class: 'banner', role: 'status' });
-
-// the speech bubble, the banner and short messages (toasts) live below the device, never on top of the LCD
-const toastEl = document.getElementById('toast')!;
-const talk = h('div', { class: 'talk' }, app.device.talk, banner, toastEl);
-const play = h('div', { class: 'play' }, app.device.el, talk);
+// the device view: device + message line (never on top of the LCD)
+const homeTitle = h('h2', { class: 'sr-only', id: 'geraet-title', tabindex: -1, text: 'Gerät' });
+const play = h('section', { class: 'play', 'aria-labelledby': 'geraet-title' }, homeTitle, app.device.el, line.el);
 const root = document.querySelector<HTMLElement>('#app')!;
 root.append(play, panel.el);
+const nav = new Nav(panel, app.device, homeTitle);
+root.append(nav.bar);
 let bannerKey: string | null = null;
 
 let lastCoins = -1;
@@ -62,31 +65,25 @@ function renderHeader(): void {
     chip.title = 'Mit deinem yezun.de-Konto anmelden: Haustier auf allen Geräten, Freunde besuchen';
   }
 
+  // banners (pet gone, daycare, account trouble): compact, in the message line, with their button
   const p = g.pet;
-  // rebuild the banner only when its content changes (keeps keyboard focus on its button)
-  const key = p.stage === 'gone' ? `gone:${goneText(p)}` : g.daycare ? `daycare:${p.name}` : '';
-  if (key === bannerKey) return;
-  bannerKey = key;
-  let content: Node[] = [];
-  if (p.stage === 'gone') {
-    content = [
-      h('span', { class: 'banner-ico' }, icon('star')),
-      h('p', { text: goneText(p) }),
-      button('Neues Ei', () => app.newEgg(), { class: 'btn primary' }),
-    ];
-  } else if (g.daycare) {
-    content = [h('span', { class: 'banner-ico' }, icon('pause')), h('p', { text: `${p.name} ist in der Tagesstätte.` }), button('Abholen', () => app.act(A.setDaycare(app.g, false)), { class: 'btn primary' })];
+  let b: LineState | null = null;
+  if (p.stage === 'gone') b = { text: goneText(p), icon: 'star', action: { label: 'Neues Ei', run: () => app.newEgg() }, key: `gone:${p.id}` };
+  else if (g.daycare) b = { text: `${p.name} ist in der Tagesstätte.`, icon: 'pause', action: { label: 'Abholen', run: () => app.act(A.setDaycare(app.g, false)) }, key: 'daycare' };
+  else if (app.sync.cloudError && s.status === 'active') b = { text: 'Speichern im Konto klappt gerade nicht – wird wiederholt.', icon: 'alert', key: 'cloud' };
+  const key = b ? `${b.key}|${b.text}` : '';
+  if (key !== bannerKey) {
+    bannerKey = key;
+    line.setBanner(b);
   }
-  banner.replaceChildren(...content);
-  banner.hidden = content.length === 0;
-  play.classList.toggle('has-banner', content.length > 0);
+  nav.update(app.proposals.length);
 }
 
 app.onChange(() => renderHeader());
 app.start();
 renderHeader();
 
-if (import.meta.env.DEV) (window as unknown as { __pixelpet: unknown }).__pixelpet = { app, panel };
+if (import.meta.env.DEV) (window as unknown as { __pixelpet: unknown }).__pixelpet = { app, panel, nav };
 
 // Service workers are refused in sandboxed frames (e.g. a preview); the game works without one.
 try {

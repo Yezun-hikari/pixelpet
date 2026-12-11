@@ -14,6 +14,7 @@ import type { Game } from '../game/types.ts';
 import { GAMES, type MiniGame, type Result } from '../minigames/games.ts';
 import { h } from './dom.ts';
 import { icon } from './icons.ts';
+import { MessageLine, type LineState } from './msgline.ts';
 import { haptic, sfx } from './sound.ts';
 import { BEZEL, EGG_PATH, ICONS_BOTTOM, ICONS_TOP, KEY_HIT, KEYS, LCD, place, SEAM_PATH, VIEW, WORDMARK } from './shell-geometry.ts';
 
@@ -51,8 +52,8 @@ const KEY_INFO: Record<Key, { cap: string; label: string }> = {
 };
 const IDLE_MS = 125;
 const COACH_KEY = 'pixelpet-coach';
-const COACH_TEXT = 'So geht’s: A wählt ein Symbol, B bestätigt, C geht zurück. Oder tippe ein Symbol direkt an.';
-const IDLE_HINT = 'A wählt ein Symbol, B bestätigt, C geht zurück – C ohne Auswahl zeigt die Uhr.';
+/** First start: the short how-to in the message line (the keys pulse as well). */
+const COACH_LINE: LineState = { text: 'Tipp: A wählen · B OK · C zurück', icon: 'info', hint: 'oder ein Symbol antippen' };
 
 interface MenuItem extends MenuEntry {
   run: () => void;
@@ -72,10 +73,15 @@ export class Device {
   private readonly icons = new Map<IconId, HTMLButtonElement>();
   private readonly keys = new Map<Key, HTMLButtonElement>();
   private readonly keyDownAt = new Map<Key, number>();
-  private readonly bubble: HTMLElement;
-  /** The speech bubble; placed by the page (below the device, or next to it in landscape). */
-  readonly talk: HTMLElement;
-  private readonly msg: HTMLElement;
+  /** The message line; placed by the page (under the device, or next to it in landscape). */
+  readonly line = new MessageLine();
+  /**
+   * Keyboard shortcuts (arrows, 1/2/3, Enter, Escape) only while the device is the active view;
+   * set by the page navigation (off while a subpage covers the device on phones).
+   */
+  keysActive = true;
+  /** The rules of the running minigame, shown in the message line while it runs. */
+  private gameHelp = '';
   private selected = -1;
   private mode: Mode = { kind: 'room' };
   private anim: Anim | null = null;
@@ -83,14 +89,10 @@ export class Device {
   private raf = 0;
   private iconState = '';
   private dirty = true;
-  private saidAt = 0;
-  private idleAt = 0;
 
   constructor(private readonly host: DeviceHost) {
     this.canvas = h('canvas', { class: 'lcd', role: 'img', 'aria-label': 'Bildschirm des Haustiers' });
     this.lcd = new Lcd(this.canvas, 8);
-    this.msg = h('p', { class: 'bubble-text idle', text: IDLE_HINT });
-    this.bubble = h('div', { class: 'bubble', role: 'status', 'aria-live': 'polite' }, this.msg);
 
     const iconRow = (ids: IconId[], pos: string) => {
       const row = h('div', { class: `icon-row ${pos}` });
@@ -174,20 +176,16 @@ export class Device {
       bottom,
       h('div', { class: 'keys', role: 'group', 'aria-label': 'Tasten A, B und C' }, key('a'), key('b'), key('c')),
     );
-    this.talk = this.bubble;
 
-    // first visit: the keys pulse and the bubble explains them, until the first use
+    // first visit: the keys pulse and the message line explains them, until the first use
     try {
-      if (!localStorage.getItem(COACH_KEY)) {
-        this.el.classList.add('coach');
-        this.say(COACH_TEXT);
-      }
+      if (!localStorage.getItem(COACH_KEY)) this.el.classList.add('coach');
     } catch {
       /* storage blocked */
     }
 
     window.addEventListener('keydown', (e) => {
-      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (!this.keysActive || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
       if (e.target instanceof Element && e.target.closest('[role="tablist"], [role="radiogroup"]')) return;
       if (document.querySelector('dialog[open]')) return;
@@ -235,15 +233,10 @@ export class Device {
     cancelAnimationFrame(this.raf);
   }
 
+  /** Short feedback of the device in the message line (replaced by the next one, back to the default after a few seconds). */
   say(text: string): void {
     this.touch();
-    this.saidAt = text ? Date.now() : 0;
-    this.msg.textContent = text || IDLE_HINT;
-    this.msg.classList.toggle('idle', !text);
-    // restart the little pop-in animation
-    this.bubble.classList.remove('pop');
-    void this.bubble.offsetWidth;
-    this.bubble.classList.add('pop');
+    this.line.post(text, 'say');
   }
 
   animate(kind: AnimKind, item?: string, extra: Pick<Anim, 'look' | 'partner'> = {}): void {
@@ -332,14 +325,15 @@ export class Device {
     if (k === 'a') {
       this.selected = (this.selected + 1) % ICON_ORDER.length;
       this.paintIcons();
-      this.say(ICON_LABEL[ICON_ORDER[this.selected]]);
+      // the message line shows "<icon>: B bestätigt" right away (older device chatter makes room)
+      this.line.dropSay();
     } else if (k === 'b') {
       if (this.selected >= 0) this.activate(ICON_ORDER[this.selected]);
       else {
         // nothing chosen yet: start with the first icon
         this.selected = 0;
         this.paintIcons();
-        this.say(`${ICON_LABEL[ICON_ORDER[0]]} – B bestätigt, A wählt das nächste Symbol.`);
+        this.line.dropSay();
       }
     } else if (this.selected >= 0) {
       this.selected = -1;
@@ -407,7 +401,7 @@ export class Device {
           label: info.lcd,
           run: () => {
             if (!this.host.startGame()) return;
-            this.say(info.help);
+            this.gameHelp = info.help;
             this.mode = { kind: 'game', game: info.create(Date.now()) };
           },
         }));
@@ -495,6 +489,13 @@ export class Device {
     const lcd = this.lcd;
     const m = this.mode;
     let dark = false;
+    // hidden behind a subpage (phones): only the message line and the icons keep up; a running game goes on
+    if (m.kind !== 'game' && this.el.offsetWidth === 0) {
+      if (this.anim && now - this.anim.start > ANIM_MS[this.anim.kind]) this.anim = null;
+      this.paintState(g);
+      this.line.setDevice(this.lineState(g, true));
+      return;
+    }
 
     if (m.kind === 'menu') {
       drawMenu(lcd, m.items, m.index, now);
@@ -511,19 +512,32 @@ export class Device {
     }
     lcd.flush(dark);
     this.paintState(g);
-    this.idleLine(g, now);
+    this.line.setDevice(this.lineState(g));
   }
 
-  /** Without fresh news (12 s), the bubble quietly shows what the pet needs next. */
-  private idleLine(g: Game, now: number): void {
-    if (now - this.idleAt < 1000 || Date.now() - this.saidAt < 12_000 || this.el.classList.contains('coach')) return;
-    this.idleAt = now;
-    // mostly what the pet needs; every third slot of 8 s the controls (incl. the clock on C)
-    const text = (this.selected >= 0 && this.mode.kind === 'room') || Math.floor(now / 8000) % 3 === 2 ? '' : nextNeed(g.pet, g);
-    const line = text || IDLE_HINT;
-    if (this.msg.textContent === line && this.msg.classList.contains('idle')) return;
-    this.msg.textContent = line;
-    this.msg.classList.add('idle');
+  /** The default of the message line: first-start tip, controls of the current screen, or what the pet needs. */
+  private lineState(g: Game, hidden = false): LineState {
+    const m = this.mode;
+    // behind a subpage the keys are out of sight: only what the pet needs
+    if (hidden) return this.needState(g);
+    if (this.el.classList.contains('coach')) return COACH_LINE;
+    if (m.kind === 'game') return { text: this.gameHelp || 'Minispiel', icon: 'play', hint: 'C: Ende' };
+    if (m.kind === 'menu') return { text: 'A: weiter · B: OK', icon: 'info', hint: 'C: zurück' };
+    if (m.kind === 'status') return { text: 'A oder B: blättern', icon: 'status', hint: 'C: zurück' };
+    if (m.kind === 'clock') return { text: 'Die Uhr', icon: 'info', hint: 'C: zurück' };
+    const call = calling(g);
+    if (this.selected >= 0 && !call) {
+      const id = ICON_ORDER[this.selected];
+      return { text: `${ICON_LABEL[id]}: B bestätigt`, icon: id, hint: 'C: zurück' };
+    }
+    return this.needState(g, true);
+  }
+
+  private needState(g: Game, keys = false): LineState {
+    const call = calling(g);
+    const need = nextNeed(g.pet, g);
+    const fine = !call && hatched(g.pet) && !g.daycare && need.endsWith('rundum zufrieden.');
+    return { text: need, icon: call ? 'call' : fine ? 'heart' : 'info', hint: fine && keys ? 'C: Uhr' : undefined };
   }
 }
 
@@ -574,6 +588,28 @@ export function miniLcd(look: Look, scale = 4): { el: HTMLElement; stop: () => v
   minis.add(entry);
   if (!miniRaf) miniRaf = requestAnimationFrame(miniLoop);
   return { el, stop: () => minis.delete(entry) };
+}
+
+/** A small LCD of the own pet whose look can change (subpage header, try-on); shares the throttled loop. */
+export function liveLcd(getLook: () => Look, scale = 4): { el: HTMLElement; canvas: HTMLCanvasElement; refresh: () => void } {
+  const canvas = h('canvas', { class: 'lcd mini', role: 'img', 'aria-label': 'Dein Haustier' });
+  const el = h('div', { class: 'mini-screen live' }, canvas, h('div', { class: 'glass', 'aria-hidden': 'true' }));
+  const lcd = new Lcd(canvas, scale);
+  const st = newSceneState();
+  const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let lastKey = '';
+  const draw = (now: number) => {
+    const look = getLook();
+    const key = `${look.form}|${look.hat}|${look.bg}|${look.senior}`;
+    if (still && key === lastKey) return;
+    lastKey = key;
+    drawVisit(lcd, look, st, now);
+    lcd.flush(false);
+  };
+  draw(Date.now());
+  minis.add({ canvas, draw, seen: false });
+  if (!miniRaf) miniRaf = requestAnimationFrame(miniLoop);
+  return { el, canvas, refresh: () => draw(Date.now()) };
 }
 
 export function itemIcon(id: string, scale = 4): HTMLCanvasElement | null {
