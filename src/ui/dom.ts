@@ -47,6 +47,20 @@ export function toast(msg: string, kind?: IconName, opts: { error?: boolean } = 
 }
 
 let dialogSeq = 0;
+/** Cancel functions of the open dialogs that may be cancelled. */
+const cancels = new Set<() => void>();
+let focusFallback: (() => void) | null = null;
+
+/** Cancel every open dialog (navigation away from the page it belongs to). Dialogs that need a choice stay. */
+export function closeDialogs(): void {
+  for (const c of [...cancels]) c();
+}
+
+/** Where the focus goes when a dialog closes and the element that opened it is gone or hidden. */
+export function setFocusFallback(fn: () => void): void {
+  focusFallback = fn;
+}
+
 /** A modal dialog; resolves with the value passed to close(). */
 export function modal<T>(
   build: (close: (v: T) => void) => (Node | null | false)[],
@@ -54,14 +68,22 @@ export function modal<T>(
 ): Promise<T> {
   return new Promise((resolve) => {
     const dlg = h('dialog', { class: opts.wide ? 'dialog wide' : 'dialog' });
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     let done = false;
+    const cancel = () => close(opts.onCancel);
     const close = (v: T) => {
       if (done) return;
       done = true;
+      cancels.delete(cancel);
       dlg.close();
       dlg.remove();
+      // the opener may have been hidden meanwhile (another view): focus the current view instead of the page body
+      const visible = !!opener && opener.isConnected && opener.getClientRects().length > 0;
+      if (!visible) focusFallback?.();
+      else if (document.activeElement === document.body || document.activeElement === null) opener.focus({ preventScroll: true });
       resolve(v);
     };
+    if (!opts.explicit) cancels.add(cancel);
     const body = h('div', { class: 'dialog-body' });
     body.append(...build(close).filter((n): n is Node => !!n));
     const title = body.querySelector('h2');

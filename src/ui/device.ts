@@ -5,7 +5,7 @@
  */
 import { H, Lcd, spriteCanvas, W } from '../art/lcd.ts';
 import { drawClock, drawMenu, drawStatus, lcdText, menuRowAt, STATUS_PAGES, type MenuEntry } from '../art/screens.ts';
-import { drawVisit, ANIM_MS, drawRoom, newSceneState, type Anim, type AnimKind, type Look } from '../art/scene.ts';
+import { drawVisit, ANIM_MS, drawBackground, drawPetAt, drawRoom, GROUND, newSceneState, petBounds, petSize, type Anim, type AnimKind, type Look } from '../art/scene.ts';
 import { FOOD, TOY } from '../art/sprites.ts';
 import { ITEM } from '../game/rules.ts';
 import { calling, nextNeed } from '../game/info.ts';
@@ -82,6 +82,8 @@ export class Device {
   keysActive = true;
   /** The rules of the running minigame, shown in the message line while it runs. */
   private gameHelp = '';
+  /** Try-on from the shop, shown on the LCD where the device is visible next to the shop (wide, landscape). */
+  private preview: Partial<Pick<Game, 'hat' | 'bg'>> | null = null;
   private selected = -1;
   private mode: Mode = { kind: 'room' };
   private anim: Anim | null = null;
@@ -197,6 +199,7 @@ export class Device {
       if (!e.repeat) this.press(k, true);
     });
     window.addEventListener('keyup', (e) => {
+      if (!this.keysActive || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
       const map: Record<string, Key> = { ArrowLeft: 'a', ArrowRight: 'b', '1': 'a', '2': 'b', '3': 'c', Escape: 'c', Backspace: 'c', Enter: 'b' };
       const k = map[e.key];
@@ -215,13 +218,30 @@ export class Device {
       this.raf = requestAnimationFrame(loop);
       if (document.hidden) return;
       const now = performance.timeOrigin + t;
-      const busy = this.mode.kind === 'game' || this.anim !== null;
+      this.syncPause(now);
+      const busy = (this.mode.kind === 'game' && this.el.offsetWidth > 0) || this.anim !== null;
       if (!busy && !this.dirty && now - last < IDLE_MS) return;
       last = now;
       this.dirty = false;
       this.draw(now);
     };
     this.raf = requestAnimationFrame(loop);
+    // a game must not run on while the tab is in the background
+    document.addEventListener('visibilitychange', () => this.syncPause(Date.now()));
+  }
+
+  /**
+   * A minigame only runs while the player can see and play it: it pauses behind a subpage (phones),
+   * in a background tab or under a dialog, and continues with a short 3-2-1 afterwards.
+   */
+  private syncPause(now: number): void {
+    const m = this.mode;
+    if (m.kind !== 'game') return;
+    const hold = !this.keysActive || document.hidden || this.el.offsetWidth === 0 || document.querySelector('dialog[open]') !== null;
+    if (hold) {
+      if (!m.game.paused) this.touch();
+      m.game.pause(now);
+    } else if (m.game.paused) m.game.resume(now);
   }
 
   /** Redraw on the next frame (input, new message, new animation). */
@@ -241,6 +261,12 @@ export class Device {
 
   animate(kind: AnimKind, item?: string, extra: Pick<Anim, 'look' | 'partner'> = {}): void {
     this.anim = { kind, start: Date.now(), item, ...extra };
+  }
+
+  /** Show a hat / background on the LCD without wearing it (null: the real look again). */
+  setPreview(p: Partial<Pick<Game, 'hat' | 'bg'>> | null): void {
+    this.preview = p;
+    this.touch();
   }
 
   get playing(): boolean {
@@ -402,6 +428,7 @@ export class Device {
           run: () => {
             if (!this.host.startGame()) return;
             this.gameHelp = info.help;
+            this.line.dropSays();
             this.mode = { kind: 'game', game: info.create(Date.now()) };
           },
         }));
@@ -489,8 +516,8 @@ export class Device {
     const lcd = this.lcd;
     const m = this.mode;
     let dark = false;
-    // hidden behind a subpage (phones): only the message line and the icons keep up; a running game goes on
-    if (m.kind !== 'game' && this.el.offsetWidth === 0) {
+    // hidden behind a subpage (phones): only the message line and the icons keep up (a running game is paused)
+    if (this.el.offsetWidth === 0) {
       if (this.anim && now - this.anim.start > ANIM_MS[this.anim.kind]) this.anim = null;
       this.paintState(g);
       this.line.setDevice(this.lineState(g, true));
@@ -507,7 +534,7 @@ export class Device {
       m.game.frame(lcd, now, this.look(g));
       this.checkGame();
     } else {
-      dark = drawRoom(lcd, g, this.scene, this.anim, now).dark;
+      dark = drawRoom(lcd, this.preview ? { ...g, ...this.preview } : g, this.scene, this.anim, now).dark;
       if (this.anim && now - this.anim.start > ANIM_MS[this.anim.kind]) this.anim = null;
     }
     lcd.flush(dark);
@@ -519,9 +546,9 @@ export class Device {
   private lineState(g: Game, hidden = false): LineState {
     const m = this.mode;
     // behind a subpage the keys are out of sight: only what the pet needs
-    if (hidden) return this.needState(g);
+    if (hidden) return m.kind === 'game' ? { text: 'Spiel pausiert', icon: 'play', hint: 'geht beim Gerät weiter' } : this.needState(g);
     if (this.el.classList.contains('coach')) return COACH_LINE;
-    if (m.kind === 'game') return { text: this.gameHelp || 'Minispiel', icon: 'play', hint: 'C: Ende' };
+    if (m.kind === 'game') return m.game.paused ? { text: 'Spiel pausiert', icon: 'play', hint: 'C: Ende' } : { text: this.gameHelp || 'Minispiel', icon: 'play', hint: 'C: Ende' };
     if (m.kind === 'menu') return { text: 'A: weiter · B: OK', icon: 'info', hint: 'C: zurück' };
     if (m.kind === 'status') return { text: 'A oder B: blättern', icon: 'status', hint: 'C: zurück' };
     if (m.kind === 'clock') return { text: 'Die Uhr', icon: 'info', hint: 'C: zurück' };
@@ -590,26 +617,62 @@ export function miniLcd(look: Look, scale = 4): { el: HTMLElement; stop: () => v
   return { el, stop: () => minis.delete(entry) };
 }
 
-/** A small LCD of the own pet whose look can change (subpage header, try-on); shares the throttled loop. */
-export function liveLcd(getLook: () => Look, scale = 4): { el: HTMLElement; canvas: HTMLCanvasElement; refresh: () => void } {
+/**
+ * A close-up of the own pet (subpage header on phones, try-on in the shop): a crop of the LCD around the pet,
+ * background included, drawn at a whole-number scale so hats stay readable. Shares the throttled loop.
+ */
+export function closeUp(getLook: () => Look, targetH = 96): { el: HTMLElement; canvas: HTMLCanvasElement; refresh: () => void } {
   const canvas = h('canvas', { class: 'lcd mini', role: 'img', 'aria-label': 'Dein Haustier' });
-  const el = h('div', { class: 'mini-screen live' }, canvas, h('div', { class: 'glass', 'aria-hidden': 'true' }));
-  const lcd = new Lcd(canvas, scale);
-  const st = newSceneState();
+  const el = h('div', { class: 'mini-screen live closeup' }, canvas, h('div', { class: 'glass', 'aria-hidden': 'true' }));
+  const full = new Lcd(document.createElement('canvas'), 1);
+  let out: Lcd | null = null;
+  let dims = '';
   const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   let lastKey = '';
   const draw = (now: number) => {
     const look = getLook();
-    const key = `${look.form}|${look.hat}|${look.bg}|${look.senior}`;
-    if (still && key === lastKey) return;
+    const frame = still ? 'idle0' : now % 4200 < 160 ? 'blink' : Math.floor(now / 700) % 2 ? 'idle1' : 'idle0';
+    const key = `${look.form}|${look.hat}|${look.bg}|${look.senior}|${frame}|${look.bg && !still ? Math.floor(now / 250) : ''}`;
+    if (key === lastKey) return;
     lastKey = key;
-    drawVisit(lcd, look, st, now);
-    lcd.flush(false);
+    // the crop: the pet with a little room around it, 4:3, at least a third of the screen
+    const b = petBounds(look, 'idle0');
+    const ch = Math.min(H, Math.max(20, b.h + 7));
+    const cw = Math.min(W, Math.round((ch * 4) / 3));
+    if (dims !== `${cw}x${ch}`) {
+      dims = `${cw}x${ch}`;
+      // a whole number of screen pixels per LCD pixel, close to the wanted height
+      let css = Math.max(2, Math.ceil(targetH / ch));
+      if (css > 2 && ch * css > targetH * 1.3) css--;
+      const dpr = Math.min(3, Math.max(1, Math.ceil(window.devicePixelRatio || 1)));
+      out = new Lcd(canvas, css * dpr, cw, ch);
+      canvas.style.width = `${cw * css}px`;
+      canvas.style.height = `${ch * css}px`;
+    }
+    full.clear();
+    drawBackground(full, look.bg, still ? 0 : now);
+    const cx = W / 2;
+    const sw = Math.round(petSize(look.form).w * 0.7);
+    for (let i = 0; i < sw; i++) full.px(Math.round(cx - sw / 2) + i, GROUND + 1, 2);
+    drawPetAt(full, look, cx, GROUND, frame, false);
+    const x0 = Math.round(cx - cw / 2);
+    const y0 = Math.max(0, Math.min(H - ch, GROUND + 3 - ch));
+    const o = out!;
+    o.clear();
+    for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) o.px(x, y, full.get(x0 + x, y0 + y));
+    o.flush(false);
   };
   draw(Date.now());
   minis.add({ canvas, draw, seen: false });
   if (!miniRaf) miniRaf = requestAnimationFrame(miniLoop);
-  return { el, canvas, refresh: () => draw(Date.now()) };
+  return {
+    el,
+    canvas,
+    refresh: () => {
+      lastKey = '';
+      draw(Date.now());
+    },
+  };
 }
 
 export function itemIcon(id: string, scale = 4): HTMLCanvasElement | null {

@@ -3,7 +3,7 @@ import { FORM_IDS } from '../game/rules.ts';
 import type { FormId } from '../game/types.ts';
 import { textWidth } from '../art/lcd.ts';
 import type { Lcd } from '../art/lcd.ts';
-import { GAMES, TEXT_MAX } from './games.ts';
+import { GAMES, RESUME_MS, TEXT_MAX } from './games.ts';
 
 /** A drawing stand-in: the games only need the LCD calls to exist. */
 const lcd = new Proxy({}, { get: () => () => 0 }) as unknown as Lcd;
@@ -76,5 +76,44 @@ describe('minigames', () => {
     expect(g.result).toBeNull();
     g.press('a', true, 1000);
     expect(g.result).toEqual({ won: true, coins: 4 });
+  });
+
+  it('pause stops the clock and resume continues after the 3-2-1', () => {
+    const look = { form: 'pip' as FormId, hat: null, bg: null, senior: false };
+    const g = GAMES[2].create(0); // Sternenfang: 25 s against the clock
+    const s = g as unknown as { phase: string; end: number };
+    let now = 0;
+    g.press('a', true, now);
+    g.press('a', false, now);
+    for (; s.phase !== 'play'; now += 50) g.frame(lcd, now, look);
+    const playAt = now;
+    g.pause(now);
+    expect(g.paused).toBe(true);
+    // a long time out of sight: the game does not run out, input is ignored
+    for (let i = 0; i < 100; i++, now += 1000) g.frame(lcd, now, look);
+    g.press('b', true, now);
+    expect(g.over).toBe(false);
+    g.resume(now);
+    expect(g.paused).toBe(true); // the 3-2-1 first
+    now += RESUME_MS - 10;
+    g.frame(lcd, now, look);
+    expect(g.paused).toBe(true);
+    now += 20;
+    g.frame(lcd, now, look);
+    expect(g.paused).toBe(false);
+    // the remaining play time is the full 25 s minus what was played before the pause
+    for (; !g.over && now < playAt + 200_000; now += 50) g.frame(lcd, now, look);
+    expect(g.over).toBe(true);
+    const played = now - playAt - 100_000 - RESUME_MS;
+    expect(played).toBeGreaterThanOrEqual(25_000 - 100);
+    expect(played).toBeLessThanOrEqual(25_000 + 200);
+    expect(s.end).toBeGreaterThan(0);
+  });
+
+  it('pausing before play needs no countdown', () => {
+    const g = GAMES[0].create(0);
+    g.pause(10);
+    g.resume(5000);
+    expect(g.paused).toBe(false);
   });
 });

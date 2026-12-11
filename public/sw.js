@@ -2,7 +2,7 @@
 // Pages (navigation, index.html): network first, so new versions arrive right away; offline the cached copy.
 // Other same-origin assets (hashed by Vite): cache first. Only successful responses are cached.
 // Supabase and other foreign origins are never touched.
-const CACHE = 'pixelpet-v5';
+const CACHE = 'pixelpet-v6';
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => {

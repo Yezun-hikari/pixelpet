@@ -5,7 +5,7 @@
  * Wide screens: device and panel side by side, the panel's own tabs choose the section (hash replaced, no history).
  */
 import type { Device } from './device.ts';
-import { h } from './dom.ts';
+import { closeDialogs, h } from './dom.ts';
 import { icon, type IconName } from './icons.ts';
 import { MORE, TABS, type Panel, type Tab, type View } from './panel.ts';
 
@@ -25,19 +25,21 @@ const BAR: { route: Route; label: string; icon: IconName }[] = [
   { route: 'mehr', label: 'Mehr', icon: 'mehr' },
 ];
 
-/** The route in the URL; anything else (no hash, #geraet, the skip link's #app) is the device view. */
-function readHash(): Route {
-  let raw = '';
+function rawHash(): string {
   try {
-    raw = decodeURIComponent(location.hash.replace(/^#/, ''));
+    return decodeURIComponent(location.hash.replace(/^#/, ''));
   } catch {
-    /* malformed escape: device view */
+    return '?'; // malformed escape
   }
+}
+/** The route in the URL; anything else (no hash, #geraet, the skip link's #app, #quatsch) is the device view. */
+function readHash(): Route {
+  const raw = rawHash();
   return ROUTES.has(raw) ? (raw as Route) : '';
 }
 
 const url = (r: Route) => `${location.pathname}${location.search}${r ? `#${r}` : ''}`;
-/** 1 while a view opened from the device sits on top of it in the history, else 0. */
+/** How many subpage entries sit on top of the device entry in the history (0 on the device). */
 const depth = (): number => (history.state as { pp?: number } | null)?.pp ?? 0;
 
 export class Nav {
@@ -48,6 +50,12 @@ export class Nav {
   private readonly badge: HTMLElement;
   private readonly wide = matchMedia(WIDE);
   private readonly land = matchMedia(LAND);
+  /** history.back() is on its way (popstate pending); a route chosen meanwhile is applied afterwards. */
+  private backing = false;
+  private after: Route | null = null;
+  private backTimer = 0;
+  /** Depth of the entry shown now (to number entries the browser adds by itself, e.g. a typed #laden). */
+  private depthNow = 0;
 
   constructor(
     private readonly panel: Panel,
@@ -75,7 +83,7 @@ export class Nav {
 
     panel.onNavigate = (v: View) => this.go(v === 'geraet' ? '' : v);
 
-    window.addEventListener('popstate', () => this.apply(readHash(), true));
+    window.addEventListener('popstate', () => this.popped());
     const relayout = () => {
       this.setLayout();
       this.apply(this.route, false);
@@ -85,7 +93,7 @@ export class Nav {
 
     // phones: Escape closes a subpage (the device keys are off while one is open)
     window.addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape' || this.layout === 'wide' || this.route === '' || e.defaultPrevented) return;
+      if (e.key !== 'Escape' || this.layout !== 'phone' || this.route === '' || e.defaultPrevented) return;
       if (document.querySelector('dialog[open]')) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
       e.preventDefault();
@@ -98,12 +106,40 @@ export class Nav {
     if (start && depth() === 0) {
       history.replaceState({ pp: 0 }, '', url(''));
       history.pushState({ pp: 1 }, '', url(start));
-    }
+    } else if (!start && location.hash && rawHash() !== 'app') history.replaceState({ pp: 0 }, '', url(''));
+    this.depthNow = depth();
     this.apply(start, false);
+  }
+
+  /** Back / forward, or a hash typed or linked by hand (the browser adds an entry without our state). */
+  private popped(): void {
+    const route = readHash();
+    // an open dialog belongs to the page being left: it is cancelled, never left open over another view
+    closeDialogs();
+    if (history.state === null) {
+      const raw = rawHash();
+      const pp = route ? this.depthNow + 1 : 0;
+      // unknown hashes (#quatsch) are cleaned up; the skip link's #app keeps its jump
+      history.replaceState({ pp }, '', raw === 'app' ? location.href : url(route));
+    }
+    this.depthNow = depth();
+    const after = this.after;
+    const wasBacking = this.backing;
+    this.backing = false;
+    this.after = null;
+    clearTimeout(this.backTimer);
+    this.apply(route, after === null || after === route);
+    // a tab chosen while going back: now that the device entry is reached
+    if (wasBacking && after !== null && after !== route) this.go(after);
   }
 
   /** Open a view (from the tab bar, the panel tabs, the Mehr list or a link inside a view). */
   go(route: Route): void {
+    if (this.backing) {
+      // history.back() has not landed yet: remember the last choice
+      this.after = route;
+      return;
+    }
     if (route === this.route) {
       this.focus();
       return;
@@ -111,22 +147,37 @@ export class Nav {
     if (this.layout === 'wide') {
       // side by side: the panel tabs keep the focus (tab pattern), the URL follows without history entries
       history.replaceState({ pp: 0 }, '', url(route));
+      this.depthNow = 0;
       this.apply(route, false);
       return;
     }
     if (route === '') {
       // back to the device: undo the subpage entry, so the history stays short (popstate shows the device)
       if (depth() >= 1) {
-        history.back();
+        this.backing = true;
+        history.go(-depth());
+        // no popstate (e.g. the entry was lost): apply directly
+        this.backTimer = window.setTimeout(() => {
+          if (!this.backing) return;
+          this.backing = false;
+          const after = this.after;
+          this.after = null;
+          history.replaceState({ pp: 0 }, '', url(''));
+          this.depthNow = 0;
+          this.apply('', true);
+          if (after !== null && after !== '') this.go(after);
+        }, 600);
         return;
       }
       history.replaceState({ pp: 0 }, '', url(''));
+      this.depthNow = 0;
       this.apply('', true);
       return;
     }
     // from the device: a new entry; between subpages: replace it (back always returns to the device)
-    if (depth() >= 1) history.replaceState({ pp: 1 }, '', url(route));
+    if (depth() >= 1) history.replaceState({ pp: depth() }, '', url(route));
     else history.pushState({ pp: 1 }, '', url(route));
+    this.depthNow = depth();
     this.apply(route, true);
   }
 
@@ -158,7 +209,7 @@ export class Nav {
     const v = this.panelView(route);
     if (this.panel.current !== v) this.panel.show(v);
     // device shortcuts only while the device is the active view (always on wide screens)
-    this.device.keysActive = this.layout === 'wide' || route === '';
+    this.device.keysActive = this.layout !== 'phone' || route === '';
     const active: Route = MORE.some((m) => m.id === route) ? 'mehr' : route;
     for (const [r, a] of this.links) {
       if (r === active) a.setAttribute('aria-current', 'page');
@@ -167,7 +218,8 @@ export class Nav {
     if (focus) this.focus();
   }
 
-  private focus(): void {
+  /** Focus the heading of the view shown now (e.g. after a dialog whose opener is gone or hidden). */
+  focus(): void {
     if (this.route === '' && this.layout !== 'wide') this.homeTitle.focus({ preventScroll: true });
     else this.panel.focusTitle();
   }

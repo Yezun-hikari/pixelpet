@@ -3,7 +3,7 @@ import { App } from './app.ts';
 import * as A from './game/actions.ts';
 import { goneText } from './game/info.ts';
 import { accountUrl, chipLabel, loginUrl } from './online/account.ts';
-import { h, setMessageSink } from './ui/dom.ts';
+import { h, setFocusFallback, setMessageSink } from './ui/dom.ts';
 import { icon, logoMark } from './ui/icons.ts';
 import type { LineState } from './ui/msgline.ts';
 import { Nav } from './ui/nav.ts';
@@ -27,6 +27,9 @@ const chipText = h('span', { class: 'chip-text' });
 const chipDot = h('span', { class: 'chip-dot', 'aria-hidden': 'true' });
 const chip = h('a', { class: 'auth-chip', id: 'auth-status' }, h('span', { class: 'chip-avatar' }, icon('user'), chipDot), chipText);
 document.querySelector('.topbar .right')!.append(coins, chip);
+// phone subpages hide the top bar: a compact copy of the account chip sits in the view header
+const chip2 = h('a', { class: 'auth-chip compact' }, h('span', { class: 'chip-avatar' }, icon('user'), h('span', { class: 'chip-dot', 'aria-hidden': 'true' })));
+panel.headTools.append(chip2);
 
 // the device view: device + message line (never on top of the LCD)
 const homeTitle = h('h2', { class: 'sr-only', id: 'geraet-title', tabindex: -1, text: 'Gerät' });
@@ -35,6 +38,13 @@ const root = document.querySelector<HTMLElement>('#app')!;
 root.append(play, panel.el);
 const nav = new Nav(panel, app.device, homeTitle);
 root.append(nav.bar);
+// a dialog whose opener is hidden now (other view) hands the focus to the current view's heading
+setFocusFallback(() => nav.focus());
+// after "Neues Ei" / "Abholen" the device is what matters (on phones' subpages: the view heading)
+line.onActionDone = () => {
+  if (app.device.el.offsetWidth > 0) homeTitle.focus({ preventScroll: true });
+  else nav.focus();
+};
 let bannerKey: string | null = null;
 
 let lastCoins = -1;
@@ -64,6 +74,14 @@ function renderHeader(): void {
     chip.href = loginUrl();
     chip.title = 'Mit deinem yezun.de-Konto anmelden: Haustier auf allen Geräten, Freunde besuchen';
   }
+
+  chip2.dataset.status = chip.dataset.status;
+  chip2.title = chip.title;
+  chip2.setAttribute('aria-label', `Konto: ${chipText.textContent}`);
+  if (chip.hasAttribute('href')) chip2.setAttribute('href', chip.getAttribute('href')!);
+  else chip2.removeAttribute('href');
+  if (!chip2.hasAttribute('href')) chip2.setAttribute('role', 'img');
+  else chip2.removeAttribute('role');
 
   // banners (pet gone, daycare, account trouble): compact, in the message line, with their button
   const p = g.pet;

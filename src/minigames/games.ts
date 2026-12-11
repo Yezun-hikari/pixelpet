@@ -23,6 +23,14 @@ export interface MiniGame {
   result: Result | null;
   /** True while the result screen is shown (the outcome is known, the player has not left yet). */
   readonly over: boolean;
+  /**
+   * Freeze the game (the device is out of sight): its clock stops, input is ignored and "PAUSE" is shown.
+   * `resume` continues after a short 3-2-1 (only during play); the paused time does not count.
+   */
+  pause(now: number): void;
+  resume(now: number): void;
+  /** True from `pause` until play continues (including the 3-2-1 after `resume`). */
+  readonly paused: boolean;
 }
 
 export interface GameInfo {
@@ -35,6 +43,8 @@ export interface GameInfo {
 
 const GROUND = 44;
 const COUNT_MS = 2000;
+/** The 3-2-1 after a pause (during play). */
+export const RESUME_MS = 1500;
 
 function arrow(lcd: Lcd, x: number, y: number, dir: -1 | 1, v = 1): void {
   const s = ['..#', '.##', '###', '.##', '..#'];
@@ -52,6 +62,40 @@ abstract class Base implements MiniGame {
     return this.phase === 'over';
   }
   private confetti: { x: number; y: number; v: number }[] = [];
+  /** Paused time so far: the game sees `now - offset`. */
+  private offset = 0;
+  private pausedAt: number | null = null;
+  private resumeAt: number | null = null;
+
+  get paused(): boolean {
+    return this.pausedAt !== null;
+  }
+
+  pause(now: number): void {
+    if (this.pausedAt === null) {
+      this.pausedAt = now;
+      // held keys are let go (their key-up may never arrive)
+      if (this.phase === 'play') {
+        const t = now - this.offset;
+        this.input('a', false, t);
+        this.input('b', false, t);
+      }
+    }
+    this.resumeAt = null;
+  }
+
+  resume(now: number): void {
+    if (this.pausedAt === null || this.resumeAt !== null) return;
+    if (this.phase === 'play') this.resumeAt = now;
+    else this.unpause(now);
+  }
+
+  private unpause(now: number): void {
+    if (this.pausedAt === null) return;
+    this.offset += Math.max(0, now - this.pausedAt);
+    this.pausedAt = null;
+    this.resumeAt = null;
+  }
 
   protected abstract readonly title: string;
   /** two short lines of help for the title card (small font, ≤ 15 characters each) */
@@ -63,7 +107,9 @@ abstract class Base implements MiniGame {
     this.confetti = won ? Array.from({ length: 14 }, (_, i) => ({ x: (i * 37) % W, y: -((i * 13) % 30), v: 10 + ((i * 7) % 9) })) : [];
   }
 
-  press(b: 'a' | 'b', down: boolean, now: number): void {
+  press(b: 'a' | 'b', down: boolean, real: number): void {
+    if (this.pausedAt !== null) return;
+    const now = real - this.offset;
     if (this.phase === 'title') {
       if (down) {
         this.phase = 'count';
@@ -79,7 +125,21 @@ abstract class Base implements MiniGame {
     this.input(b, down, now);
   }
 
-  frame(lcd: Lcd, now: number, look: Look): void {
+  frame(lcd: Lcd, real: number, look: Look): void {
+    if (this.pausedAt !== null && this.resumeAt !== null && real - this.resumeAt >= RESUME_MS) this.unpause(real);
+    if (this.pausedAt === null) return this.step(lcd, real - this.offset, look);
+    // frozen: the last picture (no time passes) with a box on top
+    this.step(lcd, this.pausedAt - this.offset, look);
+    lcd.round(14, 0, 36, 19, 0, true);
+    lcd.round(14, 0, 36, 19, 1, false);
+    if (this.resumeAt === null) lcd.textCenter('PAUSE', 6);
+    else {
+      const n = 3 - Math.floor((real - this.resumeAt) / (RESUME_MS / 3));
+      bigText(lcd, `${n}`, 32 - (bigWidth(`${n}`) >> 1), 2);
+    }
+  }
+
+  private step(lcd: Lcd, now: number, look: Look): void {
     lcd.clear();
     if (this.phase === 'title') return this.drawTitle(lcd, now, look);
     if (this.phase === 'count') {

@@ -10,7 +10,7 @@ import { hatched, newGame, normalize } from '../game/sim.ts';
 import type { FormId, Game, GameEvent } from '../game/types.ts';
 import { accountUrl, errorMessage, loginUrl, readSession, statusHint } from '../online/account.ts';
 import { STICKERS, type Board, type Profile, type Proposal } from '../online/social.ts';
-import { itemIcon, liveLcd, miniLcd } from './device.ts';
+import { closeUp, itemIcon, miniLcd } from './device.ts';
 import { confirmDialog } from './dialogs.ts';
 import { button, formatTime, h, modal, toast } from './dom.ts';
 import { icon, type IconName } from './icons.ts';
@@ -77,8 +77,10 @@ export class Panel {
   private readonly subText: HTMLElement;
   private readonly subCoins: HTMLElement;
   private readonly headCoins: HTMLElement;
-  private readonly headMini: ReturnType<typeof liveLcd>;
+  private readonly headMini: ReturnType<typeof closeUp>;
   private readonly back: HTMLButtonElement;
+  /** Room in the view header for the page (phones: the account chip, as the top bar is hidden on subpages). */
+  readonly headTools = h('span', { class: 'view-extra' });
   /** Set by the page: views are opened through the navigation (URL hash, history); without it the panel switches itself. */
   onNavigate: ((v: View) => void) | null = null;
   private stops: (() => void)[] = [];
@@ -119,7 +121,7 @@ export class Panel {
     });
 
     // compact header of every view: live mini LCD of the own pet (with try-on), title, coins
-    this.headMini = liveLcd(() => this.headLook(), 2);
+    this.headMini = closeUp(() => this.headLook(), 96);
     this.title = h('h2', { class: 'view-title', id: 'view-title', tabindex: -1 });
     // narrow screens: the coins move into the line under the title (CSS)
     this.subCoins = h('span', { class: 'view-sub-coins' });
@@ -133,7 +135,7 @@ export class Panel {
       this.back,
       this.headMini.el,
       h('div', { class: 'view-name' }, this.title, this.sub),
-      h('span', { class: 'view-money', role: 'img' }, icon('coin'), this.headCoins),
+      h('div', { class: 'view-tools' }, h('span', { class: 'view-money', role: 'img' }, icon('coin'), this.headCoins), this.headTools),
     );
 
     this.body = h('div', { class: 'panel-body', id: 'panel-body', role: 'tabpanel', tabindex: -1, 'aria-labelledby': 'view-title' });
@@ -213,7 +215,7 @@ export class Panel {
   show(view: View): void {
     const changed = view !== this.view;
     this.view = view;
-    if (changed) this.tryOn = null;
+    if (changed) this.setTry(null);
     const tabbed = this.tabs.has(view as Tab);
     for (const [id, b] of this.tabs) {
       b.setAttribute('aria-selected', String(id === view));
@@ -250,20 +252,30 @@ export class Panel {
 
   // ---------- navigation views ----------
 
-  /** Phones: the sections without their own entry in the tab bar. */
+  /** Phones: the sections without their own entry in the tab bar, as printed tiles; above them the pet's card. */
   private mehr(): Node[] {
+    const g = this.app.g;
+    const p = g.pet;
     const n = this.app.proposals.length;
+    const facts = hatched(p) ? `${STAGE_NAME[p.stage]} · ${petAge(p.ageMin)} alt · Generation ${p.generation}` : p.stage === 'egg' ? `Ei · Generation ${p.generation}` : `Generation ${p.generation}`;
+    const card = h(
+      'div',
+      { class: 'more-card' },
+      h('div', { class: 'more-card-art' }, portrait({ form: previewForm(g), hat: g.hat, bg: null, senior: p.stage === 'senior' }, 4)),
+      h('div', { class: 'more-card-text' }, h('span', { class: 'eyebrow', text: 'Steckbrief' }), h('strong', { class: 'more-card-name', text: p.name }), h('span', { class: 'small muted', text: facts })),
+    );
     const out: Node[] = [
+      card,
       h(
         'ul',
-        { class: 'more-list' },
+        { class: 'more-grid' },
         ...MORE.map(({ id, lead }) => {
           const a = h(
             'a',
-            { class: 'more-item', href: `#${id}`, 'data-focus': `more-${id}` },
+            { class: 'more-tile', href: `#${id}`, 'data-focus': `more-${id}` },
             h('span', { class: 'more-ico' }, icon(id as IconName)),
-            h('span', { class: 'more-text' }, h('strong', { text: VIEW_TITLE[id] }), h('span', { class: 'small muted', text: lead })),
-            icon('chevron', { class: 'more-chev' }),
+            h('span', { class: 'more-name', text: VIEW_TITLE[id] }),
+            h('span', { class: 'more-lead', text: lead }),
           );
           a.addEventListener('click', (e) => {
             e.preventDefault();
@@ -374,17 +386,23 @@ export class Panel {
   private pickShopKind(k: ItemKind): void {
     if (k === this.shopKind) return;
     this.shopKind = k;
-    this.tryOn = null;
+    this.setTry(null);
     this.paintHead();
     this.headMini.refresh();
     this.render();
-    this.body.querySelector<HTMLElement>(`[data-focus="kind-${k}"]`)?.focus();
+    this.body.querySelector<HTMLElement>(`[data-focus="kind-${k}"]`)?.focus({ preventScroll: true });
+  }
+
+  /** The try-on, also on the device's LCD (visible next to the shop on wide screens and in landscape). */
+  private setTry(t: { kind: 'hat' | 'bg'; id: string } | null): void {
+    this.tryOn = t;
+    this.app.device.setPreview(t ? { [t.kind]: t.id } : null);
   }
 
   /** Show a hat or background on the header LCD without buying it (null: take it off again). */
   private tryItem(kind: ItemKind, id: string | null): void {
     if (kind !== 'hat' && kind !== 'bg') return;
-    this.tryOn = id ? { kind, id } : null;
+    this.setTry(id ? { kind, id } : null);
     this.paintHead();
     this.headMini.refresh();
     this.render();
@@ -395,12 +413,18 @@ export class Panel {
     const item = ITEM[id];
     const ev = A.buy(g, id);
     const ok = !ev.some((e) => e.kind === 'refuse');
-    if (ok && this.tryOn?.id === id) this.tryOn = null;
+    if (ok && this.tryOn?.id === id) this.setTry(null);
     this.app.act(ev);
     if (!ok) return;
-    if (item.kind === 'food') toast(`${item.name} gekauft – jetzt ${g.inventory[id] ?? 0} im Vorrat.`, 'laden');
-    else if (item.kind === 'toy') toast(`${item.name} gekauft – im Spiel-Menü (Ball-Symbol).`, 'laden');
-    else toast(`${item.name} gekauft und angezogen.`, 'laden');
+    const text =
+      item.kind === 'food'
+        ? `${item.name} gekauft – jetzt ${g.inventory[id] ?? 0} im Vorrat.`
+        : item.kind === 'toy'
+          ? `${item.name} gekauft – im Spiel-Menü (Ball-Symbol).`
+          : `${item.name} gekauft und angezogen.`;
+    // several purchases in a row become one message (a hat or background put on says so by itself)
+    const wear = item.kind === 'hat' || item.kind === 'bg';
+    this.app.device.line.post(text, 'event', 'laden', wear ? {} : { group: 'buy', merge: (n) => `${n} Sachen gekauft – zuletzt ${item.name}.` });
   }
 
   private itemPreview(id: string, kind: ItemKind): Node {
@@ -476,7 +500,7 @@ export class Panel {
 
   private equip(kind: 'hat' | 'bg', id: string | null, say = false): void {
     A.equip(this.app.g, kind, id);
-    if (this.tryOn?.kind === kind) this.tryOn = null;
+    if (this.tryOn?.kind === kind) this.setTry(null);
     this.app.act([]);
     this.headMini.refresh();
     if (say) this.app.device.line.post(id ? `${ITEM[id].name} angezogen.` : kind === 'hat' ? 'Hut abgelegt.' : 'Hintergrund abgelegt.', 'say', 'check');

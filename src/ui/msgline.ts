@@ -26,6 +26,18 @@ interface Msg {
   text: string;
   icon: IconName;
   kind: MsgKind;
+  /** The input (tap, key) this answers; 0 = not caused by the player (news, time passing). */
+  input: number;
+  /** Messages of one group follow each other into one ("3 Sachen gekauft"). */
+  group?: string;
+  merge?: (n: number) => string;
+  n: number;
+}
+
+export interface PostOpts {
+  /** Same group within a few seconds: merged into one message, its text from `merge(count)`. */
+  group?: string;
+  merge?: (n: number) => string;
 }
 
 /** How long an event stays: 3.5 s, a bit longer for long texts, errors 6.5 s and more. */
@@ -36,6 +48,25 @@ export function showMs(text: string, kind: MsgKind): number {
 /** Minimum time on screen before a waiting message may take over. */
 const MIN_MS: Record<MsgKind, number> = { say: 1200, event: 1800, error: 3000 };
 const QUEUE_MAX = 6;
+/** With two or more waiting, each one gets this long. */
+const BUSY_MS = 1500;
+/** A message this soon after a tap or key press answers it (and may replace older ones at once). */
+const INPUT_MS = 1500;
+/** Merging a group only while its last message is this young. */
+const MERGE_MS = 6000;
+/** "Erfolg: X" and "+60 Münzen (… Erfolg „X“)" say the same: only the coins are kept. */
+const ACHIEVED = /^Erfolg: (.+)$/;
+const achievedIn = (text: string) => [...text.matchAll(/Erfolg „([^“]+)“/g)].map((x) => x[1]);
+let inputSeq = 0;
+let inputAt = 0;
+if (typeof window !== 'undefined') {
+  const mark = () => {
+    inputSeq++;
+    inputAt = Date.now();
+  };
+  window.addEventListener('pointerdown', mark, true);
+  window.addEventListener('keydown', (e) => !e.repeat && mark(), true);
+}
 /** Feedback of the device this young stays readable before news replace it (e.g. "Mampf!" before the coins). */
 const SAY_FRESH_MS = 400;
 
@@ -77,16 +108,34 @@ export class MessageLine {
   setBanner(b: LineState | null): void {
     this.banner = b;
     this.paintAction();
-    if (!this.current) this.paint();
+    this.paint();
   }
 
-  /** Show a message for a few seconds. */
-  post(text: string, kind: MsgKind = 'event', ico?: IconName): void {
+  /**
+   * Show a message for a few seconds. The answer to a new tap or key press replaces what is shown at once;
+   * news queue up (shorter while several wait); errors win over everything else.
+   */
+  post(text: string, kind: MsgKind = 'event', ico?: IconName, opts: PostOpts = {}): void {
     text = text.trim();
     if (!text) return;
-    const m: Msg = { text, kind, icon: ico ?? (kind === 'error' ? 'alert' : kind === 'say' ? 'info' : 'check') };
     const now = Date.now();
+    const input = now - inputAt < INPUT_MS ? inputSeq : 0;
+    const m: Msg = { text, kind, icon: ico ?? (kind === 'error' ? 'alert' : kind === 'say' ? 'info' : 'check'), input, group: opts.group, merge: opts.merge, n: 1 };
     const cur = this.current;
+
+    // an achievement already named in the coins message (or the other way round) is said once
+    const ach = ACHIEVED.exec(text)?.[1];
+    const all = cur ? [cur, ...this.queue] : [...this.queue];
+    if (ach && all.some((q) => achievedIn(q.text).includes(ach))) return;
+    for (const name of achievedIn(text)) {
+      const qi = this.queue.findIndex((q) => ACHIEVED.exec(q.text)?.[1] === name);
+      if (qi >= 0) this.queue.splice(qi, 1);
+      if (cur && ACHIEVED.exec(cur.text)?.[1] === name) {
+        this.show(m);
+        return;
+      }
+    }
+
     // the same text again: keep it on screen a little longer instead of repeating it
     if (cur && cur.text === m.text && cur.kind === m.kind) {
       this.until = Math.max(this.until, now + showMs(m.text, m.kind));
@@ -94,18 +143,45 @@ export class MessageLine {
       return;
     }
     if (this.queue.some((q) => q.text === m.text)) return;
+
+    // one more of a group (purchases): merged into the one on screen / waiting
+    if (m.group && m.merge) {
+      const g = cur?.group === m.group && now - this.shownAt < MERGE_MS ? cur : this.queue.find((q) => q.group === m.group);
+      if (g) {
+        g.n++;
+        g.text = m.merge(g.n);
+        g.icon = m.icon;
+        g.input = m.input || g.input;
+        if (g === cur) this.show(g);
+        return;
+      }
+    }
+
     if (!cur) {
       this.show(m);
       return;
     }
-    if (cur.kind === 'say' && !this.queue.length && (m.kind === 'say' || now - this.shownAt > SAY_FRESH_MS)) {
-      // device feedback is replaced by the next message (a new tap, news); only a fresh one stays a moment
+    if (m.kind === 'error') {
+      if (cur.kind === 'error') this.queue.unshift(m);
+      else {
+        this.keep(cur, now);
+        this.show(m);
+        return;
+      }
+    } else if (cur.kind === 'error') {
+      this.enqueue(m);
+    } else if (m.input && m.input !== cur.input) {
+      // the answer to a new tap: right away; older answers and device chatter are stale now
+      for (let i = this.queue.length - 1; i >= 0; i--) if (this.queue[i].kind === 'say' || (this.queue[i].input && this.queue[i].kind !== 'error')) this.queue.splice(i, 1);
+      this.keep(cur, now);
       this.show(m);
       return;
-    }
-    const last = this.queue[this.queue.length - 1];
-    if (m.kind === 'say' && last?.kind === 'say') this.queue[this.queue.length - 1] = m;
-    else this.queue.push(m);
+    } else if (cur.kind === 'say' && !this.queue.length && (m.kind === 'say' || now - this.shownAt > SAY_FRESH_MS)) {
+      // device feedback is replaced by the next message (news); only a fresh one stays a moment
+      this.show(m);
+      return;
+    } else this.enqueue(m);
+
     // too many waiting: drop the least important (device feedback first, never errors)
     while (this.queue.length > QUEUE_MAX) {
       const i = this.queue.findIndex((q) => q.kind === 'say');
@@ -113,9 +189,27 @@ export class MessageLine {
       if (j < 0) break;
       this.queue.splice(j, 1);
     }
-    // the current message makes room soon, but stays readable for a moment
-    this.until = Math.min(this.until, Math.max(now, this.shownAt + MIN_MS[cur.kind]));
+    // the current message makes room soon, but stays readable for a moment (shorter while several wait)
+    const min = cur.kind === 'error' ? MIN_MS.error : this.queue.length >= 2 ? Math.min(BUSY_MS, MIN_MS[cur.kind]) : MIN_MS[cur.kind];
+    this.until = Math.min(this.until, Math.max(now, this.shownAt + min));
     this.schedule();
+  }
+
+  private enqueue(m: Msg): void {
+    const last = this.queue[this.queue.length - 1];
+    if (m.kind === 'say' && last?.kind === 'say') this.queue[this.queue.length - 1] = m;
+    else this.queue.push(m);
+  }
+
+  /** A message pushed aside right after it appeared (news, not an answer) comes back after the new one. */
+  private keep(cur: Msg, now: number): void {
+    if (!cur.input && cur.kind !== 'say' && now - this.shownAt < 1000) this.queue.unshift(cur);
+  }
+
+  /** A minigame starts: device chatter (on screen or waiting) would cover its rules. */
+  dropSays(): void {
+    for (let i = this.queue.length - 1; i >= 0; i--) if (this.queue[i].kind === 'say') this.queue.splice(i, 1);
+    if (this.current?.kind === 'say') this.next();
   }
 
   /** New input on the device: older device feedback makes room for the default (hints for the new selection). */
@@ -132,7 +226,8 @@ export class MessageLine {
   private show(m: Msg): void {
     this.current = m;
     this.shownAt = Date.now();
-    this.until = this.shownAt + showMs(m.text, m.kind);
+    // several waiting: each one briefly (errors keep their minimum)
+    this.until = this.shownAt + (this.queue.length >= 2 ? Math.max(m.kind === 'error' ? MIN_MS.error : 0, BUSY_MS) : showMs(m.text, m.kind));
     this.paint();
     this.schedule();
   }
@@ -154,6 +249,10 @@ export class MessageLine {
 
   private paint(): void {
     const m = this.current;
+    // the banner's button only next to the banner's own text
+    const act = !m && !!this.banner?.action;
+    this.actionBox.hidden = !act;
+    this.el.classList.toggle('has-action', act);
     const base = this.banner ?? this.deviceState;
     const state: LineState = m ? { text: m.text, icon: m.icon } : base;
     const kind = m ? m.kind : this.banner ? 'banner' : 'idle';
@@ -183,14 +282,21 @@ export class MessageLine {
     this.actionKey = key;
     if (!a) {
       this.actionBox.replaceChildren();
-      this.el.classList.remove('has-action');
       return;
     }
     const b = h('button', { type: 'button', class: 'btn primary small', text: a.label });
-    b.addEventListener('click', () => a.run());
+    b.addEventListener('click', () => {
+      a.run();
+      // the button is usually gone now: the focus goes to the device (not the page body)
+      setTimeout(() => {
+        if (!b.isConnected || this.actionBox.hidden) this.onActionDone?.();
+      }, 0);
+    });
     this.actionBox.replaceChildren(b);
-    this.el.classList.add('has-action');
   }
+
+  /** Called after a banner button did its job and disappeared (focus handling of the page). */
+  onActionDone: (() => void) | null = null;
 
   /** One line if it fits, otherwise two smaller lines (same height); the full text is in the title. */
   private fit(): void {
