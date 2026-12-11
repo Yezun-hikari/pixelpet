@@ -1,6 +1,6 @@
 -- Tamagotchi (yezun.de/pixelpet): friendships are mutual and start with a request.
 --
--- * tamagotchi_friend_requests  open and declined requests. No direct access, only through the RPCs below.
+-- * tamagotchi_friend_requests  open, declined and withdrawn requests. No direct access, only through the RPCs below.
 -- * tamagotchi_friends          now always holds both directions of a friendship (one row per side), so the
 --                               existing reads (own rows) and the marriage check keep working unchanged.
 --
@@ -9,15 +9,16 @@
 --   tamagotchi_friend_requests()             open requests, incoming and outgoing
 --   tamagotchi_accept_friend(from)           both become friends
 --   tamagotchi_decline_friend(from)          the sender may ask again after 24 h
---   tamagotchi_cancel_friend_request(to)
+--   tamagotchi_cancel_friend_request(to)     the sender may ask that person again after 1 h
 --   tamagotchi_remove_friend(friend)         ends the friendship for both
--- Limits: 100 friends, 50 open outgoing requests, 20 requests per day.
+-- Limits: 100 friends, 50 open outgoing requests, 20 requests per day (counted in tamagotchi_friend_request_log,
+-- so withdrawing does not give requests back).
 -- Existing one-sided entries become open requests (the other side can accept them).
 
 create table public.tamagotchi_friend_requests (
   sender uuid not null references auth.users (id) on delete cascade,
   recipient uuid not null references auth.users (id) on delete cascade,
-  status text not null default 'open' check (status in ('open', 'declined')),
+  status text not null default 'open' check (status in ('open', 'declined', 'cancelled')),
   created_at timestamptz not null default now(),
   decided_at timestamptz,
   primary key (sender, recipient),
@@ -28,6 +29,17 @@ create index tamagotchi_friend_requests_sent on public.tamagotchi_friend_request
 alter table public.tamagotchi_friend_requests enable row level security;
 revoke all on public.tamagotchi_friend_requests from public, anon, authenticated;
 grant all on public.tamagotchi_friend_requests to service_role;
+
+-- every request sent, for the daily limit (rows older than a day are removed on the next request)
+create table public.tamagotchi_friend_request_log (
+  id bigint generated always as identity primary key,
+  sender uuid not null references auth.users (id) on delete cascade,
+  created_at timestamptz not null default now()
+);
+create index tamagotchi_friend_request_log_sender on public.tamagotchi_friend_request_log (sender, created_at);
+alter table public.tamagotchi_friend_request_log enable row level security;
+revoke all on public.tamagotchi_friend_request_log from public, anon, authenticated;
+grant all on public.tamagotchi_friend_request_log to service_role;
 
 -- one-sided entries → open requests; only mutual pairs stay friends
 insert into public.tamagotchi_friend_requests (sender, recipient, created_at)
@@ -111,15 +123,22 @@ begin
     raise exception 'Deine letzte Anfrage wurde abgelehnt. Warte einen Tag, bevor du es noch einmal versuchst.'
       using errcode = 'check_violation', hint = 'tamagotchi_cooldown';
   end if;
+  if req.status = 'cancelled' and req.decided_at > now() - interval '1 hour' then
+    raise exception 'Du hast diese Anfrage gerade zurückgezogen. Warte eine Stunde, bevor du sie noch einmal schickst.'
+      using errcode = 'check_violation', hint = 'tamagotchi_cooldown';
+  end if;
   if (select count(*) from public.tamagotchi_friends where user_id = me) >= 100 then
     raise exception 'Höchstens 100 Freunde.' using errcode = 'check_violation', hint = 'tamagotchi_quota';
   end if;
   if (select count(*) from public.tamagotchi_friend_requests where sender = me and status = 'open') >= 50 then
     raise exception 'Höchstens 50 offene Anfragen. Warte, bis jemand antwortet.' using errcode = 'check_violation', hint = 'tamagotchi_quota';
   end if;
-  if (select count(*) from public.tamagotchi_friend_requests where sender = me and created_at > now() - interval '1 day') >= 20 then
+  -- the sender's own lock (taken by lock_pair) serialises their requests, so the count cannot be raced
+  delete from public.tamagotchi_friend_request_log where sender = me and created_at <= now() - interval '1 day';
+  if (select count(*) from public.tamagotchi_friend_request_log where sender = me) >= 20 then
     raise exception 'Höchstens 20 Anfragen am Tag.' using errcode = 'check_violation', hint = 'tamagotchi_quota';
   end if;
+  insert into public.tamagotchi_friend_request_log (sender) values (me);
   insert into public.tamagotchi_friend_requests (sender, recipient) values (me, fid)
     on conflict (sender, recipient) do update set status = 'open', created_at = now(), decided_at = null;
   return 'requested';
@@ -180,6 +199,8 @@ begin
   if auth.uid() is null or not public.tamagotchi_active() then
     raise exception 'Nur für bestätigte Konten.' using errcode = 'insufficient_privilege', hint = 'tamagotchi_not_active';
   end if;
+  if p_from is null then return; end if;
+  perform public.tamagotchi_lock_pair(auth.uid(), p_from);
   update public.tamagotchi_friend_requests set status = 'declined', decided_at = now()
    where sender = p_from and recipient = auth.uid() and status = 'open';
 end $$;
@@ -192,7 +213,10 @@ begin
   if auth.uid() is null or not public.tamagotchi_active() then
     raise exception 'Nur für bestätigte Konten.' using errcode = 'insufficient_privilege', hint = 'tamagotchi_not_active';
   end if;
-  delete from public.tamagotchi_friend_requests where sender = auth.uid() and recipient = p_to and status = 'open';
+  if p_to is null then return; end if;
+  perform public.tamagotchi_lock_pair(auth.uid(), p_to);
+  update public.tamagotchi_friend_requests set status = 'cancelled', decided_at = now()
+   where sender = auth.uid() and recipient = p_to and status = 'open';
 end $$;
 revoke execute on function public.tamagotchi_cancel_friend_request(uuid) from public, anon;
 grant execute on function public.tamagotchi_cancel_friend_request(uuid) to authenticated;
@@ -209,8 +233,9 @@ begin
   perform public.tamagotchi_lock_pair(me, p_friend);
   delete from public.tamagotchi_friends
    where (user_id = me and friend_id = p_friend) or (user_id = p_friend and friend_id = me);
+  -- open requests only: a decline (24 h pause) or a withdrawal (1 h pause) stays in force
   delete from public.tamagotchi_friend_requests
-   where (sender = me and recipient = p_friend) or (sender = p_friend and recipient = me);
+   where ((sender = me and recipient = p_friend) or (sender = p_friend and recipient = me)) and status = 'open';
 end $$;
 revoke execute on function public.tamagotchi_remove_friend(uuid) from public, anon;
 grant execute on function public.tamagotchi_remove_friend(uuid) to authenticated;

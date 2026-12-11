@@ -38,6 +38,8 @@ export class App {
   /** Incoming friend requests, refreshed on every poll and by the "Freunde" view. */
   friendRequests: FriendRequest[] = [];
   private seenFriendRequests = new Set<string>();
+  /** Identifies the open requests of both directions (changes when one is sent, answered or withdrawn). */
+  requestsKey = '';
   private asking = false;
   private titleBase = document.title;
 
@@ -130,6 +132,7 @@ export class App {
         // another account (or none): the old one's proposals and requests are not this one's
         this.proposals = [];
         this.friendRequests = [];
+        this.requestsKey = '';
       }
       this.online = s;
       this.social = s.status === 'active' || s.status === 'guest' || s.status === 'pending' ? new Social(getClient()) : null;
@@ -444,8 +447,10 @@ export class App {
       toast(fresh.length === 1 ? `${fresh[0].username} möchte mit dir befreundet sein.` : `${fresh.length} neue Freundschaftsanfragen!`, 'freunde');
       this.notify(fresh.length === 1 ? `${fresh[0].username} möchte mit dir befreundet sein.` : `${fresh.length} neue Freundschaftsanfragen`);
     }
-    const key = (l: FriendRequest[]) => l.map((r) => `${r.user_id}|${r.created_at}`).join();
-    if (key(incoming) !== key(this.friendRequests)) {
+    // both directions: a sent request that was answered changes the "Freunde" view too
+    const key = all.map((r) => `${r.incoming ? 'in' : 'out'}|${r.user_id}|${r.created_at}`).join();
+    if (key !== this.requestsKey) {
+      this.requestsKey = key;
       this.friendRequests = incoming;
       this.emit(false);
     }

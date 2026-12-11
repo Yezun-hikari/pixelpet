@@ -141,10 +141,16 @@ export class Panel {
 
     this.body = h('div', { class: 'panel-body', id: 'panel-body', role: 'tabpanel', tabindex: -1, 'aria-labelledby': 'view-title' });
     this.el = h('section', { class: 'panel', 'aria-labelledby': 'view-title' }, list, head, this.body);
+    let requests = '';
     app.onChange((full) => {
       this.badge();
       this.paintHead();
       if (full && !STICKY.includes(this.view)) this.render();
+      // new or answered friend requests: refresh "Freunde" unless someone is typing a name there
+      if (app.requestsKey !== requests) {
+        requests = app.requestsKey;
+        if (this.view === 'freunde' && document.activeElement?.id !== 'friend-name') this.render();
+      }
     });
     onShell(() => {
       if (this.view === 'optionen') this.render();
@@ -677,9 +683,12 @@ export class Panel {
 
     const input = h('input', { type: 'text', id: 'friend-name', placeholder: 'Benutzername', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', maxlength: 20 });
     const err = h('p', { class: 'error small', role: 'alert' });
+    let sending = false;
     const add = async () => {
       const name = input.value.trim().toLowerCase();
-      if (!name) return;
+      if (!name || sending) return;
+      sending = true;
+      sendBtn.disabled = true;
       err.textContent = '';
       try {
         const result = await app.social!.addFriend(name);
@@ -688,8 +697,12 @@ export class Panel {
         this.render();
       } catch (e) {
         err.textContent = await errorMessage(e, 'Anfrage fehlgeschlagen.');
+      } finally {
+        sending = false;
+        sendBtn.disabled = false;
       }
     };
+    const sendBtn = button('Anfrage senden', () => void add(), { class: 'btn primary' });
     input.addEventListener('keydown', (e) => e.key === 'Enter' && void add());
     const mine = app.online.username ?? '';
     const copy = button(
@@ -708,7 +721,7 @@ export class Panel {
         { class: 'card form-card' },
         h('label', { for: 'friend-name', class: 'strong', text: 'Freund hinzufügen' }),
         h('p', { class: 'small muted', text: 'Du schickst eine Anfrage. Sobald die andere Person sie annimmt, seid ihr beide Freunde.' }),
-        h('div', { class: 'field-row' }, input, button('Anfrage senden', () => void add(), { class: 'btn primary' })),
+        h('div', { class: 'field-row' }, input, sendBtn),
         err,
         h('p', { class: 'small muted my-name' }, 'Dein Benutzername zum Weitergeben: ', h('strong', { text: mine }), copy),
       ),
