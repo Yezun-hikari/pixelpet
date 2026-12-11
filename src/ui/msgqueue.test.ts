@@ -68,4 +68,25 @@ describe('message line order', () => {
     a.post('Erfolg: Sparschwein', 'event', 'star', 0, {}, 20);
     expect(runTo(a, 20, 20_000)).toEqual(['+60 Münzen (Tagesbonus, Erfolg „Sparschwein“)', '']);
   });
+
+  it('holds news (not errors) while a minigame runs and shows them afterwards', () => {
+    const q = new MsgQueue();
+    q.post('+60 Münzen (Tagesbonus)', 'event', 'coin', 0, {}, 0);
+    q.setHold(true, 1000);
+    // the news on screen steps back, nothing covers the rules
+    expect(q.current).toBeNull();
+    q.post('Pipo hat ein Häufchen gemacht.', 'say', 'info', 0, {}, 2000);
+    q.post('Erfolg: Spielkind', 'event', 'star', 0, {}, 3000);
+    expect(q.current).toBeNull();
+    q.post('Speichern fehlgeschlagen.', 'error', 'alert', 0, {}, 4000);
+    expect(q.current?.kind).toBe('error');
+    q.next(4000 + 6500);
+    expect(q.current).toBeNull();
+    // the game's result (an answer to the last key press) comes first
+    q.post('+6 Münzen (Spiel gewonnen)', 'event', 'coin', 9, {}, 19_000);
+    // game over: the held news follow, the coins first with the time they had left
+    q.setHold(false, 20_000);
+    expect(q.current?.text).toBe('+6 Münzen (Spiel gewonnen)');
+    expect(runTo(q, 20_000, 40_000)).toEqual(['+6 Münzen (Spiel gewonnen)', '+60 Münzen (Tagesbonus)', 'Pipo hat ein Häufchen gemacht.', 'Erfolg: Spielkind', '']);
+  });
 });

@@ -97,6 +97,11 @@ export class MessageLine {
     this.sync();
   }
 
+  /** A minigame runs (title, countdown, play): news wait until it is over, errors still show. */
+  setHold(on: boolean): void {
+    if (this.q.setHold(on, Date.now())) this.sync();
+  }
+
   /** Paint what the queue shows now and wake up when it changes. */
   private sync(): void {
     this.paint();

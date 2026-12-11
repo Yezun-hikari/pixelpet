@@ -54,6 +54,29 @@ export class MsgQueue {
   /** When the current message makes room (for the next one or the default). */
   until = 0;
   readonly queue: Msg[] = [];
+  /** While a minigame runs, only errors show: everything else waits until it is over (its rules stay readable). */
+  private held = false;
+
+  /** Hold (or release) everything but errors. True if what is shown changed. */
+  setHold(on: boolean, now: number): boolean {
+    if (on === this.held) return false;
+    this.held = on;
+    if (on) {
+      const cur = this.current;
+      if (!cur || cur.kind === 'error') return false;
+      // the message on screen waits too (with the time it had left); device chatter is dropped
+      if (cur.kind !== 'say') {
+        cur.rest = Math.max(REST_MIN_MS, this.until - now);
+        this.queue.unshift(cur);
+      }
+      this.current = null;
+      this.next(now);
+      return true;
+    }
+    if (this.current) return false;
+    this.next(now);
+    return !!this.current;
+  }
 
   /** `input`: id of the tap / key press this answers (0: none). */
   post(text: string, kind: MsgKind, icon: IconName, input: number, opts: PostOpts, now: number): void {
@@ -95,6 +118,15 @@ export class MsgQueue {
       }
     }
 
+    if (this.held && m.kind !== 'error') {
+      // an answer to the player (e.g. the game's coins) goes before older news once the game is over
+      if (m.input) {
+        const i = this.queue.findIndex((q) => q.kind !== 'error');
+        this.queue.splice(i < 0 ? this.queue.length : i, 0, m);
+      } else this.enqueue(m);
+      this.trim();
+      return;
+    }
     if (!cur) {
       this.show(m, now);
       return;
@@ -120,23 +152,28 @@ export class MsgQueue {
       return;
     } else this.enqueue(m);
 
-    // too many waiting: drop the least important (device feedback first, never errors)
+    this.trim();
+    // the current message makes room soon, but stays readable for a moment (shorter while several wait)
+    const min = cur.kind === 'error' ? MIN_MS.error : this.queue.length >= 2 ? Math.min(BUSY_MS, MIN_MS[cur.kind]) : MIN_MS[cur.kind];
+    this.until = Math.min(this.until, Math.max(now, this.shownAt + min));
+  }
+
+  /** The current message's time is up: the next one, or none (the default shows). While held: the next error only. */
+  next(now: number): void {
+    const i = this.held ? this.queue.findIndex((q) => q.kind === 'error') : 0;
+    const m = i >= 0 ? this.queue.splice(i, 1)[0] : undefined;
+    if (m) this.show(m, now);
+    else this.current = null;
+  }
+
+  /** Too many waiting: drop the least important (device feedback first, never errors). */
+  private trim(): void {
     while (this.queue.length > QUEUE_MAX) {
       const i = this.queue.findIndex((q) => q.kind === 'say');
       const j = i >= 0 ? i : this.queue.findIndex((q) => q.kind === 'event');
       if (j < 0) break;
       this.queue.splice(j, 1);
     }
-    // the current message makes room soon, but stays readable for a moment (shorter while several wait)
-    const min = cur.kind === 'error' ? MIN_MS.error : this.queue.length >= 2 ? Math.min(BUSY_MS, MIN_MS[cur.kind]) : MIN_MS[cur.kind];
-    this.until = Math.min(this.until, Math.max(now, this.shownAt + min));
-  }
-
-  /** The current message's time is up: the next one, or none (the default shows). */
-  next(now: number): void {
-    const m = this.queue.shift();
-    if (m) this.show(m, now);
-    else this.current = null;
   }
 
   /** A minigame starts: device chatter (on screen or waiting) would cover its rules. */

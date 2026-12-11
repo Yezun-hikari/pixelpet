@@ -429,6 +429,7 @@ export class Device {
             if (!this.host.startGame()) return;
             this.gameHelp = info.help;
             this.line.dropSays();
+            this.line.setHold(true);
             this.mode = { kind: 'game', game: info.create(Date.now()) };
           },
         }));
@@ -512,6 +513,8 @@ export class Device {
   }
 
   private draw(now: number): void {
+    // news never cover the rules of a running minigame (they show once it is over)
+    this.line.setHold(this.mode.kind === 'game');
     const g = this.host.game();
     const lcd = this.lcd;
     const m = this.mode;
