@@ -44,7 +44,8 @@ export function askName(current: string): Promise<string | null> {
         h('div', { class: 'toolbar' }, button('Los geht’s', ok, { class: 'btn primary' })),
       ];
     },
-    { label: 'Name', onCancel: null, icon: 'heart' },
+    // a real choice only: no close button / Escape, and navigating (back gesture) does not cancel it either
+    { label: 'Name', onCancel: null, icon: 'heart', explicit: true },
   );
 }
 

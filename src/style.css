@@ -725,8 +725,10 @@ main:focus {
   --top-h: 44px;
 }
 [data-layout='land'] body {
+  /* the top of the key ring (7.5 of 142 units) may leave the screen: the egg itself stays whole and the icons
+     reach 44 px on a 390 px high screen */
   --dev-h: calc(var(--vh) - 8px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-  --dev-w: calc(var(--dev-h) * 100 / 142);
+  --dev-w: calc(var(--dev-h) * 100 / 134.5);
   display: grid;
   height: var(--vh);
   overflow: hidden;
@@ -753,9 +755,10 @@ main:focus {
 }
 [data-layout='land'] .device {
   grid-area: dev;
-  align-self: center;
+  align-self: start;
   justify-self: center;
   width: var(--dev-w);
+  margin-top: calc(4px + env(safe-area-inset-top) - var(--dev-w) * 0.075);
 }
 [data-layout='land'] .msgline {
   grid-area: msg;
@@ -3271,6 +3274,18 @@ dl.facts > div {
   color: var(--accent);
   font-weight: 700;
 }
+/* the try-on name stays readable in narrow headers: up to two lines, the coins step aside meanwhile */
+.view-sub.trying {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+  line-height: 1.2;
+}
+.view-sub.trying .view-sub-money {
+  display: none;
+}
 
 .view-money {
   flex: none;
@@ -3432,6 +3447,14 @@ dl.facts > div {
   font-weight: 700;
   font-size: 1.15rem;
   line-height: 1.15;
+}
+.more-name,
+.more-lead {
+  justify-self: start;
+  margin: 0 -3px;
+  padding: 0 3px;
+  border-radius: var(--r-xs);
+  background: var(--paper);
 }
 .more-lead {
   color: var(--muted);

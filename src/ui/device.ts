@@ -7,7 +7,7 @@ import { H, Lcd, spriteCanvas, W } from '../art/lcd.ts';
 import { drawClock, drawMenu, drawStatus, lcdText, menuRowAt, STATUS_PAGES, type MenuEntry } from '../art/screens.ts';
 import { drawVisit, ANIM_MS, drawBackground, drawPetAt, drawRoom, GROUND, newSceneState, petBounds, petSize, type Anim, type AnimKind, type Look } from '../art/scene.ts';
 import { FOOD, TOY } from '../art/sprites.ts';
-import { ITEM } from '../game/rules.ts';
+import { ITEM, ITEMS } from '../game/rules.ts';
 import { calling, nextNeed } from '../game/info.ts';
 import { hatched } from '../game/sim.ts';
 import type { Game } from '../game/types.ts';
@@ -625,6 +625,7 @@ export function closeUp(getLook: () => Look, targetH = 96): { el: HTMLElement; c
   const canvas = h('canvas', { class: 'lcd mini', role: 'img', 'aria-label': 'Dein Haustier' });
   const el = h('div', { class: 'mini-screen live closeup' }, canvas, h('div', { class: 'glass', 'aria-hidden': 'true' }));
   const full = new Lcd(document.createElement('canvas'), 1);
+  const mask = new Lcd(document.createElement('canvas'), 1);
   let out: Lcd | null = null;
   let dims = '';
   const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -635,9 +636,9 @@ export function closeUp(getLook: () => Look, targetH = 96): { el: HTMLElement; c
     const key = `${look.form}|${look.hat}|${look.bg}|${look.senior}|${frame}|${look.bg && !still ? Math.floor(now / 250) : ''}`;
     if (key === lastKey) return;
     lastKey = key;
-    // the crop: the pet with a little room around it, 4:3, at least a third of the screen
-    const b = petBounds(look, 'idle0');
-    const ch = Math.min(H, Math.max(20, b.h + 7));
+    // the crop: the pet with a little room around it, 4:3, at least a third of the screen; its size depends on the
+    // form only (the tallest hat), so the header does not jump while hats are tried on
+    const ch = cropRows(look);
     const cw = Math.min(W, Math.round((ch * 4) / 3));
     if (dims !== `${cw}x${ch}`) {
       dims = `${cw}x${ch}`;
@@ -650,8 +651,16 @@ export function closeUp(getLook: () => Look, targetH = 96): { el: HTMLElement; c
       canvas.style.height = `${ch * css}px`;
     }
     full.clear();
-    drawBackground(full, look.bg, still ? 0 : now);
     const cx = W / 2;
+    // a chosen background shows (that is what is tried on), kept off the pet by a 1 px gap; the plain room is left out
+    if (look.bg) {
+      drawBackground(full, look.bg, still ? 0 : now);
+      mask.clear();
+      drawPetAt(mask, look, cx, GROUND, frame, false);
+      for (let y = 0; y < H; y++)
+        for (let x = 0; x < W; x++)
+          if (mask.get(x - 1, y) || mask.get(x + 1, y) || mask.get(x, y - 1) || mask.get(x, y + 1) || mask.get(x, y)) full.px(x, y, 0);
+    }
     const sw = Math.round(petSize(look.form).w * 0.7);
     for (let i = 0; i < sw; i++) full.px(Math.round(cx - sw / 2) + i, GROUND + 1, 2);
     drawPetAt(full, look, cx, GROUND, frame, false);
@@ -673,6 +682,20 @@ export function closeUp(getLook: () => Look, targetH = 96): { el: HTMLElement; c
       draw(Date.now());
     },
   };
+}
+
+const cropCache = new Map<string, number>();
+/** Rows of the close-up for a form: the tallest look with any hat, plus room. */
+function cropRows(look: Look): number {
+  const key = `${look.form}|${look.senior}`;
+  let rows = cropCache.get(key);
+  if (rows === undefined) {
+    const hats = [null, ...ITEMS.filter((i) => i.kind === 'hat').map((i) => i.id)];
+    const tallest = Math.max(...hats.map((hat) => petBounds({ ...look, hat, bg: null }, 'idle0').h));
+    rows = Math.min(H, Math.max(20, tallest + 7));
+    cropCache.set(key, rows);
+  }
+  return rows;
 }
 
 export function itemIcon(id: string, scale = 4): HTMLCanvasElement | null {

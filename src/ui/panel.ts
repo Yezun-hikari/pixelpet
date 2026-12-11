@@ -4,7 +4,7 @@ import { H, Lcd, spriteCanvas, W } from '../art/lcd.ts';
 import { drawBackground, drawPet, petPortrait, type Look } from '../art/scene.ts';
 import { PETS, silhouette } from '../art/sprites.ts';
 import * as A from '../game/actions.ts';
-import { ACHIEVEMENTS, FORM_IDS, FORMS, GIFT_ITEMS, ITEM, ITEMS, STAGE_NAME, type ItemKind } from '../game/rules.ts';
+import { ACHIEVEMENTS, DAY, FORM_IDS, FORMS, GIFT_ITEMS, ITEM, ITEMS, STAGE_NAME, type ItemKind } from '../game/rules.ts';
 import { ageText, CAUSE_TEXT, friendship, historyText } from '../game/info.ts';
 import { hatched, newGame, normalize } from '../game/sim.ts';
 import type { FormId, Game, GameEvent } from '../game/types.ts';
@@ -12,7 +12,7 @@ import { accountUrl, errorMessage, loginUrl, readSession, statusHint } from '../
 import { STICKERS, type Board, type Profile, type Proposal } from '../online/social.ts';
 import { closeUp, itemIcon, miniLcd } from './device.ts';
 import { confirmDialog } from './dialogs.ts';
-import { button, formatTime, h, modal, toast } from './dom.ts';
+import { button, formatAge, formatTime, h, modal, toast } from './dom.ts';
 import { icon, type IconName } from './icons.ts';
 import { getShell, onShell, setShell, SHELLS } from './shell.ts';
 import { setSound } from './sound.ts';
@@ -257,7 +257,7 @@ export class Panel {
     const g = this.app.g;
     const p = g.pet;
     const n = this.app.proposals.length;
-    const facts = hatched(p) ? `${STAGE_NAME[p.stage]} · ${petAge(p.ageMin)} alt · Generation ${p.generation}` : p.stage === 'egg' ? `Ei · Generation ${p.generation}` : `Generation ${p.generation}`;
+    const facts = hatched(p) ? `${STAGE_NAME[p.stage]} · ${p.ageMin < DAY ? formatAge(p.ageMin) : petAge(p.ageMin)} alt · Generation ${p.generation}` : p.stage === 'egg' ? `Ei · Generation ${p.generation}` : `Generation ${p.generation}`;
     const card = h(
       'div',
       { class: 'more-card' },
@@ -365,7 +365,7 @@ export class Panel {
             h('p', { class: 'small muted', text: worn ? 'Trägt dein Haustier gerade.' : missing > 0 && !owned ? `${item.desc} Dir fehlen noch ${missing} Münzen.` : item.desc }),
           ),
           wearable && !owned
-            ? button(trying ? 'Anprobe ablegen' : 'Probieren', () => (trying ? this.tryItem(kind, null) : this.tryItem(kind, item.id)), {
+            ? button(trying ? 'Ablegen' : 'Probieren', () => (trying ? this.tryItem(kind, null) : this.tryItem(kind, item.id)), {
                 class: `btn small ghost wide try-btn${trying ? ' on' : ''}`,
                 'aria-pressed': String(trying),
                 'aria-label': trying ? `Anprobe von ${item.name} ablegen` : `${item.name} anprobieren`,
