@@ -88,7 +88,7 @@ export function statusHint(s: OnlineState, offline = false): string {
   switch (s.status) {
     case 'active':
       return offline
-        ? 'Keine Verbindung zum Konto. Dein Haustier ist in diesem Browser gesichert und wird in deinem Konto gespeichert, sobald die Verbindung wieder steht.'
+        ? 'Dein Konto ist gerade nicht erreichbar. Bis dahin wird dein Haustier in diesem Browser gesichert und danach automatisch im Konto gespeichert.'
         : 'Dein Haustier wird in deinem Konto gespeichert und ist auf allen Geräten dabei.';
     case 'pending':
       return 'Bitte bestätige zuerst deine E-Mail-Adresse (bzw. wähle einen Benutzernamen), dann sind die Online-Funktionen frei.';

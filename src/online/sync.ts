@@ -43,6 +43,8 @@ export class Sync {
   /** Needs an upload: a player action or a delivery (pure simulation minutes are only saved in the browser). */
   private dirty = false;
   private dirtySince = 0;
+  /** failed uploads in a row (server error or offline): the next try waits 5 s, 10 s, 20 s … up to 5 min */
+  private failures = 0;
   private saving: Promise<void> | null = null;
   private switching: Promise<void> = Promise.resolve();
   /** Resolves once the first account state has been handled (until then `game` is only a guess: the browser pet). */
@@ -199,6 +201,7 @@ export class Sync {
       this.rev = await saveCloud(this.d.db(), uid, snap, this.rev);
       this.baseSavedAt = snap.savedAt;
       this.cloudError = false;
+      this.failures = 0;
       this.pending = this.pending.filter((op) => !snap.mailSeen.includes(op.id));
       this.saveLocal();
       if (this.read(GUEST_KEY)?.game.pet.id === g.pet.id) this.d.storage.removeItem(GUEST_KEY); // moved into the account
@@ -223,6 +226,9 @@ export class Sync {
       }
       this.dirty = true;
       this.cloudError = true;
+      this.failures++;
+      // back off: flush() uploads once dirtySince is 60 s old, so this delays the next automatic try
+      this.dirtySince = this.d.now() - 60_000 + Math.min(5_000 * 2 ** (this.failures - 1), 5 * 60_000);
     }
   }
 

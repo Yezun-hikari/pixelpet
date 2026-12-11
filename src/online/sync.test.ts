@@ -654,3 +654,32 @@ describe('connection state (cloudError)', () => {
     expect(sync.cloudError).toBe(false);
   });
 });
+
+describe('upload retries', () => {
+  it('waits longer after each failed upload instead of trying every second', async () => {
+    let t = NOW;
+    const db = new FakeDb();
+    let calls = 0;
+    const from = db.from.bind(db);
+    (db as unknown as { from: (x: string) => unknown }).from = (x: string) => (calls++, from(x));
+    const sync = new Sync({ storage: new MemStorage(), db: () => db as unknown as Db, now: () => t, choose: async () => 'account', replaced: () => undefined, notify: () => undefined });
+    await sync.setAccount(active());
+    db.offline = true;
+    calls = 0;
+    sync.game.coins = 55;
+    sync.changed(true);
+    for (let i = 0; i < 600; i++) {
+      t += 1000;
+      await sync.flush();
+    }
+    // 10 minutes offline: tries after 5, 10, 20, 40, 80, 160, 300 s … – not 600
+    expect(calls).toBeGreaterThan(3);
+    expect(calls).toBeLessThan(15);
+    expect(sync.cloudError).toBe(true);
+    // a forced upload (back online, tab hidden) goes out at once
+    db.offline = false;
+    await sync.flush(true);
+    expect((db.rows.get('u1')!.state as Game).coins).toBe(55);
+    expect(sync.cloudError).toBe(false);
+  });
+});

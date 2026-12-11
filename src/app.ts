@@ -114,6 +114,8 @@ export class App {
     this.device.start();
     setInterval(() => this.tick(), 1000);
     setInterval(() => void this.poll(), 120_000);
+    // back online: upload right away instead of waiting for the retry delay
+    window.addEventListener('online', () => void this.sync.flush(true));
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
         this.sync.saveLocal();
@@ -488,6 +490,14 @@ export class App {
       this.friendRequests = incoming;
       this.emit(false);
     }
+  }
+
+  /** A request just answered here: the badge drops at once (the next poll brings the server's list). */
+  dropFriendRequest(userId: string): void {
+    const left = this.friendRequests.filter((r) => r.user_id !== userId);
+    if (left.length === this.friendRequests.length) return;
+    this.friendRequests = left;
+    this.emit(false);
   }
 
   // ---------- marriage (UI: friend card, see panel) ----------

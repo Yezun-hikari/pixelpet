@@ -917,9 +917,7 @@ export class Panel {
     // signed in, but the account cannot be reached (offline, server error): the save stays in this browser for now
     const unreachable = s.status === 'active' && this.app.sync.cloudError;
     const ico: IconName = unreachable ? 'alert' : s.status === 'active' ? 'check' : s.status === 'unconfigured' ? 'info' : 'user';
-    const hint = unreachable
-      ? 'Dein Konto ist gerade nicht erreichbar. Bis dahin wird dein Haustier in diesem Browser gesichert und danach automatisch im Konto gespeichert.'
-      : statusHint(s);
+    const hint = statusHint(s, unreachable);
     const box = h(
       'div',
       { class: `account-box ${s.status}${unreachable ? ' unreachable' : ''}` },
@@ -958,6 +956,11 @@ export class Panel {
         input.value = '';
         // the list below is reloaded by render(); drop the old one so it cannot show the state before this request
         if (result === 'requested') this.requestsCache = null;
+        else if (result === 'accepted') {
+          // they had asked me: their request is answered now
+          const theirs = [...(this.requestsCache?.list ?? []), ...app.friendRequests].find((x) => x.incoming && x.username.toLowerCase() === name);
+          if (theirs) this.forgetRequest(theirs.user_id);
+        }
         toast(this.friendResult(result, name), 'freunde');
         this.render();
       } catch (e) {
@@ -1099,6 +1102,12 @@ export class Panel {
     return `Anfrage an ${name} geschickt. Sobald ${name} sie annimmt, seid ihr Freunde.`;
   }
 
+  /** Removes a request that was just answered or withdrawn, so a redraw from the cache cannot show it again. */
+  private forgetRequest(userId: string): void {
+    if (this.requestsCache) this.requestsCache = { ...this.requestsCache, list: this.requestsCache.list.filter((x) => x.user_id !== userId) };
+    this.app.dropFriendRequest(userId);
+  }
+
   /** An open friend request: incoming (accept / decline) or sent by me (withdraw). */
   private requestCard(r: FriendRequest): HTMLElement {
     const app = this.app;
@@ -1110,6 +1119,7 @@ export class Panel {
       err.textContent = '';
       try {
         await task();
+        this.forgetRequest(r.user_id);
         if (done) toast(done, 'freunde');
         this.render();
       } catch (e) {
@@ -1311,6 +1321,7 @@ export class Panel {
           try {
             if (theyAsked) {
               await app.social!.acceptFriend(f.user_id);
+              this.forgetRequest(f.user_id);
               const ev: GameEvent[] = [];
               A.unlockFriend(app.g, ev);
               app.act(ev);
@@ -1322,7 +1333,10 @@ export class Panel {
               if (result === 'requested' || result === 'pending') {
                 this.requestsCache = null;
                 sentState();
-              } else setAdd('Ihr seid Freunde', `Ihr seid Freunde, du und ${f.username}`, true);
+              } else {
+                if (result === 'accepted') this.forgetRequest(f.user_id);
+                setAdd('Ihr seid Freunde', `Ihr seid Freunde, du und ${f.username}`, true);
+              }
             }
             msg.className = 'small visit-msg ok';
             // the "Freunde" view and the badge follow (silently: errors change nothing here)
@@ -1426,13 +1440,13 @@ export class Panel {
       // the account may still be checked right after the start: a found session re-renders this view (onChange)
       const slot = h('div', { class: 'board-login' }, h('p', { class: 'muted loading', role: 'status', text: 'Lade …' }));
       const token = this.req;
-      void kontoReady.then(
-        () => {
+      // also when the account check failed: then nobody is signed in either
+      void kontoReady
+        .catch(() => undefined)
+        .then(() => {
           if (token !== this.req || !slot.isConnected || this.app.online.status !== 'signedOut' || currentUser()) return;
           slot.replaceChildren(h('p', { class: 'board-login-lead', text: 'Melde dich an, um die Bestenliste zu sehen.' }), this.accountBox());
-        },
-        () => {},
-      );
+        });
       return [...out, slot];
     }
     const boards: [Board, string][] = [

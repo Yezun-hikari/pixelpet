@@ -180,7 +180,7 @@ describe('texts', () => {
   it('every whim hint uses the same words', () => {
     const g = adult();
     g.pet.whim = true;
-    const text = 'Pepe hat eine Laune – erziehen und schimpfen hilft.';
+    const text = 'Pepe hat eine Laune – im Menü „Erziehen“ schimpfen hilft.';
     expect(whimText('Pepe')).toBe(text);
     expect(nextNeed(g.pet, g)).toBe(text);
     expect(A.canPlay(g)).toEqual([{ kind: 'refuse', why: text }]);

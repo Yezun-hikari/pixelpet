@@ -54,7 +54,7 @@ export function goneText(p: Pet): string {
 }
 
 /** The one hint for a whim (Laune): it ends by scolding in the Erziehen menu. */
-export const whimText = (name: string): string => `${name} hat eine Laune – erziehen und schimpfen hilft.`;
+export const whimText = (name: string): string => `${name} hat eine Laune – im Menü „Erziehen“ schimpfen hilft.`;
 
 /** What the pet needs right now, most urgent first (one short German sentence). */
 export function nextNeed(p: Pet, g?: Game): string {
