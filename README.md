@@ -1,7 +1,7 @@
 # Pixelpet – dein Taschen-Haustier im Browser
 
 Ein virtuelles Haustier mit eigenen Figuren, das in Echtzeit lebt – auch wenn die Seite zu ist.
-Läuft auf GitHub Pages unter <https://yezun.de/tamagotchi/> und nutzt das gemeinsame yezun.de-Konto
+Läuft auf GitHub Pages unter <https://yezun.de/pixelpet/> und nutzt das gemeinsame yezun.de-Konto
 ([`@yezun/konto`](https://github.com/Yezun-hikari/konto)): angemeldet ist das Haustier auf allen Geräten dabei
 und kann Freunde besuchen.
 
@@ -52,7 +52,7 @@ Symbole und Menüzeilen lassen sich auch direkt antippen; in Spielen die linke b
 ```sh
 npm install
 cp .env.example .env.local   # optional: URL + anon key des konto-Projekts (öffentliche Werte)
-npm run dev                  # http://localhost:5173/tamagotchi/
+npm run dev                  # http://localhost:5173/pixelpet/
 npm test                     # vitest: Simulation, Aktionen, Sync
 npm run build                # Typprüfung + Build nach dist/
 ```
@@ -75,6 +75,6 @@ Ohne `.env.local` läuft das Spiel im Offline-Modus (nur Browser).
 2. Dieses Repo: Settings → Pages → Source **GitHub Actions**.
 3. Settings → Secrets and variables → Actions → **Variables**: `VITE_SUPABASE_URL` und `VITE_SUPABASE_ANON_KEY`
    (dieselben öffentlichen Werte wie im `konto`- und `handwriting`-Repo).
-4. Push auf `main` → `.github/workflows/deploy.yml` testet, baut und veröffentlicht unter `https://yezun.de/tamagotchi/`.
+4. Push auf `main` → `.github/workflows/deploy.yml` testet, baut und veröffentlicht unter `https://yezun.de/pixelpet/`.
 
 Das Repo muss öffentlich sein (oder ein Plan mit Pages für private Repos), damit GitHub Pages es ausliefert.
