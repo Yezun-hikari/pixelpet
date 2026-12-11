@@ -4,9 +4,10 @@
  * result screen; any button then leaves it.
  */
 import { H, Lcd, W, textWidth } from '../art/lcd.ts';
-import { drawBust, drawPetAt, petSize, type Look } from '../art/scene.ts';
+import { drawBust, drawPet, drawPetAt, petSize, type Look } from '../art/scene.ts';
 import { bigText, bigWidth } from '../art/screens.ts';
-import { COIN, HEART_SMALL, SPARK, STAR, TWINKLE, type Sprite } from '../art/sprites.ts';
+import { COIN, HATS, HEART_SMALL, petFrame, SPARK, STAR, TWINKLE, type FrameName, type Sprite } from '../art/sprites.ts';
+import type { FormId } from '../game/types.ts';
 
 /** Longest title / help line (pixels): keeps 3 px free at both edges. */
 export const TEXT_MAX = W - 6;
@@ -414,125 +415,291 @@ class Stars extends Base {
 
 // ---------- 4: jump over the stones ----------
 
-/** Stones for small pets (babies, children) and bigger ones for teens and adults: always clearable with one jump. */
+/** Stones for small pets (babies, children) and bigger ones for teens and adults. */
 export const ROCKS: Sprite[] = [
   ['.##.', '#++#', '####'],
   ['..#..', '.#+#.', '#+++#', '#####'],
-  ['.#.#.', '.###.', '#.#.#', '.###.', '..#..'],
+  ['.#.#.', '.###.', '#+#+#', '#####'],
 ];
 export const BIG_ROCKS: Sprite[] = [
   ['..##..', '.#++#.', '#++++#', '######'],
   ['..#...', '.#+#..', '#+++#.', '#++++#', '######'],
   ['.#..#.', '.####.', '#+..+#', '#....#', '######'],
 ];
-/** Jump physics (px/s, px/s²): about 0.86 s in the air, 12 px high. */
-export const JUMP_V = 60;
-export const JUMP_G = 140;
-/** Width that counts for hitting a stone: the middle of the pet (feet), not its ears or arms. */
-export const hitbox = (w: number) => Math.max(3, Math.round(w * 0.35));
+
+/**
+ * Tuning of "Hüpfen". Times in ms, distances in LCD pixels.
+ * - v / g: jump speed and gravity (px/s, px/s²): 1.25 s in the air, about 15 px high
+ * - speed0 / ramp: scroll speed at the start and its growth per stone (up to score 24)
+ * - buffer: a press up to this long before landing jumps right on landing
+ * - rest: the least time on the ground between two stones (plus the time the pet needs to pass a stone)
+ */
+export const JUMP = { v: 50, g: 80, speed0: 38, ramp: 0.8, buffer: 150, rest: 400 };
+/** Fixed physics step: the game plays the same at any frame rate. */
+export const JUMP_STEP = 1000 / 240;
+/** Air time of one jump (ms). */
+export const AIRTIME = ((2 * JUMP.v) / JUMP.g) * 1000;
+
+export const jumpSpeed = (score: number) => JUMP.speed0 + JUMP.ramp * Math.min(score, 24);
 const runnerX = (w: number) => Math.max(12, Math.ceil(w / 2) + 2);
+export const stonesFor = (form: FormId) => (petSize(form).h > 15 ? BIG_ROCKS : ROCKS);
+
+/** Opaque cells of a pet frame (outline, shading and the filled inside): what a stone can touch. */
+const maskCache = new Map<string, { w: number; h: number; on: Uint8Array }>();
+function petMask(form: FormId, frame: FrameName, senior: boolean, hatted: boolean): { w: number; h: number; on: Uint8Array } {
+  const key = `${form}/${frame}/${senior}/${hatted}`;
+  let m = maskCache.get(key);
+  if (!m) {
+    const s = petFrame(form, frame, senior, hatted).sprite;
+    const w = s[0].length;
+    const on = new Uint8Array(w * s.length);
+    s.forEach((row, y) => [...row].forEach((c, x) => (on[y * w + x] = c === '.' ? 0 : 1)));
+    m = { w, h: s.length, on };
+    maskCache.set(key, m);
+  }
+  return m;
+}
+const stoneCells = new Map<Sprite, [number, number][]>();
+function cellsOf(s: Sprite): [number, number][] {
+  let c = stoneCells.get(s);
+  if (!c) {
+    c = [];
+    s.forEach((row, y) => [...row].forEach((ch, x) => ch !== '.' && c!.push([x, y])));
+    stoneCells.set(s, c);
+  }
+  return c;
+}
+
+export interface Stone {
+  x: number;
+  s: Sprite;
+  passed: boolean;
+}
+
+/**
+ * The rules of "Hüpfen" without drawing: fixed-step physics, a jump buffer, fair stone spacing and pixel-exact
+ * collisions (a stone only counts when one of its pixels touches a pixel of the pet as it is drawn).
+ */
+export class JumpSim {
+  t: number;
+  y = 0;
+  v = 0;
+  score = 0;
+  stones: Stone[] = [];
+  hit: number | null = null;
+  dist = 0;
+  landedAt: number | null = null;
+  /** no automatic stones (tests place them by hand) */
+  manual = false;
+  readonly w: number;
+  readonly h: number;
+  readonly px: number;
+  readonly set: Sprite[];
+  private presses: number[] = [];
+  private buffered: number | null = null;
+  private firstAt: number;
+  private gapPx = 0;
+
+  constructor(
+    readonly form: FormId,
+    readonly senior = false,
+    readonly hatted = false,
+    start = 0,
+    readonly rand: () => number = Math.random,
+  ) {
+    const { w, h } = petSize(form);
+    this.w = w;
+    this.h = h;
+    this.px = runnerX(w);
+    this.set = stonesFor(form);
+    this.t = start;
+    this.firstAt = start + 700;
+  }
+
+  get speed(): number {
+    return jumpSpeed(this.score);
+  }
+
+  get grounded(): boolean {
+    return this.y === 0 && this.v === 0;
+  }
+
+  /** The frame the pet is drawn with right now (collisions use exactly this picture). */
+  get frame(): FrameName {
+    if (this.hit !== null) return 'sad';
+    if (!this.grounded) return 'happy';
+    return Math.floor(this.t / 140) % 2 ? 'idle1' : 'idle0';
+  }
+
+  /** Top-left corner of the pet on the LCD. */
+  get petX(): number {
+    return Math.round(this.px - this.w / 2);
+  }
+  get petY(): number {
+    return GROUND - Math.round(this.y) - this.h + 1;
+  }
+
+  /** A button press at time `at` (it may lie between two frames; it is applied at that moment). */
+  press(at: number): void {
+    if (this.hit !== null) return;
+    this.presses.push(Math.max(at, this.t));
+  }
+
+  /** Runs the physics up to time `to`. */
+  advance(to: number): void {
+    while (this.hit === null && this.t + JUMP_STEP <= to) this.step();
+  }
+
+  /** Time between two stones (ms): air time, rest on the ground, passing time and a random extra. */
+  gapMs(score: number, r = this.rand()): number {
+    const pass = ((this.w + 6) / jumpSpeed(score + 1)) * 1000;
+    return AIRTIME + JUMP.rest + pass + r * Math.max(250, 1100 - score * 40);
+  }
+
+  place(x: number, s: Sprite): void {
+    this.stones.push({ x, s, passed: false });
+  }
+
+  private jump(): void {
+    this.v = JUMP.v;
+    this.buffered = null;
+  }
+
+  private step(): void {
+    const dt = JUMP_STEP / 1000;
+    this.t += JUMP_STEP;
+    while (this.presses.length && this.presses[0] <= this.t) {
+      const at = this.presses.shift()!;
+      if (this.grounded) this.jump();
+      else this.buffered = at;
+    }
+    if (!this.grounded) {
+      this.v -= JUMP.g * dt;
+      this.y += this.v * dt;
+      if (this.y <= 0) {
+        this.y = 0;
+        this.v = 0;
+        this.landedAt = this.t;
+        if (this.buffered !== null && this.t - this.buffered <= JUMP.buffer) this.jump();
+        this.buffered = null;
+      }
+    }
+    const sp = this.speed;
+    this.dist += sp * dt;
+    for (const st of this.stones) st.x -= sp * dt;
+    this.stones = this.stones.filter((st) => st.x > -8);
+    if (!this.manual) {
+      const last = this.stones[this.stones.length - 1];
+      if (last ? last.x <= W - this.gapPx : this.t >= this.firstAt) {
+        this.place(W, this.set[Math.floor(this.rand() * this.set.length)]);
+        this.gapPx = (jumpSpeed(this.score + 1) * this.gapMs(this.score)) / 1000;
+      }
+    }
+    const x0 = this.petX;
+    for (const st of this.stones) {
+      if (this.touches(st)) {
+        this.hit = this.t;
+        return;
+      }
+      if (!st.passed && Math.round(st.x) + st.s[0].length <= x0) {
+        st.passed = true;
+        this.score++;
+      }
+    }
+  }
+
+  /** Pixel-exact: does a stone pixel lie on a pixel of the pet (as drawn this moment)? */
+  touches(st: Stone): boolean {
+    const m = petMask(this.form, this.frame, this.senior, this.hatted);
+    const px = this.petX;
+    const py = this.petY;
+    const sx = Math.round(st.x);
+    const sy = GROUND - st.s.length + 1;
+    if (sx >= px + m.w || sx + st.s[0].length <= px || sy >= py + m.h || GROUND < py) return false;
+    for (const [cx, cy] of cellsOf(st.s)) {
+      const x = sx + cx - px;
+      const y = sy + cy - py;
+      if (x >= 0 && y >= 0 && x < m.w && y < m.h && m.on[y * m.w + x]) return true;
+    }
+    return false;
+  }
+}
 
 class Jump extends Base {
   protected readonly title = 'HÜPFEN';
   protected readonly tips: [string, string] = ['SPRING ÜBER', 'DIE STEINE: A/B'];
-  private y = 0; // height above ground
-  private v = 0;
-  private rocks: { x: number; s: Sprite; passed: boolean }[] = [];
+  private sim: JumpSim | null = null;
+  private startT = 0;
   private dust: { x: number; at: number }[] = [];
-  private score = 0;
-  private last = 0;
-  private next = 0;
-  private dist = 0;
-  private speed = 24;
-  private hit: number | null = null;
+  private lastLand: number | null = null;
+
+  /** test access */
+  get state(): JumpSim | null {
+    return this.sim;
+  }
 
   protected begin(now: number): void {
-    this.last = now;
-    this.next = now + 900;
+    this.startT = now;
   }
 
-  protected preview(lcd: Lcd, now: number, look: Look): void {
-    this.ground(lcd);
-    drawPetAt(lcd, look, runnerX(petSize(look.form).w), GROUND, 'idle0', false);
-    void now;
+  protected preview(lcd: Lcd, _now: number, look: Look): void {
+    this.ground(lcd, 0);
+    const { w, h } = petSize(look.form);
+    drawPet(lcd, look, Math.round(runnerX(w) - w / 2), GROUND - h + 1, 'idle0', false, false, false);
   }
 
-  private ground(lcd: Lcd): void {
+  private ground(lcd: Lcd, dist: number): void {
     for (let x = 0; x < W; x++) lcd.px(x, GROUND + 1, 1);
-    for (let x = 0; x < W; x++) if ((x + Math.floor(this.dist)) % 7 === 0) lcd.px(x, GROUND + 3, 2);
+    for (let x = 0; x < W; x++) if ((x + Math.floor(dist)) % 7 === 0) lcd.px(x, GROUND + 3, 2);
   }
 
-  protected input(_b: 'a' | 'b', down: boolean): void {
-    if (down && this.y === 0 && this.hit === null) this.v = JUMP_V;
+  private ensure(look: Look): JumpSim {
+    if (!this.sim || this.sim.form !== look.form) this.sim = new JumpSim(look.form, look.senior, !!(look.hat && HATS[look.hat]), this.startT);
+    return this.sim;
   }
+
+  protected input(_b: 'a' | 'b', down: boolean, now: number): void {
+    if (down && this.sim) this.sim.press(now);
+    else if (down) this.pending = now;
+  }
+  private pending: number | null = null;
 
   protected draw(lcd: Lcd, now: number, look: Look): void {
-    const dt = Math.min(0.05, (now - this.last) / 1000);
-    this.last = now;
-    const { w, h } = petSize(look.form);
-    const px = runnerX(w);
-    if (this.hit !== null) {
-      // a short stumble before the result
-      this.ground(lcd);
-      for (const r of this.rocks) lcd.sprite(r.s, Math.round(r.x), GROUND - r.s.length + 1);
-      drawPetAt(lcd, look, px, GROUND - Math.round(this.y), 'sad', false);
-      lcd.sprite(['#.#', '.#.', '#.#'], Math.min(W - 4, px + Math.ceil(w / 2) + 1), Math.max(0, GROUND - h - 4));
-      if (now - this.hit > 900) this.finish(this.score >= 8, this.score, `${this.score} SPRÜNGE`, now);
-      return;
+    const sim = this.ensure(look);
+    if (this.pending !== null) {
+      sim.press(this.pending);
+      this.pending = null;
     }
-    // physics
-    const wasUp = this.y > 0;
-    this.v -= JUMP_G * dt;
-    this.y = Math.max(0, this.y + this.v * dt);
-    if (this.y === 0 && this.v < 0) {
-      this.v = 0;
-      if (wasUp) this.dust.push({ x: px, at: now });
+    sim.advance(now);
+    if (sim.landedAt !== null && sim.landedAt !== this.lastLand) {
+      this.lastLand = sim.landedAt;
+      this.dust.push({ x: sim.px, at: now });
     }
-    this.speed = 24 + this.score * 1.3;
-    this.dist += this.speed * dt;
-    if (now > this.next) {
-      this.next = now + 950 + Math.random() * 1100 - Math.min(450, this.score * 25);
-      const set = h > 15 ? BIG_ROCKS : ROCKS;
-      this.rocks.push({ x: W, s: set[Math.floor(Math.random() * set.length)], passed: false });
-    }
-    for (const r of this.rocks) r.x -= this.speed * dt;
-    this.rocks = this.rocks.filter((r) => r.x > -8);
-
+    if (sim.hit === null && sim.score >= 25) return this.finish(true, sim.score, 'SUPER! 25', now);
     // clouds (parallax)
     for (let i = 0; i < 2; i++) {
-      const cx = Math.round(W - ((this.dist * 0.3 + i * 40) % (W + 16)));
+      const cx = Math.round(W - ((sim.dist * 0.3 + i * 40) % (W + 16)));
       lcd.sprite(['.###..', '#...##', '.####.'], cx, 6 + i * 7, { value: 2 });
     }
-    this.ground(lcd);
-    const top = GROUND - h + 1 - Math.round(this.y);
-    drawPetAt(lcd, look, px, GROUND - Math.round(this.y), this.y > 0 ? 'happy' : Math.floor(now / 140) % 2 ? 'idle1' : 'idle0', false);
+    this.ground(lcd, sim.dist);
+    for (const st of sim.stones) lcd.sprite(st.s, Math.round(st.x), GROUND - st.s.length + 1);
+    // the pet exactly where the rules see it (no cane while jumping)
+    drawPet(lcd, look, sim.petX, sim.petY, sim.frame, false, false, false);
     this.dust = this.dust.filter((d) => now - d.at < 300);
     for (const d of this.dust) {
       const k = Math.round((now - d.at) / 60);
-      lcd.px(d.x - w / 2 - k, GROUND, 2);
-      lcd.px(d.x + w / 2 + k, GROUND, 2);
+      lcd.px(d.x - sim.w / 2 - k, GROUND, 2);
+      lcd.px(d.x + sim.w / 2 + k, GROUND, 2);
     }
-    const feet = top + h - 1;
-    const hb = hitbox(w);
-    const hx0 = px - hb / 2;
-    const hx1 = px + hb / 2;
-    for (const r of this.rocks) {
-      const rx = Math.round(r.x);
-      const rw = r.s[0].length;
-      lcd.sprite(r.s, rx, GROUND - r.s.length + 1);
-      if (rx < hx1 && rx + rw > hx0 && feet >= GROUND - r.s.length + 1) {
-        this.hit = now;
-        return;
-      }
-      if (!r.passed && rx + rw < hx0) {
-        r.passed = true;
-        this.score++;
-        if (this.score >= 25) this.finish(true, this.score, 'SUPER! 25', now);
-      }
+    if (sim.hit !== null) {
+      // the stumble: the picture stays at the moment of the touch
+      lcd.sprite(['#.#', '.#.', '#.#'], Math.min(W - 4, sim.petX + sim.w + 1), Math.max(0, sim.petY - 4));
+      if (now - sim.hit > 900) this.finish(sim.score >= 8, sim.score, `${sim.score} SPRÜNGE`, now);
+      return;
     }
-    const s = `${this.score}`;
+    const s = `${sim.score}`;
     lcd.text(s, W - 1 - textWidth(s), 1);
-    if (this.score >= 8) lcd.sprite(HEART_SMALL, W - 6 - textWidth(s), 3);
+    if (sim.score >= 8) lcd.sprite(HEART_SMALL, W - 6 - textWidth(s), 3);
   }
 }
 

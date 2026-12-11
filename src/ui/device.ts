@@ -66,6 +66,12 @@ type Mode =
   | { kind: 'clock' }
   | { kind: 'game'; game: MiniGame };
 
+/**
+ * The one clock for everything that reaches a minigame: frames (rAF time), key presses, taps and the pause.
+ * Date.now() can drift from the rAF clock on phones (e.g. after sleep), which would break countdowns and pauses.
+ */
+const clock = () => performance.timeOrigin + performance.now();
+
 export class Device {
   readonly el: HTMLElement;
   private readonly lcd: Lcd;
@@ -227,7 +233,7 @@ export class Device {
     };
     this.raf = requestAnimationFrame(loop);
     // a game must not run on while the tab is in the background
-    document.addEventListener('visibilitychange', () => this.syncPause(Date.now()));
+    document.addEventListener('visibilitychange', () => this.syncPause(clock()));
   }
 
   /**
@@ -315,15 +321,15 @@ export class Device {
         if (!down) return;
         // on the result screen C takes the result (coins, mood) instead of throwing it away
         if (m.game.over) {
-          m.game.press('b', true, Date.now() + 1000);
-          m.game.press('b', false, Date.now() + 1000);
+          m.game.press('b', true, clock() + 1000);
+          m.game.press('b', false, clock() + 1000);
           this.checkGame();
           if (this.mode.kind !== 'game') return;
         }
         this.mode = { kind: 'room' };
         return;
       }
-      m.game.press(k, down, Date.now());
+      m.game.press(k, down, clock());
       this.checkGame();
       return;
     }
@@ -375,10 +381,10 @@ export class Device {
     const m = this.mode;
     if (m.kind === 'game') {
       const k = x < W / 2 ? 'a' : 'b';
-      m.game.press(k, true, Date.now());
+      m.game.press(k, true, clock());
       const up = (ev: PointerEvent) => {
         if (ev.pointerId !== e.pointerId) return;
-        m.game.press(k, false, Date.now());
+        m.game.press(k, false, clock());
         window.removeEventListener('pointerup', up);
         window.removeEventListener('pointercancel', up);
       };
@@ -430,7 +436,7 @@ export class Device {
             this.gameHelp = info.help;
             this.line.dropSays();
             this.line.setHold(true);
-            this.mode = { kind: 'game', game: info.create(Date.now()) };
+            this.mode = { kind: 'game', game: info.create(clock()) };
           },
         }));
         for (const toy of g.owned.filter((o) => ITEM[o]?.kind === 'toy')) items.push({ label: lcdText(ITEM[toy].name), run: () => this.host.toy(toy) });
