@@ -751,7 +751,7 @@ export class Panel {
     const outgoing = h(
       'section',
       { class: 'group friend-requests sent', 'aria-labelledby': 'requests-out-title' },
-      h('div', { class: 'group-head' }, h('h3', { id: 'requests-out-title', text: 'Gesendete Anfragen' }), h('p', { class: 'small muted', text: 'bis die andere Person annimmt' })),
+      h('div', { class: 'group-head' }, h('h3', { id: 'requests-out-title', text: 'Gesendete Anfragen' })),
       sentBody,
     );
     out.push(incoming, outgoing);
@@ -759,10 +759,11 @@ export class Panel {
       const inc = (all ?? app.friendRequests).filter((r) => r.incoming);
       incoming.hidden = !inc.length;
       incoming.replaceChildren(
-        h('div', { class: 'group-head' }, h('h3', { id: 'requests-in-title', text: 'Freundschaftsanfragen' }), h('p', { class: 'small muted', text: 'an dich' })),
+        h('div', { class: 'group-head' }, h('h3', { id: 'requests-in-title', text: 'Freundschaftsanfragen' })),
         h('div', { class: 'grid proposal-list' }, ...inc.map((r) => this.requestCard(r))),
       );
-      const sent = all?.filter((r) => !r.incoming) ?? [];
+      // newest first: a request just sent is at the top of the list
+      const sent = (all?.filter((r) => !r.incoming) ?? []).sort((x, y) => y.created_at.localeCompare(x.created_at));
       if (error) sentBody.replaceChildren(h('p', { class: 'error small', role: 'alert', text: error }));
       else if (!all) sentBody.replaceChildren(h('p', { class: 'small muted loading', role: 'status', text: 'Lade Anfragen …' }));
       else if (!sent.length) sentBody.replaceChildren(h('p', { class: 'small muted sent-empty', text: 'Keine offenen Anfragen. Wenn du jemandem eine Anfrage schickst, steht sie hier, bis sie angenommen wird.' }));
@@ -1043,7 +1044,7 @@ export class Panel {
           addBtn.setAttribute('aria-label', label);
           addBtn.disabled = disabled;
         };
-        const sentState = () => setAdd('Anfrage gesendet', `Anfrage an ${f.username} gesendet, wartet auf Antwort`, true);
+        const sentState = () => setAdd('Anfrage gesendet', `Anfrage gesendet an ${f.username}, wartet auf Antwort`, true);
         const addFriend = async () => {
           if (asking) return;
           asking = true;
@@ -1054,14 +1055,14 @@ export class Panel {
               A.unlockFriend(app.g, ev);
               app.act(ev);
               msg.textContent = `Du und ${f.username} seid jetzt Freunde!`;
-              setAdd('Ihr seid Freunde', `Du und ${f.username} seid Freunde`, true);
+              setAdd('Ihr seid Freunde', `Ihr seid Freunde, du und ${f.username}`, true);
             } else {
               const result = await app.social!.addFriend(f.username);
               msg.textContent = this.friendResult(result, f.username);
               if (result === 'requested' || result === 'pending') {
                 this.requestsCache = null;
                 sentState();
-              } else setAdd('Ihr seid Freunde', `Du und ${f.username} seid Freunde`, true);
+              } else setAdd('Ihr seid Freunde', `Ihr seid Freunde, du und ${f.username}`, true);
             }
             msg.className = 'small visit-msg ok';
             // the "Freunde" view and the badge follow (silently: errors change nothing here)
@@ -1079,7 +1080,7 @@ export class Panel {
           if (!r || asking || addBtn.disabled) return;
           if (r.incoming) {
             theyAsked = true;
-            setAdd('Anfrage annehmen', `Freundschaftsanfrage von ${f.username} annehmen`, false);
+            setAdd('Anfrage annehmen', `Anfrage annehmen von ${f.username}`, false);
           } else sentState();
         });
         const own = f.user_id === app.online.userId;
