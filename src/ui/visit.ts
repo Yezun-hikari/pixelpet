@@ -243,7 +243,7 @@ abstract class Scene implements DeviceOverlay {
     const peer = this.peer;
     if (!peer || !this.peerHere) {
       sfx.bad();
-      this.say(`${peer?.name ?? 'Dein Freund'} ist gerade nicht online – Spiele gehen nur, wenn ihr beide da seid.`, 'play');
+      this.say(`${peer?.name ?? 'Dein Gegenüber'} ist gerade nicht online – Spiele gehen nur, wenn ihr beide da seid.`, 'play');
       return this.set({ k: 'idle', t0: Date.now() });
     }
     const duel = newId();
@@ -687,6 +687,12 @@ class GuestScene extends Scene {
   }
 
   /** The friend whose room the own pet is in (or on its way to). */
+  /** The username of the friend `id` whose room the own pet is in or on its way to (null: not known here). */
+  hostName(id: string): string | null {
+    for (const t of [this.here, this.target]) if (t?.id === id) return t.username;
+    return null;
+  }
+
   get friendId(): string | null {
     return this.app.device.overlaid === this ? (this.here?.id ?? this.target?.id ?? null) : null;
   }
@@ -801,7 +807,7 @@ class GuestScene extends Scene {
       this.say(`${f.username} winkt dir zu.`, 'heart');
       return;
     }
-    if (m.k === 'gift' || m.k === 'bye') return;
+    if (m.k === 'gift' || m.k === 'bye' || m.k === 'end') return;
     this.duelMsg(m);
   }
 
@@ -1212,7 +1218,7 @@ class HostScene extends Scene {
       setTimeout(() => void this.app.poll(), GIFT_MS);
       return;
     }
-    if (m.k === 'bye') return;
+    if (m.k === 'bye' || m.k === 'end') return;
     this.duelMsg(m);
   }
 
@@ -1449,6 +1455,22 @@ export class Visits {
   private noted = false;
   private tallies = new Map<string, DuelTally>();
   private loading = false;
+  /**
+   * The own friends: ids (also friends whose pet is hidden) and their usernames where known. Only they get into the
+   * own room, and only under their own name (a peer's presence key and name are chosen by its client).
+   */
+  private friendIds = new Set<string>();
+  private friendNames = new Map<string, string>();
+  /** When the friend list was last asked for (0: never) and whether a load is under way. */
+  private friendsAt = 0;
+  private friendsLoading = false;
+  /**
+   * Friends removed in this session, with the time: shut out of the own room at once (Realtime checks the policies
+   * only when a channel is joined), until a friend list loaded after the removal has them again.
+   */
+  private removed = new Map<string, number>();
+  /** The own room's latest presence (checked again when the friend list comes in). */
+  private ownState: Record<string, unknown[]> = {};
 
   constructor(
     readonly app: App,
@@ -1512,7 +1534,10 @@ export class Visits {
       this.reset();
       this.account = key;
       this.lastBeat = 0;
-      if (key) this.beat(0);
+      if (key) {
+        this.beat(0);
+        void this.loadFriends();
+      }
     }
     if (this.wanted) this.reopen();
     else this.closeAll();
@@ -1539,6 +1564,11 @@ export class Visits {
     this.left.clear();
     this.aside.clear();
     this.noted = false;
+    this.friendIds = new Set();
+    this.friendNames = new Map();
+    this.friendsAt = 0;
+    this.removed.clear();
+    this.ownState = {};
     this.emit();
   }
 
@@ -1612,6 +1642,11 @@ export class Visits {
     if (!this.wanted && (this.own || this.room?.ch)) this.closeAll();
     else if (this.wanted) this.reopen();
     this.beat(HEARTBEAT_MS);
+    // a guest in the own room who is not on the friend list yet (a friendship from another device): ask again
+    if (this.own && peersOf(this.ownState).size > 0) {
+      const unknown = [...peersOf(this.ownState).keys()].some((id) => id !== this.account && !this.friendIds.has(id) && !this.removed.has(id));
+      if (unknown) void this.loadFriends();
+    }
     // the overlay's own update stops while the page is hidden: the duel timers go on here
     if (document.hidden) {
       this.guestScene.timers(now);
@@ -1703,7 +1738,7 @@ export class Visits {
 
   /** "Besuchen": the own pet goes over to `f`. */
   visit(f: Profile): void {
-    const why = this.cannotVisit(f);
+    const why = this.removed.has(f.user_id) ? 'Ihr seid keine Freunde mehr.' : this.cannotVisit(f);
     if (why) {
       toast(why, 'freunde');
       return;
@@ -1714,14 +1749,68 @@ export class Visits {
 
   /** `userId` is no friend any more: if the own pet is there (or on its way), it is home at once. */
   friendRemoved(userId: string): void {
+    this.removed.set(userId, Date.now());
+    this.friendIds.delete(userId);
+    this.friendNames.delete(userId);
     if (this.at === userId) this.guestScene.sendHome();
-    const g = this.guests.get(userId);
-    if (g) {
-      this.guests.delete(userId);
-      if (this.hostScene?.guest.id === userId) this.hostScene.guestLeft();
+    if (this.guests.has(userId)) {
+      // the removed friend's client goes home by itself; its channel may stay joined until Realtime checks again,
+      // but it is shut out here (ownPresence, ownMsg)
+      this.sendOwn(userId, { k: 'end' });
+      this.departed(userId, Date.now());
     }
     this.seen.delete(userId);
     this.emit();
+  }
+
+  /** `userId` is a friend (again): a request was accepted. The friend list is asked for again. */
+  friendAdded(userId: string): void {
+    this.removed.delete(userId);
+    this.refreshFriends();
+  }
+
+  /** Asks for the friend list again (a friendship began). */
+  refreshFriends(): void {
+    this.friendsAt = 0;
+    void this.loadFriends();
+  }
+
+  /**
+   * The friend list (ids, usernames) from the server. `startedAt`: when that load began – a friend removed after it
+   * stays removed.
+   */
+  friendsLoaded(ids: string[], profiles: Profile[], startedAt: number): void {
+    const removedNow = (id: string) => (this.removed.get(id) ?? -Infinity) >= startedAt;
+    this.friendIds = new Set(ids.filter((id) => !removedNow(id)));
+    this.friendNames = new Map(profiles.filter((f) => this.friendIds.has(f.user_id)).map((f) => [f.user_id, f.username]));
+    for (const id of this.friendIds) this.removed.delete(id);
+    this.friendsAt = startedAt;
+    // guests who were waiting for the list (or are no friends any more)
+    this.ownPresence(this.ownState);
+  }
+
+  /** Loads the friend list (at most every 30 s unless asked for again with friendsAt = 0). */
+  private async loadFriends(): Promise<void> {
+    const social = this.app.social;
+    const account = this.account;
+    if (!account || !social || this.friendsLoading || Date.now() - this.friendsAt < 30_000) return;
+    this.friendsLoading = true;
+    const startedAt = Date.now();
+    try {
+      const { ids, profiles } = await social.friendList(account);
+      if (account === this.account) this.friendsLoaded(ids, profiles, startedAt);
+    } catch {
+      /* next time */
+    } finally {
+      this.friendsLoading = false;
+    }
+  }
+
+  /** A peer is the friend it claims to be: a current friend, not removed, under its own username (if known). */
+  private trusted(p: Peer): boolean {
+    if (!this.friendIds.has(p.id) || this.removed.has(p.id)) return false;
+    const name = this.friendNames.get(p.id);
+    return name === undefined || name === p.name;
   }
 
   // ---------- the device ----------
@@ -1753,7 +1842,7 @@ export class Visits {
 
   joinVisit(host: string): void {
     this.leaveVisit();
-    const t = this.account ? this.opts.transport() : null;
+    const t = this.account && !this.removed.has(host) ? this.opts.transport() : null;
     const room: VisitRoom = { host, ch: null, synced: false, failed: !t, retryAt: 0, peers: new Map() };
     this.room = room;
     if (!t || !this.wanted) {
@@ -1765,13 +1854,17 @@ export class Visits {
       message: (x) => {
         if (this.room !== room) return;
         const m = parseMsg(x, this.account);
-        if (m && m.from === host) this.guestScene.message(m);
+        if (!m || m.from !== host) return;
+        if (m.k === 'end') this.visitEnded(host);
+        else this.guestScene.message(m);
       },
       presence: (state) => {
         if (this.room !== room) return;
         const was = this.isOnline(host);
         room.synced = true;
-        room.peers = peersOf(state);
+        // the host under its own name only (the friend card's username)
+        const name = this.guestScene.hostName(host);
+        room.peers = new Map([...peersOf(state)].filter(([id, p]) => id !== host || name === null || p.name === name));
         const hp = room.peers.get(host);
         if (hp?.role === 'host') this.guestScene.hostSeen(hp);
         const now = this.isOnline(host);
@@ -1794,6 +1887,17 @@ export class Visits {
     });
     this.metaKey.guest = '';
     this.track();
+  }
+
+  /** The host ended the visit (it removed the friendship): the own pet is home at once. */
+  private visitEnded(host: string): void {
+    this.removed.set(host, Date.now());
+    this.friendIds.delete(host);
+    this.friendNames.delete(host);
+    this.seen.delete(host);
+    if (this.at !== host) return;
+    this.guestScene.sendHome(true);
+    toast('Der Besuch ist beendet.', 'freunde');
   }
 
   /** The own pet leaves the room it visits (goes home or on to another friend). */
@@ -1850,7 +1954,11 @@ export class Visits {
 
   private ownPresence(state: Record<string, unknown[]>): void {
     const now = Date.now();
-    const next = new Map([...peersOf(state)].filter(([id, p]) => id !== this.account && p.role === 'guest'));
+    this.ownState = state;
+    const all = [...peersOf(state)].filter(([id, p]) => id !== this.account && p.role === 'guest');
+    // someone not on the friend list yet (a new friend?): ask for the list again (at most every 30 s)
+    if (all.some(([id]) => !this.friendIds.has(id) && !this.removed.has(id))) void this.loadFriends();
+    const next = new Map(all.filter(([, p]) => this.trusted(p)));
     for (const [id, p] of next) {
       const was = this.guests.get(id);
       this.guests.set(id, p);
@@ -1919,7 +2027,8 @@ export class Visits {
 
   private ownMsg(x: unknown): void {
     const m = parseMsg(x, this.account);
-    if (!m) return;
+    // only guests in the room (friends under their own name, see ownPresence); 'end' is the host's word
+    if (!m || m.k === 'end' || this.removed.has(m.from)) return;
     const p = this.guests.get(m.from);
     if (!p) return;
     if (m.k === 'bye') {
@@ -1969,6 +2078,6 @@ export class Visits {
     this.app.act(ev.filter((e: GameEvent) => e.kind !== 'coins'));
     const first = !this.noted;
     this.noted = true;
-    return { reward: `+${DUEL_COINS[o]} Münzen.`, note: first ? `Münzen gibt es für ${DUEL_REWARDS_PER_DAY} Duelle am Tag mit jedem Freund.` : undefined };
+    return { reward: `+${DUEL_COINS[o]} Münzen.`, note: first ? `Münzen gibt es für ${DUEL_REWARDS_PER_DAY} Duelle am Tag pro Freundschaft.` : undefined };
   }
 }

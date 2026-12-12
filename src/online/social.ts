@@ -130,13 +130,18 @@ export class Social {
   }
 
   async friends(userId: string): Promise<Profile[]> {
+    return (await this.friendList(userId)).profiles;
+  }
+
+  /** All friend ids (also friends whose pet is hidden) and the visible friends' profiles. */
+  async friendList(userId: string): Promise<{ ids: string[]; profiles: Profile[] }> {
     const { data, error } = await this.db.from('tamagotchi_friends').select('friend_id').eq('user_id', userId);
     if (error) throw error;
     const ids = (data ?? []).map((r) => r.friend_id as string);
-    if (!ids.length) return [];
+    if (!ids.length) return { ids, profiles: [] };
     const res = await this.db.from('tamagotchi_profiles').select(COLS).in('user_id', ids).order('username');
     if (res.error) throw res.error;
-    return (res.data ?? []) as Profile[];
+    return { ids, profiles: (res.data ?? []) as Profile[] };
   }
 
   /** Sends a friend request by username; if they had asked me already, we are friends right away. */

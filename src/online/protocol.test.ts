@@ -11,6 +11,7 @@ describe('protocol: messages', () => {
     const bodies = [
       { k: 'hallo' },
       { k: 'bye' },
+      { k: 'end' },
       { k: 'gift', item: 'apfel' },
       { k: 'invite', duel: DUEL, game: 'huepfen', seed: 4294967295 },
       { k: 'again', duel: DUEL, game: 'sterne', seed: 0, prev: PREV },

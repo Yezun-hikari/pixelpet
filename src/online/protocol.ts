@@ -38,7 +38,9 @@ export type Body =
   /** a move in the duel */
   | { k: 'move'; duel: string; m: Move }
   /** the guest goes home */
-  | { k: 'bye' };
+  | { k: 'bye' }
+  /** the host ended the visit (you are no friends any more): the guest goes home (older clients drop it) */
+  | { k: 'end' };
 
 export type Msg = Body & { v: number; from: string; to: string };
 
@@ -69,6 +71,7 @@ export function parseMsg(x: unknown, me: string): Msg | null {
   switch (x.k) {
     case 'hallo':
     case 'bye':
+    case 'end':
       return { ...head, k: x.k };
     case 'gift':
       return typeof x.item === 'string' && GIFT_ITEMS.includes(x.item) ? { ...head, k: 'gift', item: x.item } : null;

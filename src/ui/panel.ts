@@ -968,6 +968,9 @@ export class Panel {
           // they had asked me: their request is answered now
           const theirs = [...(this.requestsCache?.list ?? []), ...app.friendRequests].find((x) => x.incoming && x.username.toLowerCase() === name);
           if (theirs) this.forgetRequest(theirs.user_id);
+          // live visits: the new friend may come over (and may have been removed in this session before)
+          if (theirs) this.visits?.friendAdded(theirs.user_id);
+          else this.visits?.refreshFriends();
         }
         toast(this.friendResult(result, name), 'freunde');
         this.render();
@@ -1197,6 +1200,7 @@ export class Panel {
       run(
         async () => {
           await app.social!.acceptFriend(r.user_id);
+          this.visits?.friendAdded(r.user_id);
           const ev: GameEvent[] = [];
           A.unlockFriend(app.g, ev);
           app.act(ev);
@@ -1401,6 +1405,7 @@ export class Panel {
             if (theyAsked) {
               await app.social!.acceptFriend(f.user_id);
               this.forgetRequest(f.user_id);
+              this.visits?.friendAdded(f.user_id);
               const ev: GameEvent[] = [];
               A.unlockFriend(app.g, ev);
               app.act(ev);
@@ -1414,6 +1419,7 @@ export class Panel {
                 sentState();
               } else {
                 if (result === 'accepted') this.forgetRequest(f.user_id);
+                this.visits?.friendAdded(f.user_id);
                 setAdd('Ihr seid Freunde', `Ihr seid Freunde, du und ${f.username}`, true);
               }
             }
