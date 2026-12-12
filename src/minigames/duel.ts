@@ -445,27 +445,29 @@ const GHOST_GAP = 4;
 const AT_EVERY = 200;
 /** At most this many steps are guessed ahead per picture. */
 const GUESS_STEPS = 4000;
+/** The replay keeps a copy of itself this often (ms of play): a late input replays from there, not from the start. */
+const SNAP_EVERY = 2000;
 
 /**
  * The other player's run on this device: replayed from its inputs (in the order of their numbers) up to the time it
  * has reported (`at`), and guessed a little further for the picture (a good player) – its ghost runs right of the
  * own pet, so it meets each obstacle a moment earlier than the own pet does. Inputs that come late or out of order
- * replay the run from the start.
+ * replay the run from the last copy before them.
  */
 export class GhostRun {
   private confirmed: JumpSim;
   private readonly inputs = new Map<number, { k: JumpInput; t: number }>();
   /** Inputs 0 … applied-1 are in the replay. */
   private applied = 0;
+  /** Copies of the replay, each just before input `applied` was given to it (its clock not past that input's time). */
+  private snaps: { applied: number; sim: JumpSim }[] = [];
   private horizon = 0;
   /** The run is over (its final score came in): nothing more will come, it runs on freely. */
   private closed = false;
 
-  constructor(
-    private readonly look: Look,
-    private readonly course: Course,
-  ) {
+  constructor(look: Look, course: Course) {
     this.confirmed = courseRun(look, course);
+    this.snaps.push({ applied: 0, sim: this.confirmed.clone() });
   }
 
   get score(): number {
@@ -480,19 +482,30 @@ export class GhostRun {
   input(k: JumpInput, t: number, n: number): void {
     if (this.inputs.has(n)) return;
     this.inputs.set(n, { k, t });
-    if (n === this.applied && this.inputs.size === n + 1 && t >= this.confirmed.t) {
-      this.confirmed.input(k, t);
-      this.applied++;
-    } else {
-      // came late or out of order: replay from the start with the inputs known so far, in order
-      this.confirmed = courseRun(this.look, this.course);
-      this.applied = 0;
-      for (let x = this.inputs.get(0); x; x = this.inputs.get(this.applied)) {
-        this.confirmed.input(x.k, x.t);
-        this.applied++;
-      }
+    if (n === this.applied && t < this.confirmed.t) {
+      // came late (the replay ran past it): go back to the last copy before it
+      let i = this.snaps.length - 1;
+      while (i > 0 && this.snaps[i].applied > n) i--;
+      const from = this.snaps[i];
+      this.snaps.length = i + 1;
+      this.confirmed = from.sim.clone();
+      this.applied = from.applied;
     }
+    // inputs with a gap before them wait for the missing ones
+    for (let x = this.inputs.get(this.applied); x; x = this.inputs.get(this.applied)) this.give(x);
     this.run();
+  }
+
+  /**
+   * The next input in order. All inputs before it are known and later ones are not earlier, so the replay may run up
+   * to its time first; a copy is kept there now and then.
+   */
+  private give(x: { k: JumpInput; t: number }): void {
+    const c = this.confirmed;
+    while (c.t + JUMP_STEP <= x.t && c.score < COURSE_MAX && c.step1());
+    if (c.t - this.snaps[this.snaps.length - 1].sim.t >= SNAP_EVERY) this.snaps.push({ applied: this.applied, sim: c.clone() });
+    c.input(x.k, x.t);
+    this.applied++;
   }
 
   at(t: number): void {
@@ -596,7 +609,8 @@ export class HuepfenDuel extends Duel {
     while (this.mineFinal === null) {
       if (m.hit !== null || m.score >= COURSE_MAX || (this.theirs !== null && m.score > this.theirs)) {
         this.mineFinal = m.score;
-        this.outbox.push({ k: 'final', n: m.score });
+        // how far it ran (the other device replays it to the end), then the score
+        this.outbox.push({ k: 'at', t: m.t }, { k: 'final', n: m.score });
         break;
       }
       if (m.t + JUMP_STEP > el) break;

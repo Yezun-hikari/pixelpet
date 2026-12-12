@@ -48,7 +48,7 @@ import { createDuel, drawDuelEnd, DUEL_GAMES, gameLcd, gameName, HuepfenDuel, ty
 import { errorMessage } from '../online/account.ts';
 import type { LiveChannel, LiveTransport } from '../online/live.ts';
 import { HEARTBEAT_MS, isOnline, lastSeenText } from '../online/presence.ts';
-import { msg, parseMsg, peersOf, PROTOCOL, visitTopic, type Body, type Msg, type Peer, type PeerMeta } from '../online/protocol.ts';
+import { DUEL_VERSION, duelFits, msg, parseMsg, peersOf, PROTOCOL, visitTopic, type Body, type Msg, type Peer, type PeerMeta } from '../online/protocol.ts';
 import type { DuelTally, Profile } from '../online/social.ts';
 import type { DeviceOverlay, IconId, Key } from './device.ts';
 import { button, h, modal, toast } from './dom.ts';
@@ -88,8 +88,14 @@ const PLAY_HELP: Record<GameId, (peer: string) => string> = {
   richtung: () => 'Wohin läuft es? A: links · B: rechts',
   hochtief: () => 'Höher oder tiefer? A: tiefer · B: höher',
   sterne: (peer) => `Fang mehr Sterne als ${peer}! A/B halten zum Laufen`,
-  huepfen: () => 'Wer zuerst stolpert, verliert. A/B: springen',
+  huepfen: () => 'Halte länger durch! A: springen · B halten: ducken',
 };
+
+/** The other player's page is older than this game's rules. */
+const olderText = (peer: string, game: GameId): string =>
+  `${peer} hat eine ältere Version von Pixelpet – für „${gameName(game)}“ muss ${peer} die Seite neu laden.`;
+/** The other player's page is newer: this one is out of date. */
+const newerText = (game: GameId): string => `Du hast eine ältere Version von Pixelpet – lade die Seite neu, dann geht „${gameName(game)}“.`;
 
 /** German accusative with the indefinite article: "einen Apfel", "ein Eis", "eine Suppe". */
 const ACC: Record<string, string> = { apfel: 'einen Apfel', eis: 'ein Eis', suppe: 'eine Suppe', kuchen: 'einen Kuchen', sushi: 'ein Sushi' };
@@ -164,6 +170,8 @@ interface PeerInfo {
   id: string;
   name: string;
   look: Look;
+  /** its duel version (from its presence; older devices: 1) */
+  dv: number;
 }
 
 /** Shared parts of both scenes: the phase clock, particles, menus, and the duel with the other player. */
@@ -246,11 +254,16 @@ abstract class Scene implements DeviceOverlay {
       this.say(`${peer?.name ?? 'Dein Gegenüber'} ist gerade nicht online – Spiele gehen nur, wenn ihr beide da seid.`, 'play');
       return this.set({ k: 'idle', t0: Date.now() });
     }
+    if (!duelFits(game, peer.dv)) {
+      sfx.bad();
+      this.say(olderText(peer.name, game), 'play');
+      return this.set({ k: 'idle', t0: Date.now() });
+    }
     const duel = newId();
     const seed = newSeed();
     this.fx = [];
     this.set({ k: 'ask', t0: Date.now(), game, again: false, duel, seed });
-    this.send({ k: 'invite', duel, game, seed });
+    this.send({ k: 'invite', duel, game, seed, dv: DUEL_VERSION });
   }
 
   /** A on the end screen: a Revanche (accepting the other one's, or asking for one). */
@@ -271,7 +284,7 @@ abstract class Scene implements DeviceOverlay {
     const seed = newSeed();
     this.fx = [];
     this.set({ k: 'ask', t0: now, game: p.duel.game, again: true, duel, seed, prev: p.id });
-    this.send({ k: 'again', duel, game: p.duel.game, seed, prev: p.id });
+    this.send({ k: 'again', duel, game: p.duel.game, seed, prev: p.id, dv: DUEL_VERSION });
   }
 
   private startCount(game: GameId, duel: string, seed: number, t0: number): void {
@@ -285,6 +298,13 @@ abstract class Scene implements DeviceOverlay {
     const busy = (DUEL.has(this.phase.k) && this.phase.k !== 'end') || this.asked !== null || TRAVEL.has(this.phase.k) || !this.ctl.canDuel();
     if (busy) return this.send({ k: 'answer', duel: m.duel, yes: false, busy: true });
     const peer = this.peer!;
+    // the other device runs older rules of this game: no duel (it would get out of step), both are told
+    if (!duelFits(m.game, m.dv ?? 1)) {
+      this.send({ k: 'answer', duel: m.duel, yes: false, dv: DUEL_VERSION });
+      sfx.bad();
+      this.news(`${peer.name} möchte „${gameName(m.game)}“ spielen, hat aber eine ältere Version von Pixelpet – ${peer.name} muss die Seite neu laden.`, 'play');
+      return;
+    }
     if (this.phase.k === 'end') {
       this.note = null;
       this.againIn = null;
@@ -354,12 +374,14 @@ abstract class Scene implements DeviceOverlay {
           } else {
             this.set({ k: 'idle', t0: now });
             sfx.bad();
-            this.news(p.again ? `${peer} möchte gerade keine Revanche.` : `${peer} hat gerade keine Zeit.`, 'play');
+            if (m.dv !== undefined && m.dv !== DUEL_VERSION) this.news(m.dv > DUEL_VERSION ? newerText(p.game) : olderText(peer, p.game), 'play');
+            else this.news(p.again ? `${peer} möchte gerade keine Revanche.` : `${peer} hat gerade keine Zeit.`, 'play');
           }
         } else if (m.yes) this.send({ k: 'cancel', duel: m.duel });
         return;
       case 'again':
-        if (p.k === 'end' && p.id === m.prev && !this.againIn) {
+        if (!duelFits(m.game, m.dv ?? 1)) this.send({ k: 'answer', duel: m.duel, yes: false, dv: DUEL_VERSION });
+        else if (p.k === 'end' && p.id === m.prev && !this.againIn) {
           this.againIn = { duel: m.duel, game: m.game, seed: m.seed };
           sfx.call();
           this.news(`${peer} will eine Revanche!`, 'play');
@@ -477,10 +499,10 @@ abstract class Scene implements DeviceOverlay {
     let text: string;
     if (duel instanceof HuepfenDuel) {
       const who = duel.stumbled;
-      if (o === 'win') text = `${name} stolpert – du gewinnst ${score}!`;
-      else if (o === 'lose') text = `Du stolperst – ${name} gewinnt ${score}.`;
-      else if (who === 'both') text = `Beide stolpern – unentschieden, ${score}.`;
-      else text = `Beide im Ziel – unentschieden, ${score}.`;
+      if (o === 'win') text = `${name} ist raus – du hältst länger durch und gewinnst ${score}!`;
+      else if (o === 'lose') text = `Du bist raus – ${name} hält länger durch und gewinnt ${score}.`;
+      else if (who === 'both') text = `Beide an derselben Stelle raus – unentschieden, ${score}.`;
+      else text = `Beide bis ganz zum Schluss – unentschieden, ${score}.`;
     } else if (o === 'win') text = `Gewonnen, ${score} gegen ${name}!`;
     else if (o === 'lose') text = `Verloren, ${score} gegen ${name}.`;
     else text = `Unentschieden, ${score}.`;
@@ -815,7 +837,7 @@ class GuestScene extends Scene {
 
   protected get peer(): PeerInfo | null {
     const f = this.friend;
-    return f ? { id: f.id, name: f.username, look: f.look } : null;
+    return f ? { id: f.id, name: f.username, look: f.look, dv: this.ctl.hostDuelVersion(f.id) } : null;
   }
 
   protected get peerHere(): boolean {
@@ -1253,7 +1275,7 @@ class HostScene extends Scene {
   // ---------- the duel ----------
 
   protected get peer(): PeerInfo {
-    return { id: this.guest.id, name: this.guest.name, look: this.guest.look };
+    return { id: this.guest.id, name: this.guest.name, look: this.guest.look, dv: this.guest.dv };
   }
 
   protected get peerHere(): boolean {
@@ -1608,6 +1630,7 @@ export class Visits {
     const alive = hatched(p) && !g.daycare;
     return {
       v: PROTOCOL,
+      dv: DUEL_VERSION,
       role,
       name: this.app.online.username ?? '',
       pet: p.name,
@@ -1915,6 +1938,11 @@ export class Visits {
   /** The friend is in its room (online), as far as this device knows. */
   hostOnline(id: string): boolean {
     return this.isOnline(id);
+  }
+
+  /** The duel version of the host of the room the own pet visits (from its presence; not known: this one's). */
+  hostDuelVersion(id: string): number {
+    return (this.room?.host === id ? this.room.peers.get(id)?.dv : undefined) ?? DUEL_VERSION;
   }
 
   sendVisit(b: Body): void {
