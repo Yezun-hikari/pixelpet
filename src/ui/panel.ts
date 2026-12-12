@@ -58,6 +58,8 @@ import { button, formatAge, formatTime, h, keyboardInput, modal, pixelText, toas
 import { icon, type IconName } from './icons.ts';
 import { getShell, onShell, setShell, SHELLS } from './shell.ts';
 import { setSound } from './sound.ts';
+import { lookOf, moodOf, type Visits } from './visit.ts';
+import { PRESENCE_REFRESH_MS } from '../online/presence.ts';
 
 export type Tab = 'laden' | 'schrank' | 'lexikon' | 'erfolge' | 'tagebuch' | 'freunde' | 'rangliste' | 'optionen' | 'hilfe';
 /** A view of the panel: one of the sections, the "Mehr" list (phones) or the short how-to next to the device (phone landscape). */
@@ -135,6 +137,8 @@ export class Panel {
   /** Last loaded open friend requests (both directions), so a re-render does not flash "Lade …". */
   private requestsCache: { user: string; list: FriendRequest[] } | null = null;
   private requestsSeq = 0;
+  /** Live visits (set by the page): online status of friends, going over to them. */
+  visits: Visits | null = null;
 
   constructor(private readonly app: App) {
     const list = h('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Bereiche' });
@@ -935,8 +939,12 @@ export class Panel {
 
   private freunde(): Node[] {
     const app = this.app;
-    const out: Node[] = [this.head('Freunde', 'Besuche andere Haustiere: einmal am Tag gibt es Münzen und gute Laune – für beide.'), this.accountBox()];
-    if (app.online.status !== 'active' || !app.social) return out;
+    const signedIn = app.online.status === 'active' && !!app.social;
+    const lead = signedIn
+      ? 'Deine Freunde sehen, wann du online bist – sonst niemand. Besuchen kannst du nur Freunde; gemeinsam spielen geht, wenn ihr beide online seid.'
+      : 'Besuche andere Haustiere: einmal am Tag gibt es Münzen und gute Laune – für beide.';
+    const out: Node[] = [this.head('Freunde', lead), this.accountBox()];
+    if (!signedIn || !app.social) return out;
     const me = app.online.userId!;
     if (!app.g.settings.listed) {
       out.push(h('p', { class: 'note', text: 'Dein Haustier ist verborgen (Optionen). Freunde können es nicht finden und nicht besuchen.' }));
@@ -1050,10 +1058,14 @@ export class Panel {
     );
 
     const list = h('div', { class: 'grid friends' }, h('p', { class: 'muted loading', role: 'status', text: 'Lade Freunde …' }));
-    out.push(h('section', { class: 'group', 'aria-labelledby': 'friends-title' }, h('div', { class: 'group-head' }, h('h3', { id: 'friends-title', text: 'Deine Freunde' })), list));
+    const count = h('p', { class: 'small muted friends-online', role: 'status' });
+    out.push(h('section', { class: 'group', 'aria-labelledby': 'friends-title' }, h('div', { class: 'group-head' }, h('h3', { id: 'friends-title', text: 'Deine Freunde' }), count), list));
     const token = ++this.req;
-    void app.social.friends(me).then(
-      (friends) => {
+    const visits = this.visits;
+    // the online status comes with the list (a card must not jump from "zuletzt …" to "online" right after showing)
+    const presence = visits ? visits.refreshPresence() : Promise.resolve();
+    void Promise.all([app.social.friends(me), presence]).then(
+      ([friends]) => {
         if (token !== this.req || !list.isConnected) return;
         if (!friends.length) {
           list.replaceChildren(empty('Noch keine Freunde. Schick jemandem eine Anfrage über den Benutzernamen.', 'freunde'));
@@ -1065,7 +1077,33 @@ export class Panel {
           A.unlockFriend(app.g, ev);
           app.act(ev);
         }
-        list.replaceChildren(...friends.map((f) => this.friendCard(f, true)));
+        // the cards follow the online status and the visit in place (no re-render of the whole view)
+        let cardStops: (() => void)[] = [];
+        let shown = '';
+        const paint = () => {
+          if (!list.isConnected) return;
+          const key = friends.map((f) => `${f.user_id}:${visits?.presenceText(f) ?? ''}:${visits?.at === f.user_id}`).join('|');
+          if (key === shown) return;
+          shown = key;
+          const active = document.activeElement;
+          const focusKey = active instanceof HTMLElement && list.contains(active) ? active.dataset.focus : undefined;
+          cardStops.forEach((stop) => stop());
+          cardStops = [];
+          list.replaceChildren(...friends.map((f) => this.friendCard(f, true, cardStops)));
+          if (focusKey) list.querySelector<HTMLElement>(`[data-focus="${CSS.escape(focusKey)}"]`)?.focus();
+          if (visits) {
+            const n = friends.filter((f) => visits.isOnline(f.user_id)).length;
+            count.textContent = n === 0 ? 'Gerade ist niemand online' : n === 1 ? '1 ist online' : `${n} sind online`;
+          }
+        };
+        paint();
+        const off = visits?.onChange(paint);
+        const timer = visits ? setInterval(() => void visits.refreshPresence().then(paint), PRESENCE_REFRESH_MS) : null;
+        this.stops.push(() => {
+          off?.();
+          if (timer !== null) clearInterval(timer);
+          cardStops.forEach((stop) => stop());
+        });
       },
       async (e) => {
         const text = await errorMessage(e, 'Freunde konnten nicht geladen werden.');
@@ -1075,17 +1113,44 @@ export class Panel {
     return out;
   }
 
-  private friendCard(f: Profile, isFriend: boolean): HTMLElement {
-    const mini = miniLcd({ form: f.form, hat: f.hat, bg: f.bg, senior: f.stage === 'senior' }, 3);
-    this.stops.push(mini.stop);
-    const chips = petChips(f);
-    chips.prepend(friendChip(this.app.g, f.username));
+  /** A friend's card: its pet as it is now (asleep in the dark, sad …), online or when last seen, Besuchen and Profil. */
+  private friendCard(f: Profile, isFriend: boolean, stops: (() => void)[] = this.stops): HTMLElement {
+    const visits = this.visits;
+    const mood = moodOf(f);
+    const mini = miniLcd(lookOf(f), 3, mood);
+    stops.push(mini.stop);
+    const alive = f.stage !== 'gone' && f.stage !== 'egg' && !f.daycare;
+    if (alive) mini.el.querySelector('canvas')?.setAttribute('aria-label', `${f.pet_name} ${mood.asleep ? 'schläft' : mood.sick ? 'ist krank' : mood.sad ? 'ist traurig' : 'ist munter'}`);
+    // gone, egg and daycare are no state of the screen: chips (asleep, sick and sad show on the screen)
+    const chips = h('div', { class: 'chips' }, friendChip(this.app.g, f.username));
+    if (!visits) {
+      chips.append(...petChips(f).childNodes);
+      return h(
+        'article',
+        { class: 'card friend' },
+        mini.el,
+        h('div', { class: 'friend-body' }, h('h4', { text: f.pet_name }), h('p', { class: 'small muted', text: `von ${f.username} · ${FORMS[f.form]?.name ?? '?'} · ${petAge(f.age_min)}` }), chips),
+        button('Besuchen', () => void this.visit(f, isFriend), { class: 'btn primary small', 'aria-label': `${f.pet_name} von ${f.username} besuchen` }),
+      );
+    }
+    chips.append(...stateChips(f).childNodes);
+    const isHere = visits.at === f.user_id;
+    if (isHere) chips.prepend(h('span', { class: 'chip-s here' }, icon('geraet'), 'Du bist hier'));
+    const on = visits.isOnline(f.user_id);
+    const presence = h('p', { class: `presence ${on ? 'on' : 'off'}` }, h('span', { class: 'presence-dot', 'aria-hidden': 'true' }), h('span', { text: visits.presenceText(f) }));
     return h(
       'article',
-      { class: 'card friend' },
+      { class: `card friend${isHere ? ' is-here' : ''}`, 'data-friend': f.username },
       mini.el,
-      h('div', { class: 'friend-body' }, h('h4', { text: f.pet_name }), h('p', { class: 'small muted', text: `von ${f.username} · ${FORMS[f.form]?.name ?? '?'} · ${petAge(f.age_min)}` }), chips),
-      button('Besuchen', () => void this.visit(f, isFriend), { class: 'btn primary small', 'aria-label': `${f.pet_name} von ${f.username} besuchen` }),
+      h('div', { class: 'friend-body' }, h('h4', { text: f.pet_name }), h('p', { class: 'small muted', text: `von ${f.username} · ${FORMS[f.form]?.name ?? '?'} · ${petAge(f.age_min)}` }), presence, chips),
+      h(
+        'div',
+        { class: 'friend-actions' },
+        isHere
+          ? button('Zum Gerät', () => visits.showDevice(), { class: 'btn small', 'data-focus': `go:${f.user_id}`, 'aria-label': `Zum Gerät – du bist bei ${f.username}` })
+          : button('Besuchen', () => visits.visit(f), { class: 'btn primary small', 'data-focus': `go:${f.user_id}`, 'aria-label': `${f.pet_name} von ${f.username} besuchen` }),
+        button('Profil', () => void this.visit(f, true), { class: 'btn small', 'data-focus': `profile:${f.user_id}`, 'aria-label': `Profil von ${f.pet_name} (${f.username})` }),
+      ),
     );
   }
 
@@ -1255,14 +1320,27 @@ export class Panel {
             (all) => all.find((r) => r.user_id === f.user_id) ?? null,
             () => null,
           );
+    // a friend's profile is no visit (going over is "Besuchen"); other pets are visited by looking at them
+    const visits = isFriend ? this.visits : null;
     let first = false;
     try {
-      if (f.user_id !== app.online.userId) first = await app.social.visit(f.user_id);
+      if (!visits && f.user_id !== app.online.userId) first = await app.social.visit(f.user_id);
     } catch (e) {
       toast(await errorMessage(e, 'Besuch fehlgeschlagen.'), 'alert', { error: true });
     }
     if (first) app.act(A.visitReward(app.g, Date.now(), f.username));
-    const mini = miniLcd({ form: f.form, hat: f.hat, bg: f.bg, senior: f.stage === 'senior' }, 5);
+    const mood = visits ? moodOf(f) : {};
+    const mini = miniLcd(lookOf(f), 5, mood);
+    if (visits && f.stage !== 'gone' && f.stage !== 'egg' && !f.daycare) {
+      const state = mood.asleep ? 'schläft' : mood.sick ? 'ist krank' : mood.sad ? 'ist traurig' : 'ist munter';
+      mini.el.querySelector('canvas')?.setAttribute('aria-label', `${f.pet_name} ${state}`);
+    }
+    const duels = h('dd', { text: '…' });
+    if (visits)
+      void visits.tally(f.user_id).then(
+        (t) => (duels.textContent = t),
+        () => (duels.textContent = '–'),
+      );
     const hearts = (n: number, label: string) =>
       h(
         'div',
@@ -1301,6 +1379,7 @@ export class Panel {
           if (!(await confirmDialog('Freund entfernen?', `${f.username} als Freund entfernen? Ihr seid dann beide keine Freunde mehr.`, 'Entfernen', true))) return;
           try {
             await app.social!.removeFriend(f.user_id);
+            this.visits?.friendRemoved(f.user_id);
             close();
             this.render();
           } catch (e) {
@@ -1373,7 +1452,7 @@ export class Panel {
               marryWhy ? h('p', { class: 'small muted', id: 'marry-why', text: marryWhy }) : null,
             );
         return [
-          h('h2', {}, ...pixelText(`Zu Besuch bei ${f.pet_name}`)),
+          h('h2', {}, ...pixelText(visits ? f.pet_name : `Zu Besuch bei ${f.pet_name}`)),
           h('p', { class: 'muted visit-sub', text: `von ${f.username} · ${FORMS[f.form]?.name ?? '?'} · ${STAGE_NAME[f.stage]} · Generation ${f.generation}` }),
           h(
             'div',
@@ -1385,7 +1464,7 @@ export class Panel {
               own ? null : friendLine(app.g, f.username),
               alive ? hearts(f.mood, 'Laune') : null,
               alive ? hearts(f.hunger, 'Hunger') : null,
-              petChips(f),
+              visits ? stateChips(f) : petChips(f),
               h(
                 'dl',
                 { class: 'facts' },
@@ -1393,6 +1472,7 @@ export class Panel {
                 h('div', {}, h('dt', { text: 'Lexikon' }), h('dd', { text: `${f.lexicon}/${FORM_IDS.length}` })),
                 h('div', {}, h('dt', { text: 'Erfolge' }), h('dd', { text: String(f.achievements) })),
                 h('div', {}, h('dt', { text: 'Zuletzt' }), h('dd', { text: formatTime(f.updated_at) })),
+                visits && !own ? h('div', { class: 'duels' }, h('dt', { text: 'Duelle' }), duels) : null,
               ),
             ),
           ),
@@ -1420,11 +1500,17 @@ export class Panel {
             { class: 'toolbar' },
             !own && isFriend ? button('Freund entfernen', () => void remove(), { class: 'btn danger ghost' }) : null,
             !own && !isFriend ? addBtn : null,
-            button('Schließen', () => close(), { class: 'btn primary' }),
+            button('Schließen', () => close(), { class: visits && !own ? 'btn' : 'btn primary' }),
+            // from the profile over to the friend's room (the profile itself is no visit)
+            visits && !own
+              ? visits.at === f.user_id
+                ? button('Zum Gerät', () => (close(), visits.showDevice()), { class: 'btn primary', 'aria-label': `Zum Gerät – du bist bei ${f.username}` })
+                : button('Besuchen', () => (close(), visits.visit(f)), { class: 'btn primary', 'aria-label': `${f.pet_name} von ${f.username} besuchen` })
+              : null,
           ),
         ];
       },
-      { label: `Besuch bei ${f.pet_name}`, onCancel: undefined, icon: 'freunde', wide: true },
+      { label: visits ? `Profil von ${f.pet_name}` : `Besuch bei ${f.pet_name}`, onCancel: undefined, icon: 'freunde', wide: true },
     );
     mini.stop();
   }
@@ -1783,6 +1869,14 @@ function petChips(f: Profile): HTMLElement {
     if (!f.asleep && !f.sick) chips.push(['munter', 'okay']);
   }
   return h('div', { class: 'chips' }, ...chips.map(([t, c]) => h('span', { class: `chip-s ${c}`, text: t })));
+}
+
+/** Only what the screen cannot show (asleep, sick and sad are on the pet's screen): gone, daycare. */
+function stateChips(f: Profile): HTMLElement {
+  const chips = h('div', { class: 'chips' });
+  if (f.stage === 'gone') chips.append(h('span', { class: 'chip-s muted', text: 'bei den Sternen' }));
+  else if (f.daycare) chips.append(h('span', { class: 'chip-s muted', text: 'in der Tagesstätte' }));
+  return chips;
 }
 
 /** One fixed integer scale for all pet pictures on cards (crisp pixels), and for item icons. */

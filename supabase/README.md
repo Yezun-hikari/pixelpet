@@ -8,6 +8,9 @@ Die Dateien hier sind deshalb nur die Vorlage zum Übernehmen:
 |---|---|
 | `migrations/20261209000000_tamagotchi.sql` | `supabase/migrations/20261209000000_tamagotchi.sql` |
 | `migrations/20261210000000_tamagotchi_marriage.sql` | `supabase/migrations/20261210000000_tamagotchi_marriage.sql` |
+| `migrations/20261211000000_tamagotchi_friend_requests.sql` | `supabase/migrations/20261211000000_tamagotchi_friend_requests.sql` |
+| `migrations/20261212000000_tamagotchi_error_codes.sql` | `supabase/migrations/20261212000000_tamagotchi_error_codes.sql` |
+| `migrations/20261213000000_tamagotchi_live_visits.sql` | `supabase/migrations/20261213000000_tamagotchi_live_visits.sql` |
 | `functions/tamagotchi-profile/index.ts` | `supabase/functions/tamagotchi-profile/index.ts` (schreibt jetzt auch `pet_id`) |
 
 **Reihenfolge:** Die Edge Function schreibt die Spalte `pet_id`, die erst die zweite Migration anlegt – Migration und
@@ -51,6 +54,25 @@ Beide Spieler bekommen das Ei im Spiel selbst: der Annehmende sofort, der Antrag
 `tamagotchi_marriage_results()`. Der Client wendet eine Heirat nur auf genau das Haustier `my_pet` und nur einmal an
 (Id in `mailSeen` im Spielstand) – ein zweites Gerät oder ein verlorener Spielstand kann die Hochzeit also weder
 verdoppeln noch verlieren.
+
+Die Migration `20261213000000_tamagotchi_live_visits.sql` (Live-Besuche: Online-Status, zu Freunden hinübergehen,
+Duelle):
+
+| Tabelle / Funktion | Zweck | Zugriff |
+|---|---|---|
+| `tamagotchi_presence` | letzter „Ich bin da“-Herzschlag eines Kontos (das Spiel schickt ihn etwa jede Minute, solange es sichtbar ist) | kein direkter Zugriff |
+| `tamagotchi_heartbeat()` | Herzschlag (höchstens ein Schreiben pro 15 s; für Gäste/unbestätigt ohne Wirkung) | bestätigte Konten |
+| `tamagotchi_friend_presence()` | Sekunden seit dem letzten Herzschlag jedes **gegenseitigen** Freundes mit sichtbarem Haustier | bestätigte Konten, nur die eigenen Freunde |
+| `tamagotchi_duels`, `tamagotchi_duel_scores` | Ergebnis jedes Duells pro Spieler (3 Tage aufbewahrt), Siege/Niederlagen/Unentschieden gegen einen Freund | kein direkter Zugriff |
+| `tamagotchi_duel_result(friend, duel, outcome)` | trägt das eigene Ergebnis einmal pro Duell-Id ein (Wiederholung liefert die erste Antwort); `true` = es gibt Münzen: nur für die ersten 3 Duelle pro Tag mit diesem Freund; höchstens 200 Ergebnisse pro Tag | bestätigte Konten, nur gegenseitige Freunde |
+| `tamagotchi_duel_tally(friend)` | eigene Bilanz gegen diesen Freund (für das Profil) | bestätigte Konten |
+| `tamagotchi_live_allowed(topic)` + 2 Policies auf `realtime.messages` | Realtime-Autorisierung für die privaten Kanäle `pixelpet:visit:<Gastgeber-Id>`: nur der Gastgeber selbst und seine gegenseitigen Freunde (bestätigt, Haustier des Gastgebers sichtbar) dürfen beitreten, empfangen und senden (Broadcast und Presence) | gilt nur für diese Topics |
+
+**Realtime:** Der Client tritt nur **privaten** Kanälen bei (`config.private = true`); Supabase prüft dabei die
+RLS-Policies auf `realtime.messages`. Realtime muss für das Projekt aktiv sein (Standard). Die Einstellung
+„Allow public access“ (Realtime → Settings) kann bleiben, wie sie ist – sie betrifft nur öffentliche Kanäle, die das
+Spiel nicht benutzt. **Reihenfolge:** zuerst die Migration, dann den Client ausrollen (ohne sie fehlen nur der
+Online-Status, Live-Besuche und Duelle – der Rest läuft weiter, Besuchen zählt dann nur über `tamagotchi_visit`).
 
 „Bestätigt“ heißt wie bei `handwriting_*`: nicht anonym und `app_metadata.email_verified = true`.
 Konto löschen entfernt alles per `ON DELETE CASCADE`.

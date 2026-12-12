@@ -3,6 +3,7 @@ import {
   DAILY_BONUS,
   DAY,
   DISCIPLINE_SCOLD,
+  DUEL_MAX_COINS,
   FRIEND_LEVELS,
   GAME_MAX_COINS,
   GAMES_COUNTED,
@@ -402,6 +403,21 @@ export function marry(g: Game, partner: Partner): GameEvent[] {
   return ev;
 }
 
+/** A duel with a friend is over: both pets are happy afterwards, the loser too. */
+export function duelPlayed(g: Game): GameEvent[] {
+  if (hatched(g.pet)) g.pet.happy = clamp(g.pet.happy + 15);
+  touch(g);
+  return [];
+}
+
+/** Coins for a duel (the server said this one is paid; applied once per duel id through the mailbox). */
+export function duelReward(g: Game, coins: number): GameEvent[] {
+  const ev: GameEvent[] = [];
+  earn(g, Math.max(0, Math.min(DUEL_MAX_COINS, Math.floor(coins))), 'Duell', ev);
+  touch(g);
+  return ev;
+}
+
 // ---------- mailbox (online deliveries) ----------
 
 /**
@@ -411,7 +427,8 @@ export function marry(g: Game, partner: Partner): GameEvent[] {
 export type MailOp =
   | { id: string; kind: 'gift'; item: string; from: string }
   | { id: string; kind: 'visits'; from: string[] }
-  | { id: string; kind: 'marry'; pet: string; partner: Partner };
+  | { id: string; kind: 'marry'; pet: string; partner: Partner }
+  | { id: string; kind: 'duel'; coins: number };
 
 /** Applies a delivery once. Returns null if it was applied before (or no longer fits, e.g. another pet). */
 export function applyMail(g: Game, op: MailOp): GameEvent[] | null {
@@ -428,6 +445,9 @@ export function applyMail(g: Game, op: MailOp): GameEvent[] | null {
       // only the very pet the proposal was made for, and only while it is still here
       if (g.pet.id !== op.pet || !MARRY_STAGES.includes(g.pet.stage)) return null;
       ev = marry(g, op.partner);
+      break;
+    case 'duel':
+      ev = duelReward(g, op.coins);
       break;
     default:
       return null;

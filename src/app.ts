@@ -323,7 +323,16 @@ export class App {
     this.events(ev.filter((e) => e.kind === 'achievement' || e.kind === 'coins'), false);
   }
 
-  private notify(text: string): void {
+  /** Friends who were here live a moment ago (their visit was announced already; the mailbox's "war zu Besuch" is not). */
+  private liveVisitors = new Map<string, number>();
+
+  /** A friend's pet came over live (visit.ts): its visit in the mailbox is not announced again. */
+  noteLiveVisitor(username: string): void {
+    this.liveVisitors.set(username, Date.now());
+  }
+
+  /** A system notification while the page is hidden (if allowed in the settings). */
+  notify(text: string): void {
     if (!document.hidden || !this.g.settings.notify || typeof Notification === 'undefined') return;
     if (Notification.permission !== 'granted') return;
     const opts: NotificationOptions = { body: text, tag: 'pixelpet', icon: `${import.meta.env.BASE_URL}icon.svg` };
@@ -424,7 +433,10 @@ export class App {
         const ev = this.sync.mail({ id: mailId(), kind: 'visits', from: visits.map((v) => v.username) });
         if (ev) this.events(ev, true);
         for (const v of visits) log(this.g, new Date(v.visited_at).getTime(), `${v.username} hat mit ${v.pet_name} vorbeigeschaut.`);
-        toast(visits.length === 1 ? `${visits[0].username} war zu Besuch!` : `${visits.length} Besuche!`);
+        // live visitors were announced when they came in
+        const now = Date.now();
+        const news = visits.filter((v) => now - (this.liveVisitors.get(v.username) ?? -Infinity) > 30 * 60_000);
+        if (news.length) toast(news.length === 1 ? `${news[0].username} war zu Besuch!` : `${news.length} Besuche!`);
         changed = true;
       }
     } catch {

@@ -97,6 +97,13 @@ export class MessageLine {
     this.sync();
   }
 
+  /** Forget every message shown or waiting (a visit ends at once: its news are out of date). */
+  clear(): void {
+    this.q.current = null;
+    this.q.queue.length = 0;
+    this.sync();
+  }
+
   /** A minigame runs (title, countdown, play): news wait until it is over, errors still show. */
   setHold(on: boolean): void {
     if (this.q.setHold(on, Date.now())) this.sync();

@@ -107,6 +107,10 @@ export const MAX_DOSES = 3;
 export const MAX_POOP = 4;
 export const DAILY_BONUS = 10;
 export const VISIT_REWARDS_PER_DAY = 10;
+/** Coins for a duel with a friend: win, draw, loss – for the first DUEL_REWARDS_PER_DAY duels per day and friend. */
+export const DUEL_COINS = { win: 8, draw: 5, lose: 3 } as const;
+export const DUEL_REWARDS_PER_DAY = 3;
+export const DUEL_MAX_COINS = 8;
 
 export interface FormInfo {
   name: string;

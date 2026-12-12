@@ -5,7 +5,7 @@
  */
 import { H, Lcd, spriteCanvas, W } from '../art/lcd.ts';
 import { drawClock, drawMenu, drawStatus, lcdText, menuRowAt, STATUS_PAGES, type MenuEntry } from '../art/screens.ts';
-import { drawVisit, ANIM_MS, drawBackground, drawPetAt, drawRoom, GROUND, newSceneState, petBounds, petSize, type Anim, type AnimKind, type Look } from '../art/scene.ts';
+import { drawVisit, ANIM_MS, drawBackground, drawPetAt, drawRoom, GROUND, newSceneState, petBounds, petSize, type Anim, type AnimKind, type Look, type PetMood } from '../art/scene.ts';
 import { FOOD, TOY } from '../art/sprites.ts';
 import { DIRTY_POOP, HUNGRY, ITEM, ITEMS, STAGE_MIN } from '../game/rules.ts';
 import { calling, nextNeed, whimText } from '../game/info.ts';
@@ -32,8 +32,31 @@ export interface DeviceHost {
   gameOver(r: Result): void;
 }
 
-type IconId = 'feed' | 'light' | 'play' | 'medicine' | 'clean' | 'status' | 'discipline' | 'call';
-type Key = 'a' | 'b' | 'c';
+export type IconId = 'feed' | 'light' | 'play' | 'medicine' | 'clean' | 'status' | 'discipline' | 'call';
+export type Key = 'a' | 'b' | 'c';
+
+/**
+ * Visits: something else owns the LCD, the keys and the icons for a while – the walk to a friend,
+ * the friend's room, the visit menu. The device only forwards input and asks it what to draw and say.
+ */
+export interface DeviceOverlay {
+  /** Every frame, also while the device is hidden (timers of the scene). */
+  update(now: number): void;
+  /** True = lights off (dark screen, the pixels glow faintly). */
+  draw(lcd: Lcd, now: number): boolean;
+  /** A key went down. */
+  press(k: Key): void;
+  /** A key went up again (games that hold a key). */
+  release?(k: Key): void;
+  /** A tap on the LCD, in LCD pixels. A returned key counts as held until the finger lifts (then `release`). */
+  tap(x: number, y: number): Key | void;
+  /** A printed icon was tapped. `false`: the overlay stepped aside (setOverlay(null)), the icon does its usual thing. */
+  icon(id: IconId): boolean | void;
+  /** Icons that are dimmed (no use right now). */
+  off(id: IconId): boolean;
+  /** The default of the message line. */
+  line(): LineState;
+}
 const ICON_ORDER: IconId[] = ['feed', 'light', 'play', 'medicine', 'clean', 'status', 'discipline'];
 const ICON_LABEL: Record<IconId, string> = {
   feed: 'Füttern',
@@ -99,6 +122,7 @@ export class Device {
   private raf = 0;
   private iconState = '';
   private dirty = true;
+  private overlay: DeviceOverlay | null = null;
 
   constructor(private readonly host: DeviceHost) {
     this.canvas = h('canvas', { class: 'lcd', role: 'img', 'aria-label': 'Bildschirm des Haustiers' });
@@ -114,6 +138,7 @@ export class Device {
           this.coachDone();
           sfx.click();
           haptic();
+          if (this.overlay && this.overlay.icon(id) !== false) return;
           if (id === 'call') {
             this.explainCall();
             return;
@@ -230,7 +255,7 @@ export class Device {
       if (document.hidden) return;
       const now = performance.timeOrigin + t;
       this.syncPause(now);
-      const busy = (this.mode.kind === 'game' && this.el.offsetWidth > 0) || this.anim !== null;
+      const busy = (this.mode.kind === 'game' && this.el.offsetWidth > 0) || this.anim !== null || (this.overlay !== null && this.el.offsetWidth > 0);
       if (!busy && !this.dirty && now - last < IDLE_MS) return;
       last = now;
       this.dirty = false;
@@ -290,6 +315,38 @@ export class Device {
     this.mode = { kind: 'room' };
   }
 
+  /** Hands the LCD, keys and icons to `o` (null: the device is the pet's own again). */
+  setOverlay(o: DeviceOverlay | null): void {
+    if (!o && this.overlay)
+      for (const [id, b] of this.icons) {
+        b.classList.remove('off');
+        b.setAttribute('aria-label', ICON_LABEL[id]);
+      }
+    this.overlay = o;
+    this.mode = { kind: 'room' };
+    this.anim = null;
+    this.selected = -1;
+    this.tapped = false;
+    this.iconState = '';
+    this.paintIcons();
+    this.touch();
+  }
+
+  get overlaid(): DeviceOverlay | null {
+    return this.overlay;
+  }
+
+  /** Where the pet stands in its room (centre x in LCD pixels), and puts it there. */
+  get petX(): number {
+    return this.scene.x;
+  }
+  set petX(x: number) {
+    const s = this.scene;
+    s.x = s.from = s.to = x;
+    s.t0 = s.t1 = 0;
+    s.nextMove = Date.now() + 1500;
+  }
+
   // ---------- input ----------
 
   /** Pressed look of a key (min. 110 ms, so quick taps and keyboard presses are visible too). */
@@ -320,6 +377,15 @@ export class Device {
     if (down) this.coachDone();
     this.showKey(k, down);
     if (down) haptic();
+    if (this.overlay) {
+      if (!down) {
+        this.overlay.release?.(k);
+        return;
+      }
+      sfx.click();
+      this.overlay.press(k);
+      return;
+    }
     const m = this.mode;
     if (m.kind === 'game') {
       if (k === 'c') {
@@ -385,6 +451,21 @@ export class Device {
     const r = this.canvas.getBoundingClientRect();
     const x = ((e.clientX - r.left) / r.width) * W;
     const y = ((e.clientY - r.top) / r.height) * H;
+    if (this.overlay) {
+      const o = this.overlay;
+      const k = o.tap(x, y);
+      if (k) {
+        const up = (ev: PointerEvent) => {
+          if (ev.pointerId !== e.pointerId) return;
+          o.release?.(k);
+          window.removeEventListener('pointerup', up);
+          window.removeEventListener('pointercancel', up);
+        };
+        window.addEventListener('pointerup', up);
+        window.addEventListener('pointercancel', up);
+      }
+      return;
+    }
     const m = this.mode;
     if (m.kind === 'game') {
       const k = x < W / 2 ? 'a' : 'b';
@@ -505,6 +586,20 @@ export class Device {
 
   /** "Active" icons hint at what the pet needs right now; the call icon pulses while it calls. */
   private paintState(g: Game): void {
+    const o = this.overlay;
+    if (o) {
+      const offs = [...this.icons.keys()].filter((id) => o.off(id));
+      const key = `overlay:${offs.join()}`;
+      if (key === this.iconState) return;
+      this.iconState = key;
+      for (const [id, b] of this.icons) {
+        const off = offs.includes(id);
+        b.classList.remove('active', 'on');
+        b.classList.toggle('off', off);
+        b.setAttribute('aria-label', off ? `${ICON_LABEL[id]} (geht gerade nicht)` : ICON_LABEL[id]);
+      }
+      return;
+    }
     const p = g.pet;
     const live = hatched(p) && !g.daycare;
     const awake = live && !p.asleep;
@@ -543,6 +638,16 @@ export class Device {
     const m = this.mode;
     let dark = false;
     // hidden behind a subpage (phones): only the message line and the icons keep up (a running game is paused)
+    // (update may hand the device back: its walk home is over)
+    this.overlay?.update(now);
+    if (this.overlay) {
+      if (this.el.offsetWidth > 0) {
+        lcd.flush(this.overlay.draw(lcd, now));
+      }
+      this.paintState(g);
+      this.line.setDevice(this.overlay.line());
+      return;
+    }
     if (this.el.offsetWidth === 0) {
       if (this.anim && now - this.anim.start > ANIM_MS[this.anim.kind]) this.anim = null;
       this.paintState(g);
@@ -639,7 +744,7 @@ function miniLoop(t: number): void {
 }
 
 /** A small, animated LCD of another pet (visits, friends list). */
-export function miniLcd(look: Look, scale = 4): { el: HTMLElement; stop: () => void } {
+export function miniLcd(look: Look, scale = 4, mood: PetMood = {}): { el: HTMLElement; stop: () => void } {
   const canvas = h('canvas', { class: 'lcd mini', role: 'img', 'aria-label': 'Haustier' });
   const el = h('div', { class: 'mini-screen' }, canvas, h('div', { class: 'glass', 'aria-hidden': 'true' }));
   const lcd = new Lcd(canvas, scale);
@@ -649,8 +754,7 @@ export function miniLcd(look: Look, scale = 4): { el: HTMLElement; stop: () => v
   const draw = (now: number) => {
     if (still && drawn) return;
     drawn = true;
-    drawVisit(lcd, look, st, now);
-    lcd.flush(false);
+    lcd.flush(drawVisit(lcd, look, st, now, mood));
   };
   draw(Date.now());
   const entry: MiniEntry = { canvas, draw, seen: false };

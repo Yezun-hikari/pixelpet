@@ -275,7 +275,7 @@ function wander(st: SceneState, now: number, minX: number, maxX: number): { x: n
   return { x: st.x, walking: false };
 }
 
-function blinking(st: SceneState, now: number): boolean {
+export function blinking(st: SceneState, now: number): boolean {
   if (now > st.blinkAt + 160) st.blinkAt = now + 2200 + Math.random() * 3200;
   return now >= st.blinkAt;
 }
@@ -294,7 +294,7 @@ function drawFx(lcd: Lcd, st: SceneState, now: number, dt: number): void {
 }
 
 /** Food with round bites taken out of its left side (the side facing the pet); the bite edge gets an outline. */
-function bitten(s: Sprite, bites: number): Sprite {
+export function bitten(s: Sprite, bites: number): Sprite {
   if (!bites) return s;
   const h = s.length;
   const w = s[0].length;
@@ -569,20 +569,22 @@ export function drawRoom(lcd: Lcd, g: Game, st: SceneState, anim: Anim | null, n
       lcd.sprite(['.#######.', '#ooooooo#', '#ooooooo#', '#ooooooo#', '#ooooooo#', '#ooooooo#', '.###.###.', '....#....'], bx, by);
       lcd.sprite(tick % 2 ? ['#', '#', '#', '.', '#'] : ['##', '##', '##', '..', '##'], bx + (tick % 2 ? 4 : 3), by + 1);
       lcd.sprite(ANGER, clamp(bx > box.x ? box.x - 2 : box.x + box.w - 3, 0, W - 5), box.y + 1, { value: 2 });
-    } else if (!p.asleep && (p.hunger <= 0 || p.happy <= 0)) {
-      // a thought bubble: what the pet wants
-      const bx = clamp(box.x + box.w > 44 ? box.x - 14 : box.x + box.w, 0, W - 12);
-      const by = Math.max(0, box.y - 13);
-      lcd.round(bx, by, 12, 12, 1, false);
-      lcd.rect(bx + 1, by + 1, 10, 10, 0, true);
-      lcd.sprite(['.#', '#.'], bx + (bx < box.x ? 10 : 1), by + 12);
-      lcd.sprite(p.hunger <= 0 ? FOOD.meal : HEART, bx + (p.hunger <= 0 ? 1 : 3), by + (p.hunger <= 0 ? 1 : 3));
-    }
+    } else if (!p.asleep && (p.hunger <= 0 || p.happy <= 0)) drawWish(lcd, box, p.hunger <= 0);
   }
   return { dark: false };
 }
 
-function drawZzz(lcd: Lcd, x: number, y: number, now: number): void {
+/** A thought bubble next to the pet: what it wants (food when starving, else a heart). */
+export function drawWish(lcd: Lcd, box: { x: number; y: number; w: number }, hungry: boolean): void {
+  const bx = clamp(box.x + box.w > 44 ? box.x - 14 : box.x + box.w, 0, W - 12);
+  const by = Math.max(0, box.y - 13);
+  lcd.round(bx, by, 12, 12, 1, false);
+  lcd.rect(bx + 1, by + 1, 10, 10, 0, true);
+  lcd.sprite(['.#', '#.'], bx + (bx < box.x ? 10 : 1), by + 12);
+  lcd.sprite(hungry ? FOOD.meal : HEART, bx + (hungry ? 1 : 3), by + (hungry ? 1 : 3));
+}
+
+export function drawZzz(lcd: Lcd, x: number, y: number, now: number): void {
   const t = (now % 2400) / 2400;
   const xx = Math.min(x, W - 6);
   lcd.sprite(Z_SMALL, xx, Math.max(0, y + 4 - Math.round(t * 4)), { value: 2 });
@@ -720,20 +722,52 @@ function drawStarJourney(lcd: Lcd, look: Look, now: number): void {
   lcd.sprite(STAR, 54, 30 + (Math.floor(now / 600 + 1) % 2));
 }
 
-/** A small scene for visits and the friends list: the pet walking about on its background. */
-export function drawVisit(lcd: Lcd, look: Look, st: SceneState, now: number): void {
+/** How another player's pet is doing, as far as its last profile tells (drawn like its own device would). */
+export interface PetMood {
+  asleep?: boolean;
+  sick?: boolean;
+  /** Its mood is empty. */
+  sad?: boolean;
+}
+
+/**
+ * A small scene for visits and the friends list: the pet walking about on its background. A sleeping pet lies in the
+ * dark with its Zzz (lights off, as on the device), a sick or sad one stays put and shows it. True = draw it dark.
+ */
+export function drawVisit(lcd: Lcd, look: Look, st: SceneState, now: number, mood: PetMood = {}): boolean {
   lcd.clear();
   if (look.form === 'egg') {
     drawEgg(lcd, look, 0, now);
-    return;
+    return false;
+  }
+  if (mood.asleep) {
+    drawPetAt(lcd, look, 30, GROUND, Math.floor(now / 900) % 2 ? 'sleep0' : 'sleep1', false);
+    drawZzz(lcd, 40, 24, now);
+    return true;
   }
   drawBackground(lcd, look.bg, now);
+  if (mood.sick || mood.sad) {
+    const { w } = petSize(look.form);
+    const sw = Math.round(w * 0.7);
+    for (let i = 0; i < sw; i++) lcd.px(Math.round(W / 2 - sw / 2) + i, GROUND + 1, 2);
+    const tick = Math.floor(now / 500);
+    if (mood.sick) {
+      const box = drawPetAt(lcd, look, W / 2, GROUND, Math.floor(now / 700) % 2 ? 'sick0' : 'sick1', false);
+      lcd.sprite(SICK, 2, 2 + (tick % 2));
+      if (tick % 2) lcd.sprite(SWEAT, box.x + box.w, box.y + 2);
+    } else {
+      const box = drawPetAt(lcd, look, W / 2, GROUND, Math.floor(now / 1200) % 2 ? 'sad' : 'idle0', false);
+      drawWish(lcd, box, false);
+    }
+    return false;
+  }
   const { w } = petSize(look.form);
   const pos = wander(st, now, w / 2 + 3, W - w / 2 - 3);
   const frame: FrameName = pos.walking ? (Math.floor(now / 220) % 2 ? 'idle1' : 'idle0') : blinking(st, now) ? 'blink' : Math.floor(now / 700) % 2 ? 'idle1' : 'idle0';
   const sw = Math.round(w * 0.7);
   for (let i = 0; i < sw; i++) lcd.px(Math.round(pos.x - sw / 2) + i, GROUND + 1, 2);
   drawPetAt(lcd, look, pos.x, GROUND - (pos.walking && Math.floor(now / 220) % 2 ? 1 : 0), frame, st.dir < 0);
+  return false;
 }
 
 /**

@@ -42,12 +42,13 @@ export interface GameInfo {
   create: (now: number) => MiniGame;
 }
 
-const GROUND = 44;
+export const GAME_GROUND = 44;
+const GROUND = GAME_GROUND;
 const COUNT_MS = 2000;
 /** The 3-2-1 after a pause (during play). */
 export const RESUME_MS = 1500;
 
-function arrow(lcd: Lcd, x: number, y: number, dir: -1 | 1, v = 1): void {
+export function arrow(lcd: Lcd, x: number, y: number, dir: -1 | 1, v = 1): void {
   const s = ['..#', '.##', '###', '.##', '..#'];
   lcd.sprite(s, x, y, { flip: dir > 0, value: v });
 }
@@ -276,7 +277,7 @@ class Direction extends Base {
 
 // ---------- 2: higher or lower ----------
 
-function card(lcd: Lcd, x: number, y: number, n: number | null, widthK = 1): void {
+export function card(lcd: Lcd, x: number, y: number, n: number | null, widthK = 1): void {
   const w = Math.max(2, Math.round(20 * widthK));
   const cx = x + 10 - (w >> 1);
   lcd.round(cx, y, w, 26, 0, true);
@@ -558,6 +559,14 @@ export class JumpSim {
 
   place(x: number, s: Sprite): void {
     this.stones.push({ x, s, passed: false });
+  }
+
+  /** An independent copy in the same state (duels: the other player's run, guessed ahead from here). */
+  clone(): this {
+    const c = Object.assign(Object.create(Object.getPrototypeOf(this) as object) as this, this);
+    c.stones = this.stones.map((st) => ({ ...st }));
+    c.presses = [...this.presses];
+    return c;
   }
 
   private jump(): void {

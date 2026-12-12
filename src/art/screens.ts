@@ -42,6 +42,8 @@ export interface MenuEntry {
   label: string;
   /** optional icon key (FOOD/TOY) shown in front of the label */
   icon?: string;
+  /** shown in half tone: can be chosen, but only explains why it does not work right now */
+  disabled?: boolean;
 }
 
 const iconOf = (k?: string): Sprite | null => (k ? (FOOD[k] ?? TOY[k] ?? null) : null);
@@ -80,7 +82,7 @@ export function drawMenu(lcd: Lcd, items: MenuEntry[], index: number, now: numbe
       const ix = 2;
       lcd.sprite(s, ix + 1 + Math.floor((10 - s[0].length) / 2) - 1, y + Math.floor((9 - s.length) / 2));
     }
-    lcd.text(label, x, y + 1, 1);
+    lcd.text(label, x, y + 1, it.disabled ? 2 : 1);
   });
   if (scroll) {
     // scrollbar with a thumb

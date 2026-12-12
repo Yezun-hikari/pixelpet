@@ -2,13 +2,15 @@ import './style.css';
 import { App } from './app.ts';
 import * as A from './game/actions.ts';
 import { goneText } from './game/info.ts';
-import { accountUrl, chipLabel, loginUrl } from './online/account.ts';
+import { accountUrl, chipLabel, getClient, loginUrl, safeConfigured } from './online/account.ts';
+import { supabaseTransport } from './online/live.ts';
 import { h, setFocusFallback, setMessageSink } from './ui/dom.ts';
 import { icon, logoMark } from './ui/icons.ts';
 import type { LineState } from './ui/msgline.ts';
 import { Nav } from './ui/nav.ts';
 import { Panel } from './ui/panel.ts';
 import { initShell } from './ui/shell.ts';
+import { Visits } from './ui/visit.ts';
 
 initShell();
 
@@ -36,6 +38,13 @@ const homeTitle = h('h2', { class: 'sr-only', id: 'geraet-title', tabindex: -1, 
 const play = h('section', { class: 'play', 'aria-labelledby': 'geraet-title' }, homeTitle, app.device.el, line.el);
 const root = document.querySelector<HTMLElement>('#app')!;
 root.append(play, panel.el);
+// live visits: friends' online status, going over to them, guests in the own room, duels
+const visits = new Visits(app, {
+  // (nav exists by the time anything is visited)
+  showDevice: () => nav.go(''),
+  transport: () => (safeConfigured() ? supabaseTransport(getClient()) : null),
+});
+panel.visits = visits;
 const nav = new Nav(panel, app.device, homeTitle);
 root.append(nav.bar);
 // a dialog whose opener is hidden now (other view) hands the focus to the current view's heading
@@ -103,7 +112,7 @@ app.onChange(() => renderHeader());
 app.start();
 renderHeader();
 
-if (import.meta.env.DEV) (window as unknown as { __pixelpet: unknown }).__pixelpet = { app, panel, nav };
+if (import.meta.env.DEV) (window as unknown as { __pixelpet: unknown }).__pixelpet = { app, panel, nav, visits };
 
 // Service workers are refused in sandboxed frames (e.g. a preview); the game works without one.
 try {

@@ -3842,3 +3842,74 @@ button.item-art.try:hover {
   border-radius: 999px;
   font-size: 0.8rem;
 }
+
+/* =====================================================================
+   Live visits: online status of friends, friend cards, dimmed icons
+   ===================================================================== */
+
+/* ---------- online status on the friend cards ---------- */
+.presence {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 3px 0 0;
+  font-size: 0.84rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+.presence-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: var(--line-strong);
+}
+.presence.on {
+  color: var(--ok);
+}
+.presence.on .presence-dot {
+  background: #3fae4c;
+  box-shadow: 0 0 0 2px color-mix(in srgb, #3fae4c 28%, transparent);
+}
+.presence.off {
+  color: var(--muted);
+  font-weight: 400;
+}
+.chip-s.here {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--accent-soft);
+  color: var(--fg);
+}
+.chip-s.here .ico {
+  width: 12px;
+  height: 12px;
+}
+.card.friend.is-here {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+/* "Besuchen" (goes over) first, "Profil" (the profile dialog) next to it – or below it on narrow cards */
+.friend-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 4px;
+}
+.card.friend .friend-actions .btn {
+  flex: 1 1 6.5rem;
+  margin: 0;
+}
+
+/* ---------- icons that make no sense during a visit (dimmed) ---------- */
+.icon.off {
+  opacity: 0.32;
+}
+.icon.off .icon-glyph {
+  filter: grayscale(1);
+}
+
+/* ---------- the duel tally in the profile ---------- */
+.facts .duels {
+  grid-column: 1 / -1;
+}

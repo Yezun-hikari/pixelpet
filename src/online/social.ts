@@ -64,6 +64,13 @@ export interface Marriage {
 // '*' instead of a column list: keeps working while the backend is a migration behind (pet_id).
 const COLS = '*';
 
+/** Duels against one friend, from the own side. */
+export interface DuelTally {
+  wins: number;
+  losses: number;
+  draws: number;
+}
+
 export type Board = 'age_min' | 'generation' | 'lexicon' | 'coins';
 
 export const STICKERS = ['Hallo!', 'Gute Besserung!', 'Alles Gute!', 'Guten Appetit!', 'Du bist toll!', 'Danke!', 'Bis bald!', 'Hab dich lieb!'];
@@ -94,7 +101,7 @@ export function profileBody(g: Game): Record<string, unknown> {
 
 /** Fields whose change is worth publishing right away (the rest goes out every few minutes). */
 export const profileKey = (g: Game) =>
-  JSON.stringify([g.pet.id, g.pet.name, g.pet.form, g.pet.stage, g.hat, g.bg, g.pet.sick > 0, g.pet.asleep, g.daycare, g.settings.listed, g.lexicon.length]);
+  JSON.stringify([g.pet.id, g.pet.name, g.pet.form, g.pet.stage, g.hat, g.bg, g.pet.sick > 0, g.pet.asleep, hearts(g.pet.happy) <= 0, g.daycare, g.settings.listed, g.lexicon.length]);
 
 export class Social {
   constructor(private readonly db: SupabaseClient) {}
@@ -220,6 +227,38 @@ export class Social {
     const { data, error } = await this.db.rpc('tamagotchi_marriage_results');
     if (error) throw error;
     return ((data ?? []) as Marriage[]).map((r) => ({ ...r, id: Number(r.id) }));
+  }
+
+  // ---------- live visits ----------
+
+  /** "I am here" for the online status friends see (a no-op on the server for unconfirmed accounts). */
+  async heartbeat(): Promise<void> {
+    const { error } = await this.db.rpc('tamagotchi_heartbeat');
+    if (error) throw error;
+  }
+
+  /** Seconds since each mutual friend's last heartbeat (friends who never sent one are missing). */
+  async friendPresence(): Promise<Map<string, number>> {
+    const { data, error } = await this.db.rpc('tamagotchi_friend_presence');
+    if (error) throw error;
+    const out = new Map<string, number>();
+    for (const r of (data ?? []) as { user_id: string; seconds_ago: number }[]) out.set(r.user_id, Number(r.seconds_ago));
+    return out;
+  }
+
+  /** Records the own result of a duel (once per duel id). True: coins are paid (the first 3 per day with that friend). */
+  async duelResult(friend: string, duel: string, outcome: 'win' | 'lose' | 'draw'): Promise<boolean> {
+    const { data, error } = await this.db.rpc('tamagotchi_duel_result', { p_friend: friend, p_duel: duel, p_outcome: outcome });
+    if (error) throw error;
+    return data === true;
+  }
+
+  /** The own wins / losses / draws against a friend. */
+  async duelTally(friend: string): Promise<DuelTally> {
+    const { data, error } = await this.db.rpc('tamagotchi_duel_tally', { p_friend: friend });
+    if (error) throw error;
+    const row = (data as DuelTally[] | null)?.[0];
+    return { wins: Number(row?.wins ?? 0), losses: Number(row?.losses ?? 0), draws: Number(row?.draws ?? 0) };
   }
 
   async claimGifts(): Promise<{ item: string; sticker: number; username: string; pet_name: string; sent_at: string }[]> {
