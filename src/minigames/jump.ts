@@ -39,10 +39,10 @@ export const BIG_ROCKS: Sprite[] = [
   ['.#..#.', '.####.', '#+..+#', '#....#', '######'],
 ];
 
-/** The bird, flying to the left: wings up and wings down (it flaps while it flies). */
+/** The bird, flying to the left (beak, eye, tail): wing up and wing down (it flaps while it flies). */
 export const BIRD: [Sprite, Sprite] = [
-  ['...#...', '..##...', '.####..', '#+###+#', '...##..'],
-  ['.......', '.......', '.####..', '#+###+#', '..###..'],
+  ['....##..', '.....##.', '.###.##.', '##o#####', '..####+.', '........'],
+  ['........', '........', '.###....', '##o#####', '..####+.', '....##..'],
 ];
 /** How long a wing beat lasts (ms of the run). */
 export const FLAP_MS = 160;

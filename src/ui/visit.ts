@@ -93,9 +93,9 @@ const PLAY_HELP: Record<GameId, (peer: string) => string> = {
 
 /** The other player's page is older than this game's rules. */
 const olderText = (peer: string, game: GameId): string =>
-  `${peer} hat eine ältere Version von Pixelpet – für „${gameName(game)}“ muss ${peer} die Seite neu laden.`;
+  `${peer} hat eine ältere Version und muss für „${gameName(game)}“ neu laden.`;
 /** The other player's page is newer: this one is out of date. */
-const newerText = (game: GameId): string => `Du hast eine ältere Version von Pixelpet – lade die Seite neu, dann geht „${gameName(game)}“.`;
+const newerText = (game: GameId): string => `Deine Version ist älter – lade die Seite neu, dann geht „${gameName(game)}“.`;
 
 /** German accusative with the indefinite article: "einen Apfel", "ein Eis", "eine Suppe". */
 const ACC: Record<string, string> = { apfel: 'einen Apfel', eis: 'ein Eis', suppe: 'eine Suppe', kuchen: 'einen Kuchen', sushi: 'ein Sushi' };
@@ -302,7 +302,7 @@ abstract class Scene implements DeviceOverlay {
     if (!duelFits(m.game, m.dv ?? 1)) {
       this.send({ k: 'answer', duel: m.duel, yes: false, dv: DUEL_VERSION });
       sfx.bad();
-      this.news(`${peer.name} möchte „${gameName(m.game)}“ spielen, hat aber eine ältere Version von Pixelpet – ${peer.name} muss die Seite neu laden.`, 'play');
+      this.news(`${peer.name} möchte „${gameName(m.game)}“ spielen, muss dafür aber neu laden.`, 'play');
       return;
     }
     if (this.phase.k === 'end') {
@@ -499,9 +499,9 @@ abstract class Scene implements DeviceOverlay {
     let text: string;
     if (duel instanceof HuepfenDuel) {
       const who = duel.stumbled;
-      if (o === 'win') text = `${name} ist raus – du hältst länger durch und gewinnst ${score}!`;
-      else if (o === 'lose') text = `Du bist raus – ${name} hält länger durch und gewinnt ${score}.`;
-      else if (who === 'both') text = `Beide an derselben Stelle raus – unentschieden, ${score}.`;
+      if (o === 'win') text = `${name} ist raus – du gewinnst ${score}!`;
+      else if (o === 'lose') text = `Du bist raus – ${name} gewinnt ${score}.`;
+      else if (who === 'both') text = `Beide gleich weit – unentschieden, ${score}.`;
       else text = `Beide bis ganz zum Schluss – unentschieden, ${score}.`;
     } else if (o === 'win') text = `Gewonnen, ${score} gegen ${name}!`;
     else if (o === 'lose') text = `Verloren, ${score} gegen ${name}.`;

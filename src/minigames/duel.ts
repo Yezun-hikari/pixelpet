@@ -588,10 +588,10 @@ export class HuepfenDuel extends Duel {
   }
 
   remote(m: Move): void {
-    if (this.theirs !== null) return;
+    // inputs and positions may still come after the final score (messages overtake each other): they finish the replay
     if (m.k === 'jump' || m.k === 'duck' || m.k === 'rise') this.ghost.input(m.k, m.t, m.n);
     else if (m.k === 'at') this.ghost.at(m.t);
-    else if (m.k === 'final') {
+    else if (m.k === 'final' && this.theirs === null) {
       this.theirs = Math.min(m.n, COURSE_MAX);
       this.ghost.close();
     }
