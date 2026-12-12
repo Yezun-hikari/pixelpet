@@ -7,6 +7,7 @@ import { H, Lcd, W, textWidth } from '../art/lcd.ts';
 import { drawBust, drawPet, drawPetAt, petSize, type Look } from '../art/scene.ts';
 import { bigText, bigWidth } from '../art/screens.ts';
 import { COIN, HATS, HEART_SMALL, petFrame, SPARK, STAR, TWINKLE, type FrameName, type Sprite } from '../art/sprites.ts';
+import { gameCoins, roundCoins, starCoins } from '../game/rules.ts';
 import type { FormId } from '../game/types.ts';
 
 /** Longest title / help line (pixels): keeps 3 px free at both edges. */
@@ -104,7 +105,7 @@ abstract class Base implements MiniGame {
   protected abstract readonly tips: [string, string];
 
   protected finish(won: boolean, coins: number, line: string, now: number): void {
-    this.outcome = { won, coins, line, at: now };
+    this.outcome = { won, coins: gameCoins(coins), line, at: now };
     this.phase = 'over';
     this.confetti = won ? Array.from({ length: 14 }, (_, i) => ({ x: (i * 37) % W, y: -((i * 13) % 30), v: 10 + ((i * 7) % 9) })) : [];
   }
@@ -260,7 +261,7 @@ class Direction extends Base {
         this.reveal = null;
         if (this.results.length === 5) {
           const score = this.results.filter(Boolean).length;
-          this.finish(score >= 3, score * 2, `${score} VON 5`, now);
+          this.finish(score >= 3, roundCoins(score), `${score} VON 5`, now);
         }
       }
     } else {
@@ -330,7 +331,7 @@ class HighLow extends Base {
         this.reveal = null;
         if (this.results.length === 5) {
           const score = this.results.filter(Boolean).length;
-          this.finish(score >= 3, score * 2, `${score} VON 5`, now);
+          this.finish(score >= 3, roundCoins(score), `${score} VON 5`, now);
         }
       }
     } else {
@@ -410,7 +411,7 @@ class Stars extends Base {
     lcd.text(`${this.score}`, 7, 2, 1, 'small');
     const sec = `${Math.ceil(left_ / 1000)}`;
     lcd.text(sec, W - 1 - textWidth(sec, 'small'), 2, 1, 'small');
-    if (now >= this.end) this.finish(this.score >= 10, this.score, `${this.score} STERNE`, now);
+    if (now >= this.end) this.finish(this.score >= 10, starCoins(this.score), `${this.score} STERNE`, now);
   }
 }
 

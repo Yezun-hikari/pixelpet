@@ -5,9 +5,8 @@ import {
   DISCIPLINE_SCOLD,
   DUEL_MAX_COINS,
   FRIEND_LEVELS,
-  GAME_MAX_COINS,
+  gameCoins,
   GAMES_COUNTED,
-  GAMES_FULL_REWARD,
   ITEM,
   MARRIAGE_COINS,
   MARRIAGE_DISCIPLINE,
@@ -19,6 +18,7 @@ import {
   SNACK,
   SNACK_ACHE,
   SNACK_REFUSE,
+  VISIT_COINS,
   VISIT_REWARDS_PER_DAY,
 } from './rules.ts';
 import { whimText } from './info.ts';
@@ -207,9 +207,9 @@ export function praise(g: Game): GameEvent[] {
 }
 
 /**
- * Result of a minigame. Only the first GAMES_FULL_REWARD games of a day pay the full coins (then 1 coin), and only
- * the first GAMES_COUNTED count for the secret form Sprinti – so it takes several days. The statistics (games played
- * and won) and the spiel50 achievement count every game.
+ * Result of a minigame. Every game pays gameCoins(coins) – exactly the amount its result screen showed. Only the first
+ * GAMES_COUNTED games of a day count for the secret form Sprinti – so it takes several days. The statistics (games
+ * played and won) and the spiel50 achievement count every game.
  */
 export function playResult(g: Game, won: boolean, coins: number): GameEvent[] {
   const ev: GameEvent[] = [];
@@ -226,10 +226,7 @@ export function playResult(g: Game, won: boolean, coins: number): GameEvent[] {
     if (g.stats.gamesWon >= 50) unlock(g, 'spiel50', ev);
   }
   if (n <= GAMES_COUNTED) p.games++;
-  const pay = Math.max(0, Math.min(GAME_MAX_COINS, Math.floor(coins)));
-  coins = n <= GAMES_FULL_REWARD ? pay : Math.min(pay, 1);
-  if (n === GAMES_FULL_REWARD + 1) ev.push({ kind: 'info', text: `${p.name} ist schon ganz erschöpft vom Spielen – heute gibt es nur noch 1 Münze pro Spiel.` });
-  earn(g, coins, won ? 'Spiel gewonnen' : 'Spiel', ev);
+  earn(g, gameCoins(coins), won ? 'Spiel gewonnen' : 'Spiel', ev);
   ev.push({ kind: won ? 'happy' : 'sad' });
   touch(g);
   return ev;
@@ -345,7 +342,7 @@ export function visitReward(g: Game, now: number, friend?: string): GameEvent[] 
   if (g.visitRewards[1] >= VISIT_REWARDS_PER_DAY) return ev;
   g.visitRewards[1]++;
   if (hatched(g.pet)) g.pet.happy = clamp(g.pet.happy + 10);
-  earn(g, 5, 'Besuch', ev);
+  earn(g, VISIT_COINS, 'Besuch', ev);
   touch(g);
   return ev;
 }
