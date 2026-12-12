@@ -501,8 +501,8 @@ abstract class Scene implements DeviceOverlay {
       const who = duel.stumbled;
       if (o === 'win') text = `${name} ist raus – du gewinnst ${score}!`;
       else if (o === 'lose') text = `Du bist raus – ${name} gewinnt ${score}.`;
-      else if (who === 'both') text = `Beide gleich weit – unentschieden, ${score}.`;
-      else text = `Beide bis ganz zum Schluss – unentschieden, ${score}.`;
+      else if (who === 'both') text = `Gleich weit – unentschieden, ${score}.`;
+      else text = `Beide im Ziel – Gleichstand, ${score}.`;
     } else if (o === 'win') text = `Gewonnen, ${score} gegen ${name}!`;
     else if (o === 'lose') text = `Verloren, ${score} gegen ${name}.`;
     else text = `Unentschieden, ${score}.`;

@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { W } from '../art/lcd.ts';
 import type { Look } from '../art/scene.ts';
 import { HATS } from '../art/sprites.ts';
 import { FORM_IDS, GAME_MAX_COINS, jumpCoins } from '../game/rules.ts';
 import type { FormId } from '../game/types.ts';
 import { GAME_GROUND, GAMES, JUMP_WIN, type MiniGame } from './games.ts';
-import { AIRTIME, autoPlay, BIG_ROCKS, BIRD, Course, JUMP, JUMP_GROUND, JUMP_STEP, jumpSpeed, JumpSim, rng, ROCKS, SPEED_CAP, stonesFor, type Obstacle } from './jump.ts';
+import { AIRTIME, autoPlay, BIG_ROCKS, BIRD, Course, JUMP, JUMP_GROUND, JUMP_STEP, jumpSpeed, JumpSim, rng, ROCKS, SPEED_CAP, stonesFor, type JumpInput, type Obstacle } from './jump.ts';
 
 const FORMS = FORM_IDS.filter((f) => f !== 'egg');
 const HAT_IDS = Object.keys(HATS);
@@ -137,14 +138,16 @@ describe('Hüpfen: pets, ducking and birds', () => {
           expect(s.frame).toBe(frame);
           return s.top;
         };
-        const bottom = sim.birdY + BIRD[0].length - 1;
+        const bottom = sim.birdY + sim.birds[0].length - 1;
         const name = `${f}/${lk.senior}/${lk.hat}`;
         // the lowest bird row lies on the standing pet (both breathing frames) …
         expect(bottom, name).toBeGreaterThanOrEqual(Math.max(at('idle0'), at('idle1')));
         // … and one free row above the ducked one
         expect(at('duck') - bottom, name).toBe(2);
-        // below the score line of a duel, above the ground
-        expect(sim.birdY, name).toBeGreaterThanOrEqual(9);
+        // below the score line of a duel and the "SCHNELLER" note (rows 8 to 14), above the ground
+        expect(sim.birdY, name).toBeGreaterThanOrEqual(15);
+        // both wing frames end in the same row (the belly always sweeps over the standing head)
+        for (const fr of sim.birds) expect(fr.at(-1)!.replace(/\./g, ''), name).not.toBe('');
       }
   });
 
@@ -207,17 +210,76 @@ describe('Hüpfen: pets, ducking and birds', () => {
     expect(s2.grounded).toBe(true);
   });
 
-  it('the wrong key does not help: ducking under a stone or jumping into a bird stumbles', () => {
-    for (const f of ['pip', 'stella', 'mampf'] as FormId[]) {
-      const a = new JumpSim(look(f), new TestCourse([f], [stone(stonesFor([f])[0])]));
-      a.input('duck', 0);
-      expect(play(a, 60, [], (s) => s.score > 0)).toBe(false);
-      expect(a.hitKind).toBe('stone');
-      const b = new JumpSim(look(f), new TestCourse([f], [bird()]));
-      expect(play(b, 60, [], (s) => s.score > 0)).toBe(false);
-      expect(b.hitKind).toBe('bird');
+  /**
+   * The times (ms around the moment the obstacle reaches the pet's front) at which pressing `keys` gets the pet past
+   * it: a press every 10 ms from 1.5 s before to 1.5 s after. Without a key it must never pass either ('none').
+   */
+  function passes(lk: Look, o: Obstacle, level: number, keys: (t: number) => [JumpInput, number][]): number[] {
+    const probe = new JumpSim(lk, new TestCourse([lk.form], [], level));
+    const T0 = 1600;
+    const at = (jumpSpeed(level) * T0) / 1000 - (W - (probe.petX + probe.w));
+    const base = new JumpSim(lk, new TestCourse([lk.form], [{ ...o, at }], level));
+    const out: number[] = [];
+    // runs that end up in the same state go on the same way (it saves time, the result is exact):
+    // back on the ground and not ducked = the run without a key; ducked with B held = any other run held down then
+    const heldEnds = new Map<number, boolean>();
+    for (let d = -1500; d <= 1500; d += 10) {
+      base.advance(T0 + d);
+      if (base.score > 0) out.push(NaN);
+      // stumbled before this press: no later press can help either
+      if (base.hit !== null) break;
+      const c = base.clone();
+      const ks = keys(T0 + d);
+      for (const [k, t] of ks) c.input(k, t);
+      const last = Math.max(...ks.map((k) => k[1]));
+      const held: number[] = [];
+      let passed: boolean | null = null;
+      while (c.hit === null && c.score === 0 && c.t < T0 + d + 3000) {
+        c.step1();
+        if (c.t <= last || c.hit !== null || c.score > 0) continue;
+        if (c.grounded && !c.ducked) {
+          passed = base.score > 0;
+          break;
+        }
+        if (c.grounded && c.held) {
+          const step = Math.round(c.t / JUMP_STEP);
+          const known = heldEnds.get(step);
+          if (known !== undefined) {
+            passed = known;
+            break;
+          }
+          held.push(step);
+        }
+      }
+      passed ??= c.score > 0;
+      for (const s of held) heldEnds.set(s, passed);
+      if (passed) out.push(d);
     }
-  });
+    return out;
+  }
+
+  it('the wrong key never helps: no jump gets over a bird, no duck under a stone (all forms, seniors, hats, speeds)', () => {
+    let flocks = 0;
+    for (const f of FORMS)
+      for (const lk of variants(f))
+        for (const level of [0, 30, SPEED_CAP]) {
+          const name = `${f}/${lk.senior}/${lk.hat} level ${level}`;
+          expect(passes(lk, bird(), level, (t) => [['jump', t]]), `jump over a bird: ${name}`).toEqual([]);
+          for (const s of stonesFor([f])) {
+            expect(passes(lk, stone(s), level, (t) => [['duck', t], ['rise', t + 10]]), `tap B at a stone: ${name}`).toEqual([]);
+            expect(passes(lk, stone(s), level, (t) => [['duck', t]]), `hold B at a stone: ${name}`).toEqual([]);
+          }
+          if (level === 0 && new JumpSim(lk, new TestCourse([f], [])).birds[0].length > BIRD[0].length) flocks++;
+        }
+    // small pets (and low hats) meet a flock
+    expect(flocks).toBeGreaterThan(0);
+    // the right key still works: kiko and pip, slow and fast
+    for (const f of ['pip', 'kiko'] as FormId[])
+      for (const level of [0, SPEED_CAP]) {
+        expect(passes(look(f), bird(), level, (t) => [['duck', t], ['rise', t + 2500]]).length, `duck ${f} ${level}`).toBeGreaterThan(0);
+        expect(passes(look(f), stone(stonesFor([f])[0]), level, (t) => [['jump', t]]).length, `jump ${f} ${level}`).toBeGreaterThan(0);
+      }
+  }, 600_000);
 
   it('every form gets a generous window for every stone and time to duck under every bird (60 and 30 fps, slow and fast)', () => {
     const worst: Record<string, string> = {};
@@ -233,7 +295,7 @@ describe('Hüpfen: pets, ducking and birds', () => {
               const w = single(lk, stone(s), level, fps);
               const ms = w ? w.hi - w.lo : 0;
               // slow: a wide window; fast: still room (the obstacle crosses the screen in a moment then)
-              const need = level <= 10 ? 400 : level <= 30 ? 300 : level <= 80 ? 200 : 100;
+              const need = level <= 10 ? 400 : level <= 30 ? 300 : level <= 80 ? 200 : 120;
               expect(ms, `${f}${senior ? ' senior' : ''} stone ${s.join('/')} level ${level} @${fps}`).toBeGreaterThanOrEqual(need);
               // the jump can still be pressed after the stone is on the screen
               expect(w!.hi, `${f} level ${level}`).toBeGreaterThan(level <= 30 ? 400 : 100);

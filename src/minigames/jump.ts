@@ -2,7 +2,8 @@
  * The rules of "Hüpfen" without drawing (the single game in games.ts and the duel in duel.ts both run them).
  *
  * An endless course of obstacles: stones on the ground (A: jump over them) and birds at head height (B: duck under
- * them, as long as B is held). A seed fully defines the course; the running speed grows with every obstacle, so a run
+ * them, as long as B is held; small pets meet a flock reaching up to where a jump takes them, so only ducking helps).
+ * A seed fully defines the course; the running speed grows with every obstacle, so a run
  * ends sooner or later. Fixed-step physics and pixel-exact collisions: an obstacle only counts when one of its pixels
  * touches a pixel of the pet (with its hat) as it is drawn at that moment.
  */
@@ -39,13 +40,34 @@ export const BIG_ROCKS: Sprite[] = [
   ['.#..#.', '.####.', '#+..+#', '#....#', '######'],
 ];
 
-/** The bird, flying to the left (beak, eye, tail): wing up and wing down (it flaps while it flies). */
+/**
+ * The bird, flying to the left (beak, eye, tail): wing up and wing level (it flaps while it flies). Both frames end
+ * in the same row, so its belly always sweeps over a standing pet's head.
+ */
 export const BIRD: [Sprite, Sprite] = [
-  ['....##..', '.....##.', '.###.##.', '##o#####', '..####+.', '........'],
-  ['........', '........', '.###....', '##o#####', '..####+.', '....##..'],
+  ['....##..', '.....##.', '.###.##.', '##o#####', '..####+.'],
+  ['........', '........', '.###.###', '##o#####', '..####+.'],
 ];
 /** How long a wing beat lasts (ms of the run). */
 export const FLAP_MS = 160;
+/** Birds of a flock fly this many rows apart, one above the other (their wings beat in time and never meet). */
+export const FLOCK_STEP = 6;
+
+const flocks = new Map<number, [Sprite, Sprite]>();
+/** `n` birds one above the other (both wing frames), the top one first. */
+export function flock(n: number): [Sprite, Sprite] {
+  let f = flocks.get(n);
+  if (!f) {
+    const make = (b: Sprite): Sprite => {
+      const rows = Array.from({ length: FLOCK_STEP * (n - 1) + b.length }, () => [...'.'.repeat(b[0].length)]);
+      for (let k = 0; k < n; k++) b.forEach((row, y) => [...row].forEach((c, x) => c !== '.' && (rows[k * FLOCK_STEP + y][x] = c)));
+      return rows.map((r) => r.join(''));
+    };
+    f = [make(BIRD[0]), make(BIRD[1])];
+    flocks.set(n, f);
+  }
+  return f;
+}
 
 /**
  * Tuning of "Hüpfen". Times in ms, distances in LCD pixels.
@@ -63,6 +85,19 @@ export const SPEED_CAP = 200;
 export const JUMP_STEP = 1000 / 240;
 /** Air time of one jump (ms). */
 export const AIRTIME = ((2 * JUMP.v) / JUMP.g) * 1000;
+/** How many rows a jump lifts the pet at its top (as drawn: the physics steps, rounded). */
+export const JUMP_APEX = (() => {
+  const dt = JUMP_STEP / 1000;
+  let v = JUMP.v;
+  let y = 0;
+  let top = 0;
+  for (;;) {
+    v -= JUMP.g * dt;
+    y += v * dt;
+    if (y <= 0) return top;
+    top = Math.max(top, Math.round(y));
+  }
+})();
 
 /** Running speed (px/s) once `n` obstacles have reached the pet. */
 export const jumpSpeed = (n: number): number => JUMP.speed0 + JUMP.ramp * Math.min(n, SPEED_CAP);
@@ -236,8 +271,13 @@ export class JumpSim {
   readonly hat: string | null;
   readonly form: FormId;
   readonly senior: boolean;
-  /** Top row of the birds on the LCD: their lowest pixels one row above the ducked pet (with its hat). */
+  /**
+   * The birds as this pet meets them: their lowest pixels one row above the ducked pet (with its hat); small pets
+   * meet a flock, birds one above the other up to where the pet's feet are at the top of a jump, so it can never
+   * jump over them. Top row on the LCD and the flock (wing frames).
+   */
   readonly birdY: number;
+  readonly birds: [Sprite, Sprite];
   /** The obstacles on the screen (and up to a screen to the right of it). */
   obs: OnScreen[] = [];
   /** No obstacles beyond this many (duels: the end of the course); Infinity: endless. */
@@ -265,7 +305,14 @@ export class JumpSim {
     this.t = start;
     this.start = start;
     const duck = figureMask(this.form, 'duck', this.senior, this.hat);
-    this.birdY = GROUND - h + 1 + duck.y0 - 2 - BIRD[0].length + 1;
+    const low = GROUND - h + 1 + duck.y0 - 2 - BIRD[0].length + 1;
+    // the feet at the top of a jump: the full row of the top bird (its row 3, in both wing frames) lies at least there
+    const air = figureMask(this.form, 'happy', this.senior, this.hat);
+    const feet = GROUND - JUMP_APEX - h + 1 + air.y0 + air.h - 1;
+    let n = 1;
+    while (low - FLOCK_STEP * (n - 1) + 3 > feet) n++;
+    this.birds = flock(n);
+    this.birdY = low - FLOCK_STEP * (n - 1);
   }
 
   get speed(): number {
@@ -302,7 +349,7 @@ export class JumpSim {
     return W - (this.dist - o.at);
   }
   spriteOf(o: Obstacle): Sprite {
-    return o.kind === 'bird' ? BIRD[Math.floor((this.t - this.start) / FLAP_MS) % 2] : o.s;
+    return o.kind === 'bird' ? this.birds[Math.floor((this.t - this.start) / FLAP_MS) % 2] : o.s;
   }
   yOf(o: Obstacle): number {
     return o.kind === 'bird' ? this.birdY : GROUND - o.s.length + 1;

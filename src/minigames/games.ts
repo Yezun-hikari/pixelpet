@@ -513,7 +513,12 @@ class Jump extends Base {
     // it gets faster: a short note every FASTER_EVERY obstacles
     const level = Math.floor(sim.score / FASTER_EVERY);
     if (level > this.faster.level) this.faster = { level, at: now };
-    if (now - this.faster.at < 1500 && Math.floor((now - this.faster.at) / 250) % 2 === 0) lcd.text('SCHNELLER', 1, 1, 1, 'small');
+    // on the right below the score: no pet (not even at the top of a jump with a hat) and no bird ever gets there
+    if (now - this.faster.at < 1500 && Math.floor((now - this.faster.at) / 250) % 2 === 0) {
+      const tw = textWidth('SCHNELLER', 'small');
+      lcd.rect(W - tw - 2, 8, tw + 2, 7, 0, true);
+      lcd.text('SCHNELLER', W - 1 - tw, 9, 1, 'small');
+    }
   }
 }
 
