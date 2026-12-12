@@ -19,7 +19,6 @@ import {
   FRIEND_LEVELS,
   FORMS,
   GAME_MAX_COINS,
-  GAMES_FULL_REWARD,
   GIFT_ITEMS,
   HOUR,
   ITEM,
@@ -513,7 +512,7 @@ export class Panel {
       'muenzen',
       'Münzen und Laden',
       list(
-        `Münzen gibt es für Minispiele (bis zu ${GAME_MAX_COINS} pro Spiel; nach ${GAMES_FULL_REWARD} Spielen am Tag nur noch höchstens 1), den Tagesbonus (${DAILY_BONUS} Münzen, an Folgetagen mehr), Erfolge und Besuche.`,
+        `Münzen gibt es für Minispiele (jedes Spiel bringt genau die Münzen, die am Ende angezeigt werden – bis zu ${GAME_MAX_COINS}), den Tagesbonus (${DAILY_BONUS} Münzen, an Folgetagen mehr), Erfolge und Besuche.`,
         'Im Laden gibt es Essen für den Vorrat, Spielzeug (im Menü „Spielen“, nach jedem Spielen mit einer Pause), Kopfschmuck und Hintergründe (wechseln im Schrank).',
       ),
     );
@@ -1332,7 +1331,13 @@ export class Panel {
     } catch (e) {
       toast(await errorMessage(e, 'Besuch fehlgeschlagen.'), 'alert', { error: true });
     }
-    if (first) app.act(A.visitReward(app.g, Date.now(), f.username));
+    // the note names the coins actually paid (none after VISIT_REWARDS_PER_DAY visits a day)
+    let paid = 0;
+    if (first) {
+      const ev = A.visitReward(app.g, Date.now(), f.username);
+      for (const e of ev) if (e.kind === 'coins' && e.why === 'Besuch') paid += e.amount;
+      app.act(ev);
+    }
     const mood = visits ? moodOf(f) : {};
     const mini = miniLcd(lookOf(f), 5, mood);
     if (visits && f.stage !== 'gone' && f.stage !== 'egg' && !f.daycare) {
@@ -1482,7 +1487,7 @@ export class Panel {
               ),
             ),
           ),
-          first ? h('p', { class: 'note ok' }, icon('coin'), h('span', { text: `Schöner Besuch! ${app.g.pet.name} freut sich (+5 Münzen).` })) : null,
+          paid > 0 ? h('p', { class: 'note ok' }, icon('coin'), h('span', { text: `Schöner Besuch! ${app.g.pet.name} freut sich (+${paid} Münzen).` })) : null,
           !own && giftItems.length
             ? h(
                 'div',

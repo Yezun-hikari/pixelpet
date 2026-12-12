@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import * as A from './actions.ts';
 import { nextNeed } from './info.ts';
-import { BASE_WEIGHT, DAY, GAMES_COUNTED, GAMES_FULL_REWARD, MIN, OVERWEIGHT, WHIM_MAX } from './rules.ts';
+import { BASE_WEIGHT, DAY, GAME_MAX_COINS, gameCoins, GAMES_COUNTED, MIN, OVERWEIGHT, WHIM_MAX } from './rules.ts';
 import { advance, newGame, stepMinute } from './sim.ts';
 import type { FormId, Game, GameEvent } from './types.ts';
 
@@ -110,29 +110,32 @@ describe('whims and discipline', () => {
 });
 
 describe('coins and secret forms', () => {
-  it('pays full rewards only for the first games of a day', () => {
+  it('pays every game in full, also after many games a day (no daily limit)', () => {
     const g = newGame(START);
     Object.assign(g.pet, { stage: 'teen', form: 'flitz' });
-    const won = () => {
-      const c = g.coins;
-      A.playResult(g, true, 28);
-      return g.coins - c;
-    };
-    let sum = 0;
-    for (let i = 0; i < 30; i++) sum += won();
-    const achievements = g.stats.coinsEarned - sum; // none expected from games alone
-    expect(achievements).toBe(0);
-    expect(sum).toBe(GAMES_FULL_REWARD * 28 + (30 - GAMES_FULL_REWARD));
+    for (let i = 0; i < 30; i++) {
+      const ev = A.playResult(g, true, 28);
+      const paid = ev.filter((e) => e.kind === 'coins' && e.why === 'Spiel gewonnen');
+      expect(paid, `game ${i + 1}`).toEqual([{ kind: 'coins', amount: 28, why: 'Spiel gewonnen' }]);
+      expect(ev.some((e) => e.kind === 'info')).toBe(false);
+    }
+    expect(g.stats.coinsEarned).toBe(30 * 28 + 50); // + the Sparschwein achievement at 500 coins
     expect(g.pet.games).toBe(GAMES_COUNTED);
-    // the next day pays again
-    g.lastTick += DAY * MIN;
-    expect(won()).toBe(28);
   });
 
-  it('a single game cannot pay more than the cap', () => {
+  it('a single game pays at most the cap, whole coins and never less than 0', () => {
     const g = newGame(START);
-    A.playResult(g, true, 1e9);
-    expect(g.coins).toBeLessThanOrEqual(20 + 30);
+    const pay = (raw: number) => {
+      const c = g.coins;
+      A.playResult(g, true, raw);
+      return g.coins - c;
+    };
+    expect(pay(1e9)).toBe(GAME_MAX_COINS);
+    expect(pay(GAME_MAX_COINS + 1)).toBe(GAME_MAX_COINS);
+    expect(pay(7.9)).toBe(7);
+    expect(pay(-5)).toBe(0);
+    expect(pay(NaN)).toBe(0);
+    for (const raw of [0, 1, 9, 29, 30, 31, 99, 1e9]) expect(gameCoins(raw)).toBe(Math.min(raw, GAME_MAX_COINS));
   });
 });
 

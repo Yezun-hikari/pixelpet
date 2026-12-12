@@ -96,16 +96,31 @@ export const WHIM_GUARANTEE = 0.5;
 
 // ---------- minigames ----------
 
-/** Games per local day with the full coin reward (after that 1 coin) … */
-export const GAMES_FULL_REWARD = 8;
-/** … and that count for the secret form Sprinti (so it needs several days). The statistics count every game. */
+/** Games per local day that count for the secret form Sprinti (so it needs several days). The statistics count every game. */
 export const GAMES_COUNTED = 20;
 /** Highest coin reward of a single game. */
 export const GAME_MAX_COINS = 30;
+
+/**
+ * The coins a minigame pays for a raw amount: whole, not negative, at most GAME_MAX_COINS. The result screen shows
+ * this and playResult credits this – every game, with no daily limit – so the shown and the paid amount are the same.
+ */
+export function gameCoins(raw: number): number {
+  return raw > 0 ? Math.min(GAME_MAX_COINS, Math.floor(raw)) : 0;
+}
+/** Wohin? and Hoch/Tief: 2 coins per right answer (5 rounds: 0–10). */
+export const roundCoins = (right: number): number => gameCoins(right * 2);
+/** Sternenfang: 1 coin per star caught (25 s). */
+export const starCoins = (stars: number): number => gameCoins(stars);
+/** Hüpfen (endless): 1 coin per obstacle passed. */
+export const jumpCoins = (score: number): number => gameCoins(score);
+
 /** Most medicine doses a sickness can need. */
 export const MAX_DOSES = 3;
 export const MAX_POOP = 4;
 export const DAILY_BONUS = 10;
+/** Coins for the first visit of the day at a pet, for at most VISIT_REWARDS_PER_DAY visits a day. */
+export const VISIT_COINS = 5;
 export const VISIT_REWARDS_PER_DAY = 10;
 /** Coins for a duel with a friend: win, draw, loss – for the first DUEL_REWARDS_PER_DAY duels per day and friend. */
 export const DUEL_COINS = { win: 8, draw: 5, lose: 3 } as const;
@@ -166,26 +181,26 @@ export interface Item {
 }
 
 export const ITEMS: Item[] = [
-  { id: 'apfel', kind: 'food', name: 'Apfel', price: 5, desc: 'Sättigt ein wenig, ohne dick zu machen.', hunger: 15, happy: 5, weight: 0 },
-  { id: 'eis', kind: 'food', name: 'Eis', price: 8, desc: 'Sehr lecker. Macht froh – und rund.', hunger: 5, happy: 35, weight: 2 },
-  { id: 'suppe', kind: 'food', name: 'Suppe', price: 10, desc: 'Warm und gesund. Stärkt die Gesundheit.', hunger: 30, happy: 0, health: 15, weight: 1 },
-  { id: 'kuchen', kind: 'food', name: 'Kuchen', price: 12, desc: 'Für besondere Tage.', hunger: 15, happy: 50, weight: 3 },
-  { id: 'sushi', kind: 'food', name: 'Sushi', price: 15, desc: 'Macht richtig satt.', hunger: 55, happy: 10, weight: 1 },
-  { id: 'ball', kind: 'toy', name: 'Ball', price: 30, desc: 'Spielzeug: macht froh und hält fit. Einmal pro Stunde.', happy: 30, weight: -1, cooldown: 60 },
-  { id: 'kreisel', kind: 'toy', name: 'Kreisel', price: 50, desc: 'Spielzeug: dreht sich und dreht sich. Alle 30 Minuten.', happy: 25, cooldown: 30 },
-  { id: 'teddy', kind: 'toy', name: 'Teddy', price: 80, desc: 'Spielzeug: zum Kuscheln. Alle 2 Stunden, sehr viel Freude.', happy: 50, cooldown: 120 },
-  { id: 'trampolin', kind: 'toy', name: 'Trampolin', price: 250, desc: 'Spielzeug: hüpfen macht froh und schlank. Alle 90 Minuten.', happy: 40, weight: -2, cooldown: 90 },
-  { id: 'schleife', kind: 'hat', name: 'Schleife', price: 40, desc: 'Ein hübsches Accessoire.' },
-  { id: 'blume', kind: 'hat', name: 'Blume', price: 50, desc: 'Duftet nach Frühling.' },
-  { id: 'muetze', kind: 'hat', name: 'Mütze', price: 60, desc: 'Warm für den Winter.' },
-  { id: 'zylinder', kind: 'hat', name: 'Zylinder', price: 100, desc: 'Sehr vornehm.' },
-  { id: 'krone', kind: 'hat', name: 'Krone', price: 150, desc: 'Für Königinnen und Könige.' },
-  { id: 'diadem', kind: 'hat', name: 'Diadem', price: 300, desc: 'Funkelt bei jedem Schritt.' },
-  { id: 'punkte', kind: 'bg', name: 'Punkte', price: 30, desc: 'Hintergrund mit Tupfen.' },
-  { id: 'sterne', kind: 'bg', name: 'Sternenhimmel', price: 60, desc: 'Hintergrund mit Sternen.' },
-  { id: 'wiese', kind: 'bg', name: 'Wiese', price: 80, desc: 'Hintergrund mit Gras und Blumen.' },
-  { id: 'wellen', kind: 'bg', name: 'Strand', price: 80, desc: 'Hintergrund am Meer mit Sand und Wellen.' },
-  { id: 'schloss', kind: 'bg', name: 'Schloss', price: 500, desc: 'Ein eigenes Schloss mit Türmen und Fahnen.' },
+  { id: 'apfel', kind: 'food', name: 'Apfel', price: 10, desc: 'Sättigt ein wenig, ohne dick zu machen.', hunger: 15, happy: 5, weight: 0 },
+  { id: 'eis', kind: 'food', name: 'Eis', price: 15, desc: 'Sehr lecker. Macht froh – und rund.', hunger: 5, happy: 35, weight: 2 },
+  { id: 'suppe', kind: 'food', name: 'Suppe', price: 20, desc: 'Warm und gesund. Stärkt die Gesundheit.', hunger: 30, happy: 0, health: 15, weight: 1 },
+  { id: 'kuchen', kind: 'food', name: 'Kuchen', price: 25, desc: 'Für besondere Tage.', hunger: 15, happy: 50, weight: 3 },
+  { id: 'sushi', kind: 'food', name: 'Sushi', price: 30, desc: 'Macht richtig satt.', hunger: 55, happy: 10, weight: 1 },
+  { id: 'ball', kind: 'toy', name: 'Ball', price: 150, desc: 'Spielzeug: macht froh und hält fit. Einmal pro Stunde.', happy: 30, weight: -1, cooldown: 60 },
+  { id: 'kreisel', kind: 'toy', name: 'Kreisel', price: 250, desc: 'Spielzeug: dreht sich und dreht sich. Alle 30 Minuten.', happy: 25, cooldown: 30 },
+  { id: 'teddy', kind: 'toy', name: 'Teddy', price: 400, desc: 'Spielzeug: zum Kuscheln. Alle 2 Stunden, sehr viel Freude.', happy: 50, cooldown: 120 },
+  { id: 'trampolin', kind: 'toy', name: 'Trampolin', price: 1200, desc: 'Spielzeug: hüpfen macht froh und schlank. Alle 90 Minuten.', happy: 40, weight: -2, cooldown: 90 },
+  { id: 'schleife', kind: 'hat', name: 'Schleife', price: 150, desc: 'Ein hübsches Accessoire.' },
+  { id: 'blume', kind: 'hat', name: 'Blume', price: 250, desc: 'Duftet nach Frühling.' },
+  { id: 'muetze', kind: 'hat', name: 'Mütze', price: 300, desc: 'Warm für den Winter.' },
+  { id: 'zylinder', kind: 'hat', name: 'Zylinder', price: 500, desc: 'Sehr vornehm.' },
+  { id: 'krone', kind: 'hat', name: 'Krone', price: 800, desc: 'Für Königinnen und Könige.' },
+  { id: 'diadem', kind: 'hat', name: 'Diadem', price: 1800, desc: 'Funkelt bei jedem Schritt.' },
+  { id: 'punkte', kind: 'bg', name: 'Punkte', price: 150, desc: 'Hintergrund mit Tupfen.' },
+  { id: 'sterne', kind: 'bg', name: 'Sternenhimmel', price: 300, desc: 'Hintergrund mit Sternen.' },
+  { id: 'wiese', kind: 'bg', name: 'Wiese', price: 400, desc: 'Hintergrund mit Gras und Blumen.' },
+  { id: 'wellen', kind: 'bg', name: 'Strand', price: 400, desc: 'Hintergrund am Meer mit Sand und Wellen.' },
+  { id: 'schloss', kind: 'bg', name: 'Schloss', price: 2200, desc: 'Ein eigenes Schloss mit Türmen und Fahnen.' },
 ];
 export const ITEM = Object.fromEntries(ITEMS.map((i) => [i.id, i])) as Record<string, Item>;
 

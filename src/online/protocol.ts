@@ -2,6 +2,10 @@
  * The messages of a live visit (Realtime broadcast on the host's channel) and the presence of the players in it.
  * Every incoming message is checked here; anything malformed, from another protocol version or not meant for this
  * player is dropped (null). Version 1.
+ *
+ * Duels have a version of their own (DUEL_VERSION, in the presence and in invitations): a game whose rules changed
+ * is only played between devices that both run them (older pages still open on a phone would get out of step). The
+ * message version stays 1, so visits, greetings and gifts still work with older pages.
  */
 import type { Look, PetMood } from '../art/scene.ts';
 import { HATS } from '../art/sprites.ts';
@@ -10,6 +14,15 @@ import type { FormId } from '../game/types.ts';
 import { isGameId, MAX_PLAY_MS, MAX_ROUNDS, type GameId, type Move } from '../minigames/duel.ts';
 
 export const PROTOCOL = 1;
+/** The version of the duel rules. 2: Hüpfen is endless, with birds (B: duck); its inputs are numbered. */
+export const DUEL_VERSION = 2;
+/** The duel version that brought a game's current rules: older devices cannot play it with this one. */
+export const GAME_SINCE: Record<GameId, number> = { richtung: 1, hochtief: 1, sterne: 1, huepfen: 2 };
+/**
+ * Can this device play `game` with a device of duel version `other`? Not if the other one is older than the game's
+ * current rules. A newer device knows its own rules better and says no itself if they differ (answer with `dv`).
+ */
+export const duelFits = (game: GameId, other: number): boolean => other >= GAME_SINCE[game];
 /** The broadcast event all messages use. */
 export const EVENT = 'pp';
 /** The private Realtime topic of a host's room. */
@@ -25,12 +38,15 @@ export type Body =
   | { k: 'hallo' }
   /** the guest sent the host a gift (the server has it already; the host claims it from the mailbox) */
   | { k: 'gift'; item: string }
-  /** an invitation to a duel: game and seed for both */
-  | { k: 'invite'; duel: string; game: GameId; seed: number }
-  /** the answer to an invitation or a Revanche (`busy`: already playing with someone else) */
-  | { k: 'answer'; duel: string; yes: boolean; busy?: boolean }
+  /** an invitation to a duel: game and seed for both, the inviting device's duel version (missing: 1) */
+  | { k: 'invite'; duel: string; game: GameId; seed: number; dv?: number }
+  /**
+   * the answer to an invitation or a Revanche (`busy`: already playing with someone else; `dv`: a no because the
+   * game's rules differ between the two devices, with the answering device's duel version)
+   */
+  | { k: 'answer'; duel: string; yes: boolean; busy?: boolean; dv?: number }
   /** a Revanche after duel `prev`: a new duel (both must want it) */
-  | { k: 'again'; duel: string; game: GameId; seed: number; prev: string }
+  | { k: 'again'; duel: string; game: GameId; seed: number; prev: string; dv?: number }
   /** the invitation is withdrawn / the duel is cancelled */
   | { k: 'cancel'; duel: string }
   /** still here (during a duel) */
@@ -48,6 +64,10 @@ const obj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' 
 const int = (x: unknown, lo: number, hi: number): x is number => typeof x === 'number' && Number.isInteger(x) && x >= lo && x <= hi;
 const num = (x: unknown, lo: number, hi: number): x is number => typeof x === 'number' && Number.isFinite(x) && x >= lo && x <= hi;
 const dir = (x: unknown): x is -1 | 1 => x === -1 || x === 1;
+/** A duel version: older devices send none (1). */
+const version = (x: unknown): number => (int(x, 1, 1000) ? x : 1);
+/** The most inputs of one Hüpfen run (keys of a whole duel). */
+export const MAX_INPUTS = 100_000;
 
 export function parseMove(x: unknown): Move | null {
   if (!obj(x)) return null;
@@ -58,8 +78,11 @@ export function parseMove(x: unknown): Move | null {
     case 'final':
       return int(x.n, 0, 1000) ? { k: x.k, n: x.n } : null;
     case 'jump':
+    case 'duck':
+    case 'rise':
+      return num(x.t, 0, MAX_PLAY_MS) && int(x.n, 0, MAX_INPUTS) ? { k: x.k, t: x.t, n: x.n } : null;
     case 'at':
-      return num(x.t, 0, MAX_PLAY_MS) ? { k: x.k, t: x.t } : null;
+      return num(x.t, 0, MAX_PLAY_MS) ? { k: 'at', t: x.t } : null;
   }
   return null;
 }
@@ -76,13 +99,18 @@ export function parseMsg(x: unknown, me: string): Msg | null {
     case 'gift':
       return typeof x.item === 'string' && GIFT_ITEMS.includes(x.item) ? { ...head, k: 'gift', item: x.item } : null;
     case 'invite':
-      return isUuid(x.duel) && isGameId(x.game) && int(x.seed, 0, 0xffffffff) ? { ...head, k: 'invite', duel: x.duel, game: x.game, seed: x.seed } : null;
+      return isUuid(x.duel) && isGameId(x.game) && int(x.seed, 0, 0xffffffff)
+        ? { ...head, k: 'invite', duel: x.duel, game: x.game, seed: x.seed, dv: version(x.dv) }
+        : null;
     case 'again':
       return isUuid(x.duel) && isUuid(x.prev) && isGameId(x.game) && int(x.seed, 0, 0xffffffff)
-        ? { ...head, k: 'again', duel: x.duel, game: x.game, seed: x.seed, prev: x.prev }
+        ? { ...head, k: 'again', duel: x.duel, game: x.game, seed: x.seed, prev: x.prev, dv: version(x.dv) }
         : null;
     case 'answer':
-      return isUuid(x.duel) && typeof x.yes === 'boolean' ? { ...head, k: 'answer', duel: x.duel, yes: x.yes, busy: x.busy === true } : null;
+      if (!isUuid(x.duel) || typeof x.yes !== 'boolean') return null;
+      return x.dv === undefined
+        ? { ...head, k: 'answer', duel: x.duel, yes: x.yes, busy: x.busy === true }
+        : { ...head, k: 'answer', duel: x.duel, yes: x.yes, busy: x.busy === true, dv: version(x.dv) };
     case 'cancel':
     case 'ping':
       return isUuid(x.duel) ? { ...head, k: x.k, duel: x.duel } : null;
@@ -110,6 +138,8 @@ export interface PeerMeta {
   pet: string;
   look: Look;
   mood: PetMood;
+  /** duel version (older devices send none: 1) */
+  dv: number;
 }
 
 /** A player in the room (checked presence). */
@@ -136,6 +166,7 @@ export function parseMeta(id: string, x: unknown): Peer | null {
     pet,
     look: { form: l.form as FormId, hat, bg, senior: l.senior === true },
     mood: { asleep: md.asleep === true, sick: md.sick === true, sad: md.sad === true },
+    dv: version(x.dv),
   };
 }
 

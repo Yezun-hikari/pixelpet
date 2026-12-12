@@ -2074,10 +2074,17 @@ export class Visits {
     if (!paid) return { reward: '', note: `Heute gibt es für Duelle mit ${peer.name} keine Münzen mehr – nur für ${DUEL_REWARDS_PER_DAY} am Tag.` };
     const ev = this.app.sync.mail({ id: `duel:${id}`, kind: 'duel', coins: DUEL_COINS[o] });
     if (!ev) return { reward: '' };
-    // the coins are part of the result text: no extra "+8 Münzen" message
-    this.app.act(ev.filter((e: GameEvent) => e.kind !== 'coins'));
+    // the duel coins are part of the result text (the amount actually credited): no extra "+8 Münzen" message;
+    // coins of an achievement reached by them are still announced
+    let coins = 0;
+    const rest: GameEvent[] = [];
+    for (const e of ev) {
+      if (e.kind === 'coins' && e.why === 'Duell') coins += e.amount;
+      else rest.push(e);
+    }
+    this.app.act(rest);
     const first = !this.noted;
     this.noted = true;
-    return { reward: `+${DUEL_COINS[o]} Münzen.`, note: first ? `Münzen gibt es für ${DUEL_REWARDS_PER_DAY} Duelle am Tag pro Freundschaft.` : undefined };
+    return { reward: coins > 0 ? `+${coins} Münzen.` : '', note: first ? `Münzen gibt es für ${DUEL_REWARDS_PER_DAY} Duelle am Tag pro Freundschaft.` : undefined };
   }
 }

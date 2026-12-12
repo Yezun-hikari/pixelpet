@@ -202,12 +202,14 @@ export type FrameName =
   | 'sleep1'
   | 'sick0'
   | 'sick1'
+  /** ducking low (minigame Hüpfen): rows of the body taken out, eyes squeezed shut */
+  | 'duck'
   // egg only (other forms show their idle pose)
   | 'wobble'
   | 'crack1'
   | 'crack2';
 
-export const FRAMES: FrameName[] = ['idle0', 'idle1', 'blink', 'eat0', 'eat1', 'happy', 'sad', 'refuse', 'sleep0', 'sleep1', 'sick0', 'sick1', 'wobble', 'crack1', 'crack2'];
+export const FRAMES: FrameName[] = ['idle0', 'idle1', 'blink', 'eat0', 'eat1', 'happy', 'sad', 'refuse', 'sleep0', 'sleep1', 'sick0', 'sick1', 'duck', 'wobble', 'crack1', 'crack2'];
 
 interface Face {
   eye: keyof typeof EYES;
@@ -592,6 +594,7 @@ const FACE_OF: Record<FrameName, [EyeState, MouthState | 'idle', boolean]> = {
   sleep1: ['sleep', 'flat', false],
   sick0: ['sick', 'wavy', false],
   sick1: ['sick', 'wavy', false],
+  duck: ['blink', 'flat', false],
   wobble: ['open', 'idle', true],
   crack1: ['open', 'idle', true],
   crack2: ['open', 'idle', true],
@@ -608,6 +611,128 @@ export interface PetFrame {
 
 const frameCache = new Map<string, PetFrame>();
 
+/** First and last row of a glyph that hold pixels. */
+function inkRows(g: Sprite): [number, number] {
+  let a = -1;
+  let b = -1;
+  g.forEach((r, i) => {
+    if (/[^.]/.test(r)) {
+      if (a < 0) a = i;
+      b = i;
+    }
+  });
+  return [a, b];
+}
+
+/** How many rows the duck frame takes out of a body `h` rows high: about a third, at least 4. */
+export const duckDrop = (h: number): number => Math.max(4, Math.round(h * 0.3));
+
+/**
+ * The duck frame: the creature pressed flat. Rows of the body are taken out (rows that repeat their neighbour first,
+ * then rows where the outline changes least, lower rows first: it crouches), the rows above move down and the outline
+ * is drawn again around the new shape, so it stays closed. The eyes are squeezed shut, the mouth pressed flat; their
+ * rows, a row of air around the eyes and the reading glasses of seniors stay. The frame keeps the size of the body
+ * (empty rows on top), so it stands on the same ground line.
+ */
+function duckFrame(form: FormId, senior: boolean, hatted: boolean): PetFrame {
+  const art = ART[form];
+  const f = art.face!;
+  const w = Math.max(...art.body.map((r) => r.length));
+  let s = pad(art.body, w);
+  if (hatted && art.bald) s = [...pad(art.bald, w), ...s.slice(art.bald.length)];
+  const h = s.length;
+  const inside = solid(s).map((r) => [...r].map((c) => c !== '.'));
+  const eyes = EYES[f.eye];
+  const eye = eyes[FACE_OF.duck[0]];
+  const eh = eyes.open.length;
+  const ms = MOUTHS[f.mouth];
+  // the pressed mouth: the flatter of 'flat' and 'chew'
+  const span = (g: Sprite) => inkRows(g)[1] - inkRows(g)[0];
+  const mouth = span(ms.chew) < span(ms.flat) ? ms.chew : ms.flat;
+  const [e0, e1] = inkRows(eye);
+  const [m0, m1] = inkRows(mouth);
+  // rows that stay together: a row of air, the eyes (with glasses), a row of air, the mouth
+  const keep = new Set<number>();
+  const eyeEnd = senior ? f.ey + eh : f.ey + e1;
+  for (let y = f.ey + e0 - 1; y <= eyeEnd; y++) keep.add(y);
+  if (eyeEnd + 1 < f.my + m0) keep.add(eyeEnd + 1);
+  for (let y = f.my + m0; y <= f.my + m1; y++) keep.add(y);
+  // the feet stay; with a hat only rows below the hat line go (the hat moves down with the head)
+  const top = hatted ? art.hat[1] + 1 : Math.max(1, inside.findIndex((r) => r.some(Boolean)) + 1);
+  const ext = (r: boolean[]): [number, number] | null => {
+    const a = r.indexOf(true);
+    return a < 0 ? null : [a, r.lastIndexOf(true)];
+  };
+  let rows = s.map((_, orig) => orig);
+  const want = duckDrop(h);
+  while (h - rows.length < want) {
+    let best = -1;
+    let bestCost = Infinity;
+    for (let i = 0; i < rows.length; i++) {
+      const y = rows[i];
+      if (y < top || y === h - 1 || keep.has(y)) continue;
+      const prev = i > 0 ? inside[rows[i - 1]] : null;
+      const next = i + 1 < rows.length ? inside[rows[i + 1]] : null;
+      const same = (o: boolean[] | null) => !!o && o.every((v, x) => v === inside[y][x]);
+      let cost: number;
+      if (same(prev) || same(next)) cost = s[y] === s[rows[i - 1]] || s[y] === s[rows[i + 1]] ? 0 : 0.5;
+      else {
+        const a = prev && ext(prev);
+        const b = next && ext(next);
+        const jump = a && b ? Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1])) : 4;
+        cost = jump <= 1 ? 1 : 2 + jump;
+      }
+      // lower rows first: it crouches
+      cost -= y * 0.001;
+      if (cost < bestCost) {
+        bestCost = cost;
+        best = i;
+      }
+    }
+    if (best < 0) break;
+    rows = rows.filter((_, i) => i !== best);
+  }
+  // the new shape, its outline drawn again; inside it the body's own shading and lines
+  const lost = h - rows.length;
+  const m = [...Array.from({ length: lost }, () => Array<boolean>(w).fill(false)), ...rows.map((y) => inside[y])];
+  const src = [...Array.from({ length: lost }, () => '.'.repeat(w)), ...rows.map((y) => s[y])];
+  const edge = (g: boolean[][], x: number, y: number) => {
+    const on = (xx: number, yy: number) => xx >= 0 && yy >= 0 && xx < w && yy < h && g[yy][xx];
+    return !on(x - 1, y) || !on(x + 1, y) || !on(x, y - 1) || !on(x, y + 1);
+  };
+  // pixels on the edge of the body before keep what they were; only newly bared ones get the outline
+  const wasEdge = [...Array.from({ length: lost }, () => Array<boolean>(w).fill(false)), ...rows.map((y) => inside[y].map((v, x) => v && edge(inside, x, y)))];
+  s = m.map((r, y) =>
+    r
+      .map((v, x) => {
+        if (!v) return '.';
+        const c = src[y][x];
+        if (edge(m, x, y) && !wasEdge[y][x]) return '#';
+        return c === '#' || c === '+' ? c : '.';
+      })
+      .join(''),
+  );
+  // where a row of the body is now: every row taken out below it moves it down by one
+  const removed = [...Array(h).keys()].filter((y) => !rows.includes(y));
+  const pos = (y: number) => y + removed.filter((r) => r > y).length;
+  const eyeTop = pos(f.ey + e0) - e0;
+  s = stamp(s, eye, f.ex, eyeTop);
+  s = stamp(s, eye, f.rx, eyeTop, true);
+  s = stamp(s, mouth, f.mx, pos(f.my + m0) - m0);
+  if (senior) {
+    const ew = eyes.open[0].length;
+    const gy = eyeTop + eh - 1;
+    const rim: Sprite = ['#' + '.'.repeat(ew) + '#', '.' + '#'.repeat(ew) + '.'];
+    s = stamp(s, rim, f.ex - 1, gy);
+    s = stamp(s, rim, f.rx - 1, gy);
+    const bx0 = f.ex + ew + 1;
+    const bx1 = f.rx - 2;
+    if (bx1 >= bx0) s = stamp(s, ['#'.repeat(bx1 - bx0 + 1)], bx0, gy);
+  }
+  // the hat sits on the head line, which moved down with the rows taken out below it
+  return { sprite: solid(s), hat: [art.hat[0], pos(art.hat[1])] };
+}
+
 /**
  * One animation frame of a creature. Seniors wear round glasses. With `hatted`, ears / tufts on top of the head are
  * replaced by the form's bald top, so a hat sits cleanly on the head.
@@ -616,6 +741,11 @@ export function petFrame(form: FormId, frame: FrameName, senior = false, hatted 
   const key = `${form}/${frame}/${senior ? 1 : 0}/${hatted ? 1 : 0}`;
   const hit = frameCache.get(key);
   if (hit) return hit;
+  if (frame === 'duck' && form !== 'egg') {
+    const d = duckFrame(form, senior, hatted);
+    frameCache.set(key, d);
+    return d;
+  }
   const art = ART[form];
   const w = Math.max(...art.body.map((r) => r.length));
   let s = pad(frame === 'happy' && art.cheer ? art.cheer : art.body, w);

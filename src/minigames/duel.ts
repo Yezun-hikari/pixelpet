@@ -1,17 +1,19 @@
 /**
  * Duels: two friends play the same round of one of the four minigames at the same time, each on their own device.
- * Both get the same seed (same directions, numbers, stars, stones); the score of both is always on top of the LCD.
+ * Both get the same seed (same directions, numbers, stars, obstacles); the score of both is always on top of the LCD.
  * Each device runs its own player. The own moves go out through `outbox` (the visit sends them), the other player's
  * moves come in through `remote`. The outcome follows from the exchanged moves alone, so it is the same on both
- * devices (mirrored). The art and the rules come from the real minigames (games.ts): cards, arrows, stars, stones,
- * JumpSim.
+ * devices (mirrored). The art and the rules come from the real minigames (games.ts, jump.ts): cards, arrows, stars,
+ * the Hüpfen course and JumpSim.
  */
 import { Lcd, textWidth, W } from '../art/lcd.ts';
 import { drawBust, drawPet, drawPetAt, petSize, type Look } from '../art/scene.ts';
 import { bigText, bigWidth, clipText } from '../art/screens.ts';
-import { HATS, HEART_SMALL, SPARK, STAR, TWINKLE, type FrameName, type Sprite } from '../art/sprites.ts';
-import type { FormId } from '../game/types.ts';
-import { AIRTIME, arrow, BIG_ROCKS, card, GAME_GROUND as GROUND, GAMES, JUMP_STEP, JumpSim, jumpSpeed, ROCKS } from './games.ts';
+import { HEART_SMALL, SPARK, STAR, TWINKLE, type FrameName, type Sprite } from '../art/sprites.ts';
+import { arrow, card, GAME_GROUND as GROUND, GAMES } from './games.ts';
+import { autoPlay, Course, JUMP_STEP, JumpSim, rng, type JumpInput } from './jump.ts';
+
+export { rng };
 
 export type GameId = 'richtung' | 'hochtief' | 'sterne' | 'huepfen';
 export const DUEL_GAMES: GameId[] = ['richtung', 'hochtief', 'sterne', 'huepfen'];
@@ -29,28 +31,22 @@ export const mirror = (o: Outcome): Outcome => (o === 'win' ? 'lose' : o === 'lo
  * A move of one player, as it travels to the other device.
  * - guess: Wohin? / Hoch oder tief – the guess `g` (-1 left / lower, 1 right / higher) for round `r`
  * - score: Sternenfang – stars caught so far
- * - jump:  Hüpfen – a jump at `t` ms after the start
- * - at:    Hüpfen – ran up to `t` ms (no jump that is not sent yet lies before it)
+ * - jump / duck / rise: Hüpfen – A pressed, B pressed, B let go at `t` ms after the start; `n` numbers the inputs of
+ *          a player (0, 1, 2, …): the other device applies them in this order
+ * - at:    Hüpfen – ran up to `t` ms (no input that is not sent yet lies before it)
  * - final: Sternenfang / Hüpfen – the own part is over with this score
  */
-export type Move = { k: 'guess'; r: number; g: -1 | 1 } | { k: 'score'; n: number } | { k: 'jump'; t: number } | { k: 'at'; t: number } | { k: 'final'; n: number };
+export type Move =
+  | { k: 'guess'; r: number; g: -1 | 1 }
+  | { k: 'score'; n: number }
+  | { k: 'jump' | 'duck' | 'rise'; t: number; n: number }
+  | { k: 'at'; t: number }
+  | { k: 'final'; n: number };
 
 /** Rounds of Wohin? / Hoch oder tief (5, one more on a tie). */
 export const MAX_ROUNDS = 6;
 /** A duel never runs longer than this (ms of play): a bound for the times in moves. */
 export const MAX_PLAY_MS = 10 * 60_000;
-
-/** A small deterministic random generator (mulberry32): the same seed gives both players the same round. */
-export function rng(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 export interface DuelSetup {
   seed: number;
@@ -431,77 +427,16 @@ export class SterneDuel extends Duel {
   }
 }
 
-// ---------- Hüpfen: the same course for both; whoever stumbles first loses ----------
+// ---------- Hüpfen: the same endless course for both; whoever gets further wins ----------
 
-/** Stones on the shared course. */
-export const COURSE_STONES = 30;
+/** A duel course ends after this many obstacles (both got that far: a draw), so a duel always ends. */
+export const COURSE_MAX = 200;
 
-/** The course: where each stone comes in (distance run, px) and how it looks. The same for both players. */
-export class Course {
-  readonly at: number[] = [];
-  readonly sprites: Sprite[] = [];
-
-  constructor(seed: number, forms: FormId[]) {
-    const r = rng(seed);
-    // the stones of the bigger pet, the spacing of the wider one: fair for both
-    const big = forms.some((f) => petSize(f).h > 15);
-    const set = big ? BIG_ROCKS : ROCKS;
-    const wide = forms.reduce((a, b) => (petSize(b).w > petSize(a).w ? b : a));
-    const gaps = new JumpSim(wide, false, false, 0, r);
-    let d = jumpSpeed(0) * 0.7;
-    for (let i = 0; i < COURSE_STONES; i++) {
-      this.at.push(d);
-      this.sprites.push(set[Math.floor(r() * set.length)]);
-      d += (jumpSpeed(i + 1) * gaps.gapMs(i)) / 1000;
-    }
-  }
-
-  /** The running speed after `dist` px: it grows with the stones that came in (the same for both players). */
-  speedAt(dist: number): number {
-    let n = 0;
-    while (n < this.at.length && this.at[n] + W - 12 <= dist) n++;
-    return jumpSpeed(Math.min(n, 24));
-  }
-}
-
-/**
- * JumpSim on the shared course: the speed only depends on the distance, the stones come from the course. Its clock
- * starts at 0 (ms since the start of play), so the other device can replay a run exactly from its jump times.
- */
-export class CourseSim extends JumpSim {
-  next = 0;
-
-  constructor(
-    look: Look,
-    readonly course: Course,
-  ) {
-    super(look.form, look.senior, !!(look.hat && HATS[look.hat]), 0);
-    this.manual = true;
-  }
-
-  override get speed(): number {
-    return this.course.speedAt(this.dist);
-  }
-
-  /** Stones come in at the right edge (where they would be by now), a screen early, out of sight on the right. */
-  feed(): void {
-    while (this.next < this.course.at.length && this.course.at[this.next] <= this.dist + W) {
-      this.place(W - (this.dist - this.course.at[this.next]), this.course.sprites[this.next]);
-      this.next++;
-    }
-  }
-
-  /** One fixed step with the stones that came in (false: it cannot run any more). */
-  step1(): boolean {
-    if (this.hit !== null || this.done) return false;
-    this.feed();
-    this.advance(this.t + JUMP_STEP);
-    return true;
-  }
-
-  get done(): boolean {
-    return this.score >= this.course.at.length;
-  }
+/** A run on the duel course: its clock starts at 0 (ms since the start of play), the course ends after COURSE_MAX. */
+export function courseRun(look: Look, course: Course): JumpSim {
+  const s = new JumpSim(look, course, 0);
+  s.limit = COURSE_MAX;
+  return s;
 }
 
 /** Free pixels between the own pet and the other player's ghost running beside it. */
@@ -512,13 +447,16 @@ const AT_EVERY = 200;
 const GUESS_STEPS = 4000;
 
 /**
- * The other player's run on this device: replayed from its jumps up to the time it has reported (`confirmed`), and
- * guessed a little further for the picture (it jumps just right) – its ghost runs right of the own pet, so it meets
- * each stone a moment earlier than the own pet does.
+ * The other player's run on this device: replayed from its inputs (in the order of their numbers) up to the time it
+ * has reported (`at`), and guessed a little further for the picture (a good player) – its ghost runs right of the
+ * own pet, so it meets each obstacle a moment earlier than the own pet does. Inputs that come late or out of order
+ * replay the run from the start.
  */
 export class GhostRun {
-  private confirmed: CourseSim;
-  private readonly jumps: number[] = [];
+  private confirmed: JumpSim;
+  private readonly inputs = new Map<number, { k: JumpInput; t: number }>();
+  /** Inputs 0 … applied-1 are in the replay. */
+  private applied = 0;
   private horizon = 0;
   /** The run is over (its final score came in): nothing more will come, it runs on freely. */
   private closed = false;
@@ -527,7 +465,7 @@ export class GhostRun {
     private readonly look: Look,
     private readonly course: Course,
   ) {
-    this.confirmed = new CourseSim(look, course);
+    this.confirmed = courseRun(look, course);
   }
 
   get score(): number {
@@ -535,19 +473,25 @@ export class GhostRun {
   }
 
   /** test access */
-  get sim(): CourseSim {
+  get sim(): JumpSim {
     return this.confirmed;
   }
 
-  jump(t: number): void {
-    if (this.jumps.includes(t)) return;
-    this.jumps.push(t);
-    if (t < this.confirmed.t || (this.jumps.length > 1 && t < this.jumps[this.jumps.length - 2])) {
-      // came late (out of order): replay from the start
-      this.jumps.sort((a, b) => a - b);
-      this.confirmed = new CourseSim(this.look, this.course);
-      for (const j of this.jumps) this.confirmed.press(j);
-    } else this.confirmed.press(t);
+  input(k: JumpInput, t: number, n: number): void {
+    if (this.inputs.has(n)) return;
+    this.inputs.set(n, { k, t });
+    if (n === this.applied && this.inputs.size === n + 1 && t >= this.confirmed.t) {
+      this.confirmed.input(k, t);
+      this.applied++;
+    } else {
+      // came late or out of order: replay from the start with the inputs known so far, in order
+      this.confirmed = courseRun(this.look, this.course);
+      this.applied = 0;
+      for (let x = this.inputs.get(0); x; x = this.inputs.get(this.applied)) {
+        this.confirmed.input(x.k, x.t);
+        this.applied++;
+      }
+    }
     this.run();
   }
 
@@ -562,44 +506,37 @@ export class GhostRun {
 
   private run(): void {
     const c = this.confirmed;
-    while (c.t + JUMP_STEP <= this.horizon && c.step1());
+    while (c.t + JUMP_STEP <= this.horizon && c.score < COURSE_MAX && c.step1());
   }
 
   /** The ghost as it is when it has run `dist` px (guessed beyond what is known). */
-  view(dist: number): CourseSim {
+  view(dist: number): JumpSim {
     const g = this.confirmed.clone();
-    for (let i = 0; i < GUESS_STEPS && g.dist < dist; i++) {
-      if (!this.closed && g.t + JUMP_STEP > this.horizon) guessJump(g);
+    for (let i = 0; i < GUESS_STEPS && g.dist < dist && g.score < COURSE_MAX; i++) {
+      if (!this.closed && g.t + JUMP_STEP > this.horizon) autoPlay(g);
       if (!g.step1()) break;
     }
     return g;
   }
 }
 
-/** A good player: jumps when the next stone's centre is half an air time away (the top of the jump is over it). */
-export function guessJump(sim: CourseSim, lead = 1): void {
-  if (!sim.grounded) return;
-  const st = sim.stones.find((x) => !x.passed);
-  if (!st) return;
-  const reach = (sim.speed * AIRTIME) / 2000;
-  const centre = st.x + st.s[0].length / 2 - sim.px;
-  if (centre <= reach * lead && centre > -st.s[0].length) sim.press(sim.t);
-}
-
 export class HuepfenDuel extends Duel {
   readonly course: Course;
-  private readonly mine: CourseSim;
+  private readonly mine: JumpSim;
   private readonly ghost: GhostRun;
   /** Where the ghost is drawn: this many px right of where its own device draws it. */
   private readonly shift: number;
   private mineFinal: number | null = null;
   private theirs: number | null = null;
   private lastAt = 0;
+  /** Number of the next own input (the other device applies them in this order). */
+  private n = 0;
+  private bHeld = false;
 
   constructor(s: DuelSetup) {
     super('huepfen', s);
     this.course = new Course(s.seed, [s.me.form, s.opp.form]);
-    this.mine = new CourseSim(s.me, this.course);
+    this.mine = courseRun(s.me, this.course);
     this.ghost = new GhostRun(s.opp, this.course);
     // the ghost runs right of the own pet, with a little room between them (both fit: at most 24 px wide each)
     const m = this.mine;
@@ -608,43 +545,56 @@ export class HuepfenDuel extends Duel {
   }
 
   /** test access: the own run, the other player's replayed run */
-  get sims(): [CourseSim, CourseSim] {
+  get sims(): [JumpSim, JumpSim] {
     return [this.mine, this.ghost.sim];
+  }
+
+  /** test access: the ghost as drawn now */
+  ghostView(): JumpSim {
+    return this.ghost.view(this.mine.dist + this.shift);
   }
 
   /** test access: where the ghost is drawn (left edge) */
   ghostX(): number {
-    return this.ghost.view(this.mine.dist + this.shift).petX + this.shift;
+    return this.ghostView().petX + this.shift;
   }
 
-  press(_k: 'a' | 'b', down: boolean, now: number): void {
-    if (!down || this.outcome || this.mineFinal !== null) return;
+  /** A: jump. B: duck while it is held. */
+  press(k: 'a' | 'b', down: boolean, now: number): void {
+    if (this.outcome || this.mineFinal !== null) return;
+    let input: JumpInput | null = null;
+    if (k === 'a') input = down ? 'jump' : null;
+    else if (down !== this.bHeld) {
+      this.bHeld = down;
+      input = down ? 'duck' : 'rise';
+    }
+    if (!input) return;
     const t = Math.max(now - this.s.start, this.mine.t);
-    this.mine.press(t);
-    this.outbox.push({ k: 'jump', t });
+    this.mine.input(input, t);
+    this.outbox.push({ k: input, t, n: this.n++ });
   }
 
   remote(m: Move): void {
     if (this.theirs !== null) return;
-    if (m.k === 'jump') this.ghost.jump(m.t);
+    if (m.k === 'jump' || m.k === 'duck' || m.k === 'rise') this.ghost.input(m.k, m.t, m.n);
     else if (m.k === 'at') this.ghost.at(m.t);
     else if (m.k === 'final') {
-      this.theirs = Math.min(m.n, COURSE_STONES);
+      this.theirs = Math.min(m.n, COURSE_MAX);
       this.ghost.close();
     }
   }
 
   /**
-   * Who stumbles at the earlier stone loses; at the same stone it is a draw; both through the whole course is a
-   * draw, too. The own run stops when it stumbles, reaches the end, or has cleared more stones than the other
-   * player's final score; then its own final score goes out. The outcome compares the two final scores.
+   * Whoever gets past more obstacles wins; both out at the same obstacle is a draw, and so is both reaching the end
+   * of the course (COURSE_MAX). The own run stops when it stumbles, reaches the end, or has got past more obstacles
+   * than the other player's final score; then its own final score goes out. The outcome compares the two.
    */
   update(now: number): void {
     if (this.outcome) return;
     const m = this.mine;
     const el = now - this.s.start;
     while (this.mineFinal === null) {
-      if (m.hit !== null || m.done || (this.theirs !== null && m.score > this.theirs)) {
+      if (m.hit !== null || m.score >= COURSE_MAX || (this.theirs !== null && m.score > this.theirs)) {
         this.mineFinal = m.score;
         this.outbox.push({ k: 'final', n: m.score });
         break;
@@ -661,18 +611,18 @@ export class HuepfenDuel extends Duel {
     if (this.mineFinal !== null && this.theirs !== null) this.end(now, compare(this.mineFinal, this.theirs));
   }
 
-  /** How it ended: who stumbled (null: nobody, both made it to the end). */
+  /** How it ended: who was out first (null: nobody, both reached the end of the course). */
   get stumbled(): 'me' | 'opp' | 'both' | null {
     const o = this.outcome;
     if (o === 'win') return 'opp';
     if (o === 'lose') return 'me';
-    return this.me >= COURSE_STONES ? null : 'both';
+    return this.me >= COURSE_MAX ? null : 'both';
   }
 
   draw(lcd: Lcd): void {
     lcd.clear();
     const a = this.mine;
-    const b = this.ghost.view(a.dist + this.shift);
+    const b = this.ghostView();
     this.header(lcd);
     for (let i = 0; i < 2; i++) {
       const cx = Math.round(W - ((a.dist * 0.3 + i * 40) % (W + 16)));
@@ -680,13 +630,14 @@ export class HuepfenDuel extends Duel {
     }
     for (let x = 0; x < W; x++) lcd.px(x, GROUND + 1, 1);
     for (let x = 0; x < W; x++) if ((x + Math.floor(a.dist)) % 7 === 0) lcd.px(x, GROUND + 3, 2);
-    for (const st of a.stones) lcd.sprite(st.s, Math.round(st.x), GROUND - st.s.length + 1);
-    // the other player's pet: a faint ghost on the same course, beside the own pet
+    // the other player's pet: a faint ghost on the same course, beside the own pet (behind the obstacles: the birds
+    // fly at the own pet's height)
     const gx = b.petX + this.shift;
     drawPet(lcd, this.s.opp, gx, b.petY, b.frame, false, true, false);
+    for (const s of a.obs) lcd.sprite(a.spriteOf(s.o), Math.round(a.xOf(s.o)), a.yOf(s.o));
     drawPet(lcd, this.s.me, a.petX, a.petY, a.frame, false, false, false);
-    if (a.hit !== null) lcd.sprite(['#.#', '.#.', '#.#'], Math.min(W - 4, a.petX + a.w + 1), Math.max(8, a.petY - 4), { value: 1 });
-    if (b.hit !== null) lcd.sprite(['#.#', '.#.', '#.#'], Math.min(W - 4, gx + b.w + 1), Math.max(8, b.petY - 4), { value: 2 });
+    if (a.hit !== null) lcd.sprite(['#.#', '.#.', '#.#'], Math.min(W - 4, a.petX + a.w + 1), Math.max(8, a.top - 4), { value: 1 });
+    if (b.hit !== null) lcd.sprite(['#.#', '.#.', '#.#'], Math.min(W - 4, gx + b.w + 1), Math.max(8, b.top - 4), { value: 2 });
   }
 }
 

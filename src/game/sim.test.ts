@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buy, clean, dailyBonus, feed, medicine, playResult, scold, toggleLight } from './actions.ts';
-import { DAY, MIN } from './rules.ts';
+import { DAY, ITEM, MIN } from './rules.ts';
 import { advance, newGame, nextForm, normalize, sleepTime, startNextGeneration } from './sim.ts';
 import type { Game } from './types.ts';
 
@@ -140,7 +140,9 @@ describe('actions', () => {
 
   it('buys items with coins', () => {
     const { g } = hatchedGame();
-    g.coins = 200;
+    g.coins = ITEM.krone.price - 1;
+    expect(buy(g, 'krone')[0].kind).toBe('refuse');
+    g.coins = ITEM.krone.price + 50;
     buy(g, 'krone');
     expect(g.coins).toBe(50);
     expect(g.owned).toContain('krone');
