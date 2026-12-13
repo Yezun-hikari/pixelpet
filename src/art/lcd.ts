@@ -182,7 +182,12 @@ export class Lcd {
     const el = this.canvas as HTMLCanvasElement & { clientWidth?: number };
     const cw = el.clientWidth ?? 0;
     if (!cw || typeof window === 'undefined') return;
-    const want = Math.max(2, Math.min(24, Math.round((cw * (window.devicePixelRatio || 1)) / this.w)));
+    const p = (cw * (window.devicePixelRatio || 1)) / this.w;
+    // small screens at an uneven size (friend cards on PC): nearest-neighbour would make some pixels a whole device
+    // pixel wider and the 1px grid gaps would eat half of every pixel, so draw ~3× finer and let the browser smooth it down
+    const smooth = p < 6 && Math.abs(p - Math.round(p)) > 0.05;
+    this.canvas.style.imageRendering = smooth ? 'auto' : '';
+    const want = Math.max(2, Math.min(24, smooth ? Math.ceil(p * 3) : Math.round(p)));
     if (want === this.scale) return;
     this.scale = want;
     this.canvas.width = this.w * want;
