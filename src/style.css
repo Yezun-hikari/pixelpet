@@ -3889,6 +3889,10 @@ button.item-art.try:hover {
 .card.friend.is-here {
   box-shadow: inset 0 0 0 2px var(--accent);
 }
+/* why "Besuchen" is off (the friend is not at home), right above the button */
+.card.friend .visit-off {
+  margin: -4px 4px 0;
+}
 /* "Besuchen" (goes over) first, "Profil" (the profile dialog) next to it – or below it on narrow cards */
 .friend-actions {
   display: flex;
@@ -3898,6 +3902,7 @@ button.item-art.try:hover {
 }
 .card.friend .friend-actions .btn {
   flex: 1 1 6.5rem;
+  min-height: 44px;
   margin: 0;
 }
 

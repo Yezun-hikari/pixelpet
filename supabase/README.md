@@ -72,7 +72,14 @@ Duelle):
 RLS-Policies auf `realtime.messages`. Realtime muss für das Projekt aktiv sein (Standard). Die Einstellung
 „Allow public access“ (Realtime → Settings) kann bleiben, wie sie ist – sie betrifft nur öffentliche Kanäle, die das
 Spiel nicht benutzt. **Reihenfolge:** zuerst die Migration, dann den Client ausrollen (ohne sie fehlen nur der
-Online-Status, Live-Besuche und Duelle – der Rest läuft weiter, Besuchen zählt dann nur über `tamagotchi_visit`).
+Online-Status, Besuche und Duelle – der Rest läuft weiter).
+
+**Zu Hause:** Besuchen geht nur zu Freunden, die zu Hause sind: Der Gastgeber steht per Presence mit der Rolle
+`host` in seinem eigenen Kanal, solange sein Haustier in seinem Zimmer ist (nicht unterwegs bei jemand anderem, nicht
+in der Tagesstätte; der Kanal schließt, wenn er offline geht oder die Seite länger verdeckt ist). Vor dem Hinübergehen
+tritt der Client dem Kanal still bei und prüft das; `tamagotchi_visit` (Münzen für den ersten Besuch am Tag) ruft er
+erst, wenn das eigene Haustier angekommen und der Gastgeber da ist. Der Server prüft „zu Hause“ nicht (keine
+Schemaänderung); er begrenzt die Belohnung wie bisher auf einen Besuch pro Gastgeber und Tag.
 
 „Bestätigt“ heißt wie bei `handwriting_*`: nicht anonym und `app_metadata.email_verified = true`.
 Konto löschen entfernt alles per `ON DELETE CASCADE`.

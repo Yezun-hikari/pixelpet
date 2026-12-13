@@ -27,7 +27,7 @@ und kann Freunde besuchen.
 
 **Online** (mit bestätigtem yezun.de-Konto)
 - Spielstand im Konto, auf allen Geräten synchron (zwei Geräte überschreiben sich nicht gegenseitig)
-- Freunde per Benutzername hinzufügen und ihr Haustier besuchen (einmal am Tag gibt es Münzen und gute Laune – für beide)
+- Freunde per Benutzername hinzufügen und sie besuchen, wenn sie zu Hause sind: das Haustier geht live hinüber, mit Grüßen, Geschenken und Duellen (einmal am Tag gibt es Münzen und gute Laune – für beide)
 - Essen mit einer kleinen Nachricht verschenken
 - Freundschaftsstufen (Bekannte → Freunde → Gute Freunde → Beste Freunde) durch Besuche und Geschenke
 - Heirat: zwei erwachsene Haustiere befreundeter Spieler ziehen zusammen aus, beide bekommen ein Ei der nächsten Generation

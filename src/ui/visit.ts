@@ -1,8 +1,9 @@
 /**
- * Visits: really going over to a friend, and having friends over. The own pet walks out of its room, over to the
- * friend's room, both pets greet each other; a visit menu on the LCD (A/B/C) offers SPIELEN (only when both are
- * online), GESCHENK, HALLO and NACH HAUSE. When the friend is online, the visitor appears on the friend's device too
- * (Realtime, see online/live.ts): greetings, gifts and duels play on both devices.
+ * Visits: really going over to a friend, and having friends over. Only friends who are at home can be visited: online,
+ * with their pet in its own room (see online/home.ts; "Besuchen" asks the friend's room first). The own pet walks out
+ * of its room, over to the friend's room, both pets greet each other; a visit menu on the LCD (A/B/C) offers SPIELEN,
+ * GESCHENK, HALLO and NACH HAUSE. The visitor appears on the friend's device too (Realtime, see online/live.ts):
+ * greetings, gifts and duels play on both devices. When the friend is not at home any more, the own pet walks home.
  *
  * - Visits        the controller: online status of the friends, the own room's channel (guests coming over), the
  *                 channel of the room the own pet is visiting, the heartbeat; cleans everything up on account
@@ -47,6 +48,7 @@ import type { GameEvent } from '../game/types.ts';
 import { createDuel, drawDuelEnd, DUEL_GAMES, gameLcd, gameName, HuepfenDuel, type Duel, type GameId, type Move, type Outcome } from '../minigames/duel.ts';
 import { errorMessage } from '../online/account.ts';
 import type { LiveChannel, LiveTransport } from '../online/live.ts';
+import { beforeVisit, hostAt, hostGone } from '../online/home.ts';
 import { HEARTBEAT_MS, isOnline, lastSeenText } from '../online/presence.ts';
 import { DUEL_VERSION, duelFits, msg, parseMsg, peersOf, PROTOCOL, visitTopic, type Body, type Msg, type Peer, type PeerMeta } from '../online/protocol.ts';
 import type { DuelTally, Profile } from '../online/social.ts';
@@ -82,6 +84,14 @@ const BACK_MS = 60_000;
 const HIDDEN_KEEP_MS = 5 * 60_000;
 /** After a failed join the room is tried again after this long. */
 const RETRY_MS = 60_000;
+/** The own room's presence while the own pet is not at home (see Visits.track). */
+const AWAY = 'away';
+/** Asking a friend's room whether the friend is at home gives up after this long. */
+export const PROBE_MS = 6000;
+/** A friend found away ("unterwegs") is shown so on the card this long. */
+const AWAY_SHOWN_MS = 120_000;
+/** The host has not been in its room this long (not a short hiccup): the guest goes home. */
+export const HOST_GONE_MS = 8000;
 
 /** The game's help in the message line while it runs. */
 const PLAY_HELP: Record<GameId, (peer: string) => string> = {
@@ -697,10 +707,8 @@ class GuestScene extends Scene {
   private here: Target | null = null;
   /** Where the trip goes (null = home). */
   private target: Target | null = null;
-  /** A news to show a bit later (only while still in that friend's room and the friend still offline). */
-  private later: { at: number; text: string; friend: string } | null = null;
-  /** The server's answer to "visit" (true: the first visit there today, coins). */
-  private visited: Promise<boolean> | null = null;
+  /** The visit to this friend is not counted on the server yet (it is, once the own pet is there and the friend is at home). */
+  private uncounted: string | null = null;
   /** A gift is on its way to the server. */
   private sending = false;
 
@@ -723,24 +731,33 @@ class GuestScene extends Scene {
     return this.here;
   }
 
-  /** Start a visit (from home or from another friend's room). */
-  goTo(f: Target): void {
+  /** Why the own pet cannot set off to `f` now (on the way, there already, in a duel); null: it can. */
+  whyNot(f: { id: string; username: string }): string | null {
+    if (this.travelling) return `${this.ownName} ist gerade unterwegs.`;
+    if (this.app.device.overlaid === this && this.here?.id === f.id) return `Du bist schon bei ${f.username}.`;
+    if (this.dueling) return 'Erst das Duell beenden.';
+    return null;
+  }
+
+  /** Says on the device why the own pet cannot set off (see whyNot). */
+  refuse(text: string): void {
+    this.say(text, text.startsWith('Erst das Duell') ? 'play' : 'info');
+  }
+
+  /**
+   * Start a visit (from home or from another friend's room). `room`: the friend's room, already joined to see that
+   * the friend is at home (Visits.visit).
+   */
+  goTo(f: Target, room: VisitRoom | null = null): void {
     const device = this.app.device;
-    if (this.travelling) {
-      this.say(`${this.ownName} ist gerade unterwegs.`);
-      return;
-    }
-    if (device.overlaid === this && this.here?.id === f.id) {
-      this.say(`Du bist schon bei ${f.username}.`);
-      return;
-    }
-    if (this.dueling) {
-      this.say('Erst das Duell beenden.', 'play');
+    const why = this.whyNot(f);
+    if (why) {
+      room?.ch?.close();
+      this.refuse(why);
       return;
     }
     const now = Date.now();
     this.fx = [];
-    this.later = null;
     if (device.overlaid !== this) {
       // from home: the pet leaves its room where it stands
       this.here = null;
@@ -751,13 +768,24 @@ class GuestScene extends Scene {
       this.set({ k: 'out', t0: now, from: this.here, x0: LEFT_X });
     }
     this.target = f;
-    this.ctl.joinVisit(f.id);
-    const social = this.app.social;
-    this.visited = social ? social.visit(f.id).catch(async (e: unknown) => {
-      toast(await errorMessage(e, 'Besuch fehlgeschlagen.'), 'alert', { error: true });
-      return false;
-    }) : null;
+    this.uncounted = f.id;
+    this.ctl.joinVisit(f.id, room);
     this.ctl.emit();
+  }
+
+  /** Counts the visit on the server once the own pet is in the room and the friend is at home; coins for the first today. */
+  private count(): void {
+    const f = this.here;
+    const social = this.app.social;
+    if (!f || this.uncounted !== f.id || !social || TRAVEL.has(this.phase.k) || !this.ctl.hostHome(f.id)) return;
+    this.uncounted = null;
+    const account = this.ctl.account;
+    social.visit(f.id).then(
+      (first) => {
+        if (first && account && account === this.ctl.account) this.app.act(A.visitReward(this.app.g, Date.now(), f.username));
+      },
+      async (e: unknown) => toast(await errorMessage(e, 'Besuch fehlgeschlagen.'), 'alert', { error: true }),
+    );
   }
 
   /** Back home (NACH HAUSE, or C in the room). */
@@ -765,11 +793,34 @@ class GuestScene extends Scene {
     if (TRAVEL.has(this.phase.k)) return;
     this.fx = [];
     this.target = null;
-    this.later = null;
+    this.uncounted = null;
     const f = this.friend;
     this.say(f && !f.mood.asleep ? `Tschüss, ${f.petName}!` : 'Auf nach Hause.');
     this.ctl.leaveVisit();
     this.set({ k: 'out', t0: Date.now(), from: this.here, x0: LEFT_X });
+  }
+
+  /** The friend whose room the own pet is in (arrived or arriving; not on the way home). */
+  get staying(): string | null {
+    if (this.app.device.overlaid !== this || !this.here) return null;
+    const k = this.phase.k;
+    return k === 'out' || k === 'trip' || k === 'homeIn' ? null : this.here.id;
+  }
+
+  /**
+   * The friend is not at home any more (went offline, out visiting, the room is gone): a duel or an invitation ends,
+   * and the own pet walks home with `text`.
+   */
+  hostLeft(text: string): void {
+    if (!this.staying) return;
+    this.dispose();
+    this.fx = [];
+    this.target = null;
+    this.uncounted = null;
+    this.ctl.leaveVisit();
+    this.news(text, 'freunde');
+    this.set({ k: 'out', t0: Date.now(), from: this.here, x0: LEFT_X });
+    this.ctl.emit();
   }
 
   /** `id` is no friend any more (or the account changed): the own pet is home right away (no walk). */
@@ -777,7 +828,7 @@ class GuestScene extends Scene {
     this.dispose();
     this.here = null;
     this.target = null;
-    this.later = null;
+    this.uncounted = null;
     this.fx = [];
     this.ctl.leaveVisit();
     const device = this.app.device;
@@ -800,20 +851,15 @@ class GuestScene extends Scene {
     }
   }
 
-  /** The friend came online or went offline (in the room). */
+  /**
+   * The friend is in the room or not (any more). Not there for long, the own pet goes home (Visits.second); until then
+   * a duel or an invitation is over, and the menu shows SPIELEN as it is now.
+   */
   onlineChanged(online: boolean): void {
     if (this.app.device.overlaid !== this || !this.here || TRAVEL.has(this.phase.k)) return;
-    const f = this.here;
-    // waiting news about the old status ("… ist gerade nicht online") are out of date now
-    this.later = null;
     // an open visit menu shows SPIELEN as it is now
     if (this.phase.k === 'menu' && this.phase.parent === null) this.openMenu(this.phase.index);
-    if (online) this.news(`${f.username} ist jetzt online – ihr könnt zusammen spielen.`);
-    else if (!this.peerLost()) {
-      // the game choice needs both online: back to the visit menu
-      if (this.phase.k === 'menu' && this.phase.parent === 0) this.openMenu(0);
-      this.news(`${f.username} ist jetzt offline.`);
-    }
+    else if (!online && !this.peerLost() && this.phase.k === 'menu' && this.phase.parent === 0) this.openMenu(0);
   }
 
   /** A message of the friend whose room this is. */
@@ -859,13 +905,8 @@ class GuestScene extends Scene {
   }
 
   update(now: number): void {
-    const l = this.later;
-    if (l && now >= l.at) {
-      this.later = null;
-      const f = this.here;
-      if (f?.id === l.friend && !this.ctl.hostOnline(f.id) && !TRAVEL.has(this.phase.k)) this.news(l.text, 'info');
-    }
     this.timers(now);
+    if (this.uncounted) this.count();
     const p = this.phase;
     const at = now - ('t0' in p ? p.t0 : now);
     switch (p.k) {
@@ -925,14 +966,8 @@ class GuestScene extends Scene {
       f.mood = { ...f.mood, sad: false };
       this.news(`Du bist bei ${f.username} zu Besuch. ${f.petName} war traurig – jetzt freut sich ${f.petName}.`);
     } else this.news(`Du bist bei ${f.username} zu Besuch. ${f.petName} freut sich.`);
-    // the reward of the first visit today comes after the arrival news (the message line keeps the order)
-    const visited = this.visited;
-    this.visited = null;
-    void visited?.then((first) => {
-      if (first && this.ctl.account) this.app.act(A.visitReward(this.app.g, Date.now(), f.username));
-    });
-    // the second news a little later, so the first one can be read in full
-    this.later = !this.ctl.hostOnline(f.id) ? { at: now + 3800, text: `${f.username} ist gerade nicht online und sieht deinen Besuch später.`, friend: f.id } : null;
+    // counted (and the reward of the first visit today) after the arrival news: the message line keeps the order
+    this.count();
     this.ctl.emit();
   }
 
@@ -1493,6 +1528,12 @@ export class Visits {
   private removed = new Map<string, number>();
   /** The own room's latest presence (checked again when the friend list comes in). */
   private ownState: Record<string, unknown[]> = {};
+  /** "Besuchen" was tapped: the friend's room is joined (quietly) to see whether the friend is at home. */
+  private probe: { room: VisitRoom; friend: Profile; timer: ReturnType<typeof setTimeout> } | null = null;
+  /** Friends found not at home although online, with the time (their card says "unterwegs" for a while). */
+  private away = new Map<string, number>();
+  /** Since when the friend whose room the own pet is in has not been there (null: it is there). */
+  private goneSince: number | null = null;
 
   constructor(
     readonly app: App,
@@ -1526,6 +1567,8 @@ export class Visits {
   }
 
   emit(): void {
+    // the own pet may have left its room or come back: the own room shows it (or not)
+    this.track();
     for (const cb of this.listeners) cb();
   }
 
@@ -1591,6 +1634,8 @@ export class Visits {
     this.friendsAt = 0;
     this.removed.clear();
     this.ownState = {};
+    this.away.clear();
+    this.goneSince = null;
     this.emit();
   }
 
@@ -1604,6 +1649,7 @@ export class Visits {
 
   /** Closes both channels (page hidden too long, offline, gone); the scenes stay and notice the friends are away. */
   private closeAll(): void {
+    this.endProbe(null);
     if (this.own) {
       this.own.close();
       this.own = null;
@@ -1639,13 +1685,30 @@ export class Visits {
     };
   }
 
+  /** The own pet is in its own room (hatched, not out visiting, not in daycare): friends can come over. */
+  private get home(): boolean {
+    const g = this.app.g;
+    return this.guestScene.friendId === null && hatched(g.pet) && !g.daycare;
+  }
+
+  /** Shows the own player in the own room (only while the own pet is at home) and in the room it visits. */
   private track(): void {
     if (this.own) {
-      const m = this.meta('host');
-      const k = JSON.stringify(m);
-      if (k !== this.metaKey.host) {
-        this.metaKey.host = k;
-        this.own.track(m);
+      if (this.home) {
+        const m = this.meta('host');
+        const k = JSON.stringify(m);
+        if (k !== this.metaKey.host) {
+          const back = this.metaKey.host === AWAY;
+          this.metaKey.host = k;
+          this.own.track(m);
+          // guests who waited are seen again
+          if (back) this.ownPresence(this.ownState);
+        }
+      } else if (this.metaKey.host !== AWAY) {
+        // out visiting (or no pet at home): not at home for friends; guests in the room go home by themselves
+        this.metaKey.host = AWAY;
+        this.own.untrack();
+        this.ownPresence(this.ownState);
       }
     }
     if (this.room?.ch) {
@@ -1665,6 +1728,7 @@ export class Visits {
     if (!this.wanted && (this.own || this.room?.ch)) this.closeAll();
     else if (this.wanted) this.reopen();
     this.beat(HEARTBEAT_MS);
+    this.checkHost(now);
     // a guest in the own room who is not on the friend list yet (a friendship from another device): ask again
     if (this.own && peersOf(this.ownState).size > 0) {
       const unknown = [...peersOf(this.ownState).keys()].some((id) => id !== this.account && !this.friendIds.has(id) && !this.removed.has(id));
@@ -1680,6 +1744,20 @@ export class Visits {
       const next = [...this.guests.values()].find((g) => !this.aside.has(g.id));
       if (next && this.deviceFree()) this.showHost(next, false);
     }
+  }
+
+  /** The friend whose room the own pet is in is not there any more (for a while): the own pet walks home. */
+  private checkHost(now: number): void {
+    const host = this.guestScene.staying;
+    const r = host ? hostGone(this.hostHome(host), this.goneSince, now, HOST_GONE_MS) : { since: null, gone: false };
+    this.goneSince = r.since;
+    if (!r.gone || !host) return;
+    this.goneSince = null;
+    const name = this.guestScene.hostName(host) ?? '';
+    const own = this.app.g.pet.name;
+    // the own connection is gone (offline, the page was away long): not the friend's leaving
+    const lost = !this.room?.ch || navigator.onLine === false;
+    this.guestScene.hostLeft(lost ? `Die Verbindung zu ${name} ist weg – ${own} geht nach Hause.` : `${name} ist nicht mehr zu Hause – ${own} geht heim.`);
   }
 
   /** "I am here", at most every `every` ms, only while the page is visible. */
@@ -1715,16 +1793,44 @@ export class Visits {
     }
   }
 
-  /** Online now: in the friend's room the room says it, else the last heartbeat. */
+  /** Online now: in the room the own pet visits the host is there, a guest in the own room is, else the last heartbeat. */
   isOnline(userId: string): boolean {
-    if (this.room?.host === userId && (this.room.synced || this.room.failed)) return this.room.peers.get(userId)?.role === 'host';
+    if (this.hostHome(userId) || this.guests.has(userId)) return true;
     const s = this.seen.get(userId);
     return s !== undefined && isOnline(s + (Date.now() - this.seenAt) / 1000);
   }
 
-  /** "online" or "zuletzt vor 3 Std." for a friend card. */
+  /** The host `id` is in its room, which the own pet visits (as far as this device knows). */
+  hostHome(id: string): boolean {
+    const r = this.room;
+    return r?.host === id && !!r.ch && r.synced && hostAt(r.peers, id);
+  }
+
+  /** Before going over to `f`: offline, visiting the own room, or ask its room (see beforeVisit). */
+  private before(f: Profile): 'offline' | 'here' | 'check' {
+    const id = f.user_id;
+    if (this.at === id) return 'check';
+    return beforeVisit({ online: this.isOnline(id), known: this.seenAt > 0, visitingMe: this.guests.has(id) });
+  }
+
+  /**
+   * Why "Besuchen" is off on the friend's card and in its profile (null: it is on). Only for what is known without
+   * asking the friend's room: offline. Whether an online friend is at home is asked when "Besuchen" is tapped.
+   */
+  visitOff(f: Profile): string | null {
+    return this.before(f) === 'offline' ? `${f.username} ist gerade nicht zu Hause.` : null;
+  }
+
+  /** "Besuchen" was tapped for `f`: its room is being asked whether `f` is at home. */
+  checking(id: string): boolean {
+    return this.probe?.friend.user_id === id;
+  }
+
+  /** "online", "online · unterwegs" or "zuletzt vor 3 Std." for a friend card. */
   presenceText(f: Profile): string {
-    if (this.isOnline(f.user_id)) return 'online';
+    const id = f.user_id;
+    if (this.guests.has(id)) return 'online · bei dir zu Besuch';
+    if (this.isOnline(id)) return Date.now() - (this.away.get(id) ?? -Infinity) < AWAY_SHOWN_MS ? 'online · unterwegs' : 'online';
     const s = this.seen.get(f.user_id);
     if (s !== undefined) return lastSeenText(Math.max(s + (Date.now() - this.seenAt) / 1000, 120));
     // no heartbeat known (yet): the last profile update gives a rough time
@@ -1759,15 +1865,81 @@ export class Visits {
     return null;
   }
 
-  /** "Besuchen": the own pet goes over to `f`. */
+  /**
+   * "Besuchen": the own pet goes over to `f` – if `f` is at home. Its room is joined quietly first: the own pet sets
+   * off only if the friend is in it; else the room is left again and a message says why.
+   */
   visit(f: Profile): void {
     const why = this.removed.has(f.user_id) ? 'Ihr seid keine Freunde mehr.' : this.cannotVisit(f);
     if (why) {
       toast(why, 'freunde');
       return;
     }
-    this.opts.showDevice();
-    this.guestScene.goTo(targetOf(f));
+    const target = targetOf(f);
+    const busy = this.guestScene.whyNot(target);
+    if (busy) {
+      // on the way, there already, in a duel: the device says it
+      this.opts.showDevice();
+      this.guestScene.refuse(busy);
+      return;
+    }
+    if (this.checking(f.user_id)) return;
+    const before = this.before(f);
+    if (before !== 'check') {
+      toast(before === 'here' ? `${f.pet_name} ist gerade bei dir zu Besuch.` : `${f.username} ist gerade nicht zu Hause.`, 'freunde');
+      return;
+    }
+    this.endProbe(null);
+    const room = this.openRoom(f.user_id);
+    if (!room) {
+      toast('Gerade keine Verbindung – versuch es gleich noch einmal.', 'alert');
+      return;
+    }
+    this.probe = { room, friend: f, timer: setTimeout(() => this.endProbe('error'), PROBE_MS) };
+    this.emit();
+  }
+
+  /** The check whether the friend is at home is over (null: called off). Home: the own pet sets off. */
+  private endProbe(result: 'home' | 'away' | 'error' | null): void {
+    const p = this.probe;
+    if (!p) return;
+    this.probe = null;
+    clearTimeout(p.timer);
+    const f = p.friend;
+    const id = f.user_id;
+    if (result === 'home') {
+      this.away.delete(id);
+      // meanwhile the own pet may have set off elsewhere, fallen asleep, or the friendship ended
+      const why = this.removed.has(id) ? 'Ihr seid keine Freunde mehr.' : this.cannotVisit(f);
+      const busy = why ? null : this.guestScene.whyNot(targetOf(f));
+      if (why || busy) {
+        p.room.ch?.close();
+        if (why) toast(why, 'freunde');
+        else {
+          this.opts.showDevice();
+          this.guestScene.refuse(busy!);
+        }
+      } else {
+        this.opts.showDevice();
+        // the room's latest look of the friend's pet
+        const t = targetOf(f);
+        const hp = p.room.peers.get(id);
+        if (hp) {
+          t.look = hp.look;
+          t.mood = hp.mood;
+          t.petName = hp.pet;
+        }
+        this.guestScene.goTo(t, p.room);
+      }
+      this.emit();
+      return;
+    }
+    p.room.ch?.close();
+    if (result === 'away') {
+      this.away.set(id, Date.now());
+      toast(this.isOnline(id) ? `${f.pet_name} ist gerade unterwegs.` : `${f.username} ist gerade nicht zu Hause.`, 'freunde');
+    } else if (result === 'error') toast(`Ob ${f.username} zu Hause ist, ließ sich gerade nicht prüfen – versuch es gleich noch einmal.`, 'alert');
+    this.emit();
   }
 
   /** `userId` is no friend any more: if the own pet is there (or on its way), it is home at once. */
@@ -1863,16 +2035,14 @@ export class Visits {
 
   // ---------- the room the own pet visits ----------
 
-  joinVisit(host: string): void {
-    this.leaveVisit();
+  /**
+   * Joins the room of `host` without showing the own player in it (Visits.visit checks first whether the friend is
+   * at home). null: no Realtime, or not signed in.
+   */
+  private openRoom(host: string): VisitRoom | null {
     const t = this.account && !this.removed.has(host) ? this.opts.transport() : null;
-    const room: VisitRoom = { host, ch: null, synced: false, failed: !t, retryAt: 0, peers: new Map() };
-    this.room = room;
-    if (!t || !this.wanted) {
-      room.failed = true;
-      if (!t) room.retryAt = Infinity;
-      return;
-    }
+    if (!t || !this.wanted) return null;
+    const room: VisitRoom = { host, ch: null, synced: false, failed: false, retryAt: 0, peers: new Map() };
     room.ch = t.open(visitTopic(host), this.account, {
       message: (x) => {
         if (this.room !== room) return;
@@ -1882,22 +2052,34 @@ export class Visits {
         else this.guestScene.message(m);
       },
       presence: (state) => {
-        if (this.room !== room) return;
-        const was = this.isOnline(host);
+        const probe = this.probe?.room === room ? this.probe : null;
+        if (this.room !== room && !probe) return;
+        const was = this.hostHome(host);
         room.synced = true;
         // the host under its own name only (the friend card's username)
-        const name = this.guestScene.hostName(host);
+        const name = probe ? probe.friend.username : this.guestScene.hostName(host);
         room.peers = new Map([...peersOf(state)].filter(([id, p]) => id !== host || name === null || p.name === name));
+        if (probe) {
+          this.endProbe(hostAt(room.peers, host) ? 'home' : 'away');
+          return;
+        }
         const hp = room.peers.get(host);
         if (hp?.role === 'host') this.guestScene.hostSeen(hp);
-        const now = this.isOnline(host);
+        const now = this.hostHome(host);
         if (was !== now) this.guestScene.onlineChanged(now);
         this.emit();
       },
       status: (s) => {
+        if (this.probe?.room === room) {
+          if (s === 'failed') {
+            room.ch = null;
+            this.endProbe('error');
+          }
+          return;
+        }
         if (this.room !== room) return;
         if (s === 'failed') {
-          const was = this.isOnline(host);
+          const was = this.hostHome(host);
           room.ch = null;
           room.failed = true;
           room.retryAt = Date.now() + RETRY_MS;
@@ -1908,6 +2090,23 @@ export class Visits {
         this.track();
       },
     });
+    return room;
+  }
+
+  /**
+   * The own pet is in the room of `host` (or on its way there): `room` is the room joined to check that the host is
+   * at home; without it (coming back after the page was away) the room is joined again.
+   */
+  joinVisit(host: string, room: VisitRoom | null = null): void {
+    this.leaveVisit();
+    this.goneSince = null;
+    const r = room?.host === host && room.ch ? room : this.openRoom(host);
+    if (!r) {
+      // no Realtime (or not wanted now): tried again when the page is back (reopen)
+      this.room = { host, ch: null, synced: false, failed: true, retryAt: this.opts.transport() && this.account ? 0 : Infinity, peers: new Map() };
+      return;
+    }
+    this.room = r;
     this.metaKey.guest = '';
     this.track();
   }
@@ -1935,9 +2134,9 @@ export class Visits {
     this.metaKey.guest = '';
   }
 
-  /** The friend is in its room (online), as far as this device knows. */
+  /** The friend is in its room, as far as this device knows (the visit's games, greetings and gifts go live). */
   hostOnline(id: string): boolean {
-    return this.isOnline(id);
+    return this.hostHome(id);
   }
 
   /** The duel version of the host of the room the own pet visits (from its presence; not known: this one's). */
@@ -1986,7 +2185,8 @@ export class Visits {
     const all = [...peersOf(state)].filter(([id, p]) => id !== this.account && p.role === 'guest');
     // someone not on the friend list yet (a new friend?): ask for the list again (at most every 30 s)
     if (all.some(([id]) => !this.friendIds.has(id) && !this.removed.has(id))) void this.loadFriends();
-    const next = new Map(all.filter(([, p]) => this.trusted(p)));
+    // while the own pet is out, nobody is at home to visit
+    const next = new Map(this.home ? all.filter(([, p]) => this.trusted(p)) : []);
     for (const [id, p] of next) {
       const was = this.guests.get(id);
       this.guests.set(id, p);

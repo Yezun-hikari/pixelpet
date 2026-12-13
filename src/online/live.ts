@@ -23,6 +23,8 @@ export interface LiveChannel {
   send(m: Msg): void;
   /** Shows the own player in the room (sent again after every (re)join). */
   track(meta: PeerMeta): void;
+  /** The own player is not shown in the room any more (until the next track). */
+  untrack(): void;
   close(): void;
 }
 
@@ -32,6 +34,11 @@ export interface LiveTransport {
 
 /** Realtime of the shared Supabase client. */
 export function supabaseTransport(db: SupabaseClient): LiveTransport {
+  /**
+   * Channels being left, per topic. Until the server has answered the leave, the client hands out that same leaving
+   * channel for the topic (and joining it does nothing): a new channel of the topic waits for it.
+   */
+  const leaving = new Map<string, Promise<unknown>>();
   return {
     open(topic, key, h) {
       let ch: RealtimeChannel | null = null;
@@ -43,7 +50,11 @@ export function supabaseTransport(db: SupabaseClient): LiveTransport {
         if (closed) return;
         closed = true;
         joined = false;
-        if (ch) void db.removeChannel(ch).catch(() => undefined);
+        if (ch) {
+          const done: Promise<unknown> = db.removeChannel(ch).catch(() => undefined);
+          leaving.set(topic, done);
+          void done.then(() => leaving.get(topic) === done && leaving.delete(topic));
+        }
         ch = null;
       };
       const start = () => {
@@ -74,8 +85,9 @@ export function supabaseTransport(db: SupabaseClient): LiveTransport {
           }
         });
       };
-      // private channels send the user's token with the join: make sure the current one is set first
-      void db.realtime.setAuth().then(start, start);
+      // private channels send the user's token with the join: make sure the current one is set first (and an earlier
+      // channel of this topic is gone)
+      void Promise.all([db.realtime.setAuth().catch(() => undefined), leaving.get(topic)]).then(start);
       return {
         send(m) {
           if (joined && ch) void ch.send({ type: 'broadcast', event: EVENT, payload: m }).catch(() => undefined);
@@ -83,6 +95,11 @@ export function supabaseTransport(db: SupabaseClient): LiveTransport {
         track(m) {
           meta = m;
           if (joined && ch) void ch.track(m).catch(() => undefined);
+        },
+        untrack() {
+          const was = meta;
+          meta = null;
+          if (was && joined && ch) void ch.untrack().catch(() => undefined);
         },
         close,
       };

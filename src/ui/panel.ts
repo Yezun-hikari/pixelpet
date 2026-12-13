@@ -530,7 +530,10 @@ export class Panel {
       h('p', { class: 'help-p', text: 'Mit einem bestätigten yezun.de-Konto ist dein Haustier auf allen Geräten dabei, und es gibt:' }),
       list(
         ['Freunde:', 'Schick unter „Freunde“ eine Anfrage an einen Benutzernamen. Erst wenn die andere Person annimmt, seid ihr Freunde.'],
-        ['Besuche:', 'Beim ersten Besuch bei einem Haustier am Tag bekommst du Münzen, und beide Haustiere freuen sich.'],
+        [
+          'Besuche:',
+          'Besuchen kannst du Freunde, die gerade zu Hause sind: Sie sind online, und ihr Haustier ist in seinem Zimmer. Dein Haustier geht dann hinüber und erscheint auch auf ihrem Gerät – ihr könnt euch zuwinken, beschenken und Duelle spielen. Für den ersten Besuch bei einem Haustier am Tag gibt es Münzen, und beide Haustiere freuen sich.',
+        ],
         ['Geschenke:', 'Schick Essen aus deinem Vorrat an andere Haustiere.'],
         ['Heiraten:', `Freundschaft wächst mit Besuchen und Geschenken. Ab der Stufe „${marryLevel}“ können erwachsene Haustiere heiraten – dann bekommt ihr beide ein Ei der nächsten Generation.`],
         ['Bestenliste:', 'die ältesten Haustiere, die meisten Generationen, das größte Lexikon, die meisten Münzen.'],
@@ -940,8 +943,8 @@ export class Panel {
     const app = this.app;
     const signedIn = app.online.status === 'active' && !!app.social;
     const lead = signedIn
-      ? 'Deine Freunde sehen, wann du online bist – sonst niemand. Besuchen kannst du nur Freunde; gemeinsam spielen geht, wenn ihr beide online seid.'
-      : 'Besuche andere Haustiere: einmal am Tag gibt es Münzen und gute Laune – für beide.';
+      ? 'Deine Freunde sehen, wann du online bist – sonst niemand. Besuchen kannst du Freunde, die gerade zu Hause sind; dann könnt ihr auch zusammen spielen.'
+      : 'Mit einem Konto besuchst du Freunde, wenn sie zu Hause sind: einmal am Tag gibt es Münzen und gute Laune – für beide.';
     const out: Node[] = [this.head('Freunde', lead), this.accountBox()];
     if (!signedIn || !app.social) return out;
     const me = app.online.userId!;
@@ -1084,7 +1087,7 @@ export class Panel {
         let shown = '';
         const paint = () => {
           if (!list.isConnected) return;
-          const key = friends.map((f) => `${f.user_id}:${visits?.presenceText(f) ?? ''}:${visits?.at === f.user_id}`).join('|');
+          const key = friends.map((f) => `${f.user_id}:${visits?.presenceText(f) ?? ''}:${visits?.at === f.user_id}:${visits?.visitOff(f) ?? ''}:${visits?.checking(f.user_id) ?? ''}`).join('|');
           if (key === shown) return;
           shown = key;
           const active = document.activeElement;
@@ -1132,7 +1135,7 @@ export class Panel {
         { class: 'card friend' },
         mini.el,
         h('div', { class: 'friend-body' }, h('h4', { text: f.pet_name }), h('p', { class: 'small muted', text: `von ${f.username} · ${FORMS[f.form]?.name ?? '?'} · ${petAge(f.age_min)}` }), chips),
-        button('Besuchen', () => void this.visit(f, isFriend), { class: 'btn primary small', 'aria-label': `${f.pet_name} von ${f.username} besuchen` }),
+        button('Profil', () => void this.showProfile(f, isFriend), { class: 'btn primary small', 'aria-label': `Profil von ${f.pet_name} (${f.username})` }),
       );
     }
     chips.append(...stateChips(f).childNodes);
@@ -1140,20 +1143,46 @@ export class Panel {
     if (isHere) chips.prepend(h('span', { class: 'chip-s here' }, icon('geraet'), 'Du bist hier'));
     const on = visits.isOnline(f.user_id);
     const presence = h('p', { class: `presence ${on ? 'on' : 'off'}` }, h('span', { class: 'presence-dot', 'aria-hidden': 'true' }), h('span', { text: visits.presenceText(f) }));
+    const offId = `visit-off-${f.user_id}`;
     return h(
       'article',
       { class: `card friend${isHere ? ' is-here' : ''}`, 'data-friend': f.username },
       mini.el,
       h('div', { class: 'friend-body' }, h('h4', { text: f.pet_name }), h('p', { class: 'small muted', text: `von ${f.username} · ${FORMS[f.form]?.name ?? '?'} · ${petAge(f.age_min)}` }), presence, chips),
+      isHere ? null : this.visitOffNote(f, visits, offId),
       h(
         'div',
         { class: 'friend-actions' },
         isHere
           ? button('Zum Gerät', () => visits.showDevice(), { class: 'btn small', 'data-focus': `go:${f.user_id}`, 'aria-label': `Zum Gerät – du bist bei ${f.username}` })
-          : button('Besuchen', () => visits.visit(f), { class: 'btn primary small', 'data-focus': `go:${f.user_id}`, 'aria-label': `${f.pet_name} von ${f.username} besuchen` }),
-        button('Profil', () => void this.visit(f, true), { class: 'btn small', 'data-focus': `profile:${f.user_id}`, 'aria-label': `Profil von ${f.pet_name} (${f.username})` }),
+          : this.visitButton(f, visits, 'btn primary small', offId, () => visits.visit(f)),
+        button('Profil', () => void this.showProfile(f, true), { class: 'btn small', 'data-focus': `profile:${f.user_id}`, 'aria-label': `Profil von ${f.pet_name} (${f.username})` }),
       ),
     );
+  }
+
+  /**
+   * "Besuchen" for a friend: off while the friend is not at home as far as known (offline), with the reason as its
+   * description (`offId`, see visitOffNote); busy while the friend's room is asked.
+   */
+  private visitButton(f: Profile, visits: Visits, cls: string, offId: string, go: () => void): HTMLButtonElement {
+    const off = visits.visitOff(f);
+    const b = button('Besuchen', () => !visits.checking(f.user_id) && go(), {
+      class: cls,
+      'data-focus': `go:${f.user_id}`,
+      'aria-label': `${f.pet_name} von ${f.username} besuchen`,
+      disabled: !!off,
+      title: off ?? undefined,
+      'aria-describedby': off ? offId : undefined,
+    });
+    if (visits.checking(f.user_id)) b.setAttribute('aria-busy', 'true');
+    return b;
+  }
+
+  /** Why "Besuchen" is off (offline), shown with the button; null while it is on. */
+  private visitOffNote(f: Profile, visits: Visits, id: string): HTMLElement | null {
+    const off = visits.visitOff(f);
+    return off ? h('p', { class: 'small muted visit-off', id, text: off }) : null;
   }
 
   /** What a friend request did, as a sentence. Becoming friends right away also unlocks the achievement. */
@@ -1210,17 +1239,17 @@ export class Panel {
     const decline = () => run(() => app.social!.declineFriend(r.user_id), null, 'Ablehnen fehlgeschlagen.');
     const cancel = () => run(() => app.social!.cancelFriendRequest(r.user_id), null, 'Zurückziehen fehlgeschlagen.');
     const who = `${r.username} · ${r.pet_name}`;
-    // not a friend yet, but the pet can be visited already (like from the leaderboard)
+    // not a friend yet: its profile can be looked at (like from the leaderboard)
     const look = async () => {
       if (busy) return;
       busy = true;
       err.textContent = '';
       try {
         const p = await app.social!.profile(r.user_id);
-        if (p) void this.visit(p, false);
+        if (p) void this.showProfile(p, false);
         else err.textContent = `${r.username} hat gerade kein sichtbares Haustier.`;
       } catch (e) {
-        err.textContent = await errorMessage(e, 'Besuch fehlgeschlagen.');
+        err.textContent = await errorMessage(e, 'Profil konnte nicht geladen werden.');
       } finally {
         busy = false;
       }
@@ -1247,7 +1276,7 @@ export class Panel {
         : h(
             'div',
             { class: 'proposal-actions' },
-            button('Besuchen', () => void look(), { class: 'btn small', 'aria-label': `${r.pet_name} von ${r.username} besuchen` }),
+            button('Ansehen', () => void look(), { class: 'btn small', 'aria-label': `Profil von ${r.pet_name} (${r.username}) ansehen` }),
             button('Zurückziehen', () => void cancel(), { class: 'btn small ghost', 'aria-label': `Anfrage an ${who} zurückziehen` }),
           ),
     );
@@ -1312,7 +1341,8 @@ export class Panel {
     }
   }
 
-  private async visit(f: Profile, isFriend: boolean): Promise<void> {
+  /** The profile of a pet (friends: with Besuchen, the duels; others: with a friend request). Looking is no visit. */
+  private async showProfile(f: Profile, isFriend: boolean): Promise<void> {
     const app = this.app;
     if (!app.social || app.online.status !== 'active') return;
     // open requests between us decide the friend button (errors: the plain request button)
@@ -1323,21 +1353,8 @@ export class Panel {
             (all) => all.find((r) => r.user_id === f.user_id) ?? null,
             () => null,
           );
-    // a friend's profile is no visit (going over is "Besuchen"); other pets are visited by looking at them
+    // a profile is no visit: going over is "Besuchen" (friends who are at home, see Visits.visit)
     const visits = isFriend ? this.visits : null;
-    let first = false;
-    try {
-      if (!visits && f.user_id !== app.online.userId) first = await app.social.visit(f.user_id);
-    } catch (e) {
-      toast(await errorMessage(e, 'Besuch fehlgeschlagen.'), 'alert', { error: true });
-    }
-    // the note names the coins actually paid (none after VISIT_REWARDS_PER_DAY visits a day)
-    let paid = 0;
-    if (first) {
-      const ev = A.visitReward(app.g, Date.now(), f.username);
-      for (const e of ev) if (e.kind === 'coins' && e.why === 'Besuch') paid += e.amount;
-      app.act(ev);
-    }
     const mood = visits ? moodOf(f) : {};
     const mini = miniLcd(lookOf(f), 5, mood);
     if (visits && f.stage !== 'gone' && f.stage !== 'egg' && !f.daycare) {
@@ -1463,7 +1480,7 @@ export class Panel {
               marryWhy ? h('p', { class: 'small muted', id: 'marry-why', text: marryWhy }) : null,
             );
         return [
-          h('h2', {}, ...pixelText(visits ? f.pet_name : `Zu Besuch bei ${f.pet_name}`)),
+          h('h2', {}, ...pixelText(f.pet_name)),
           h('p', { class: 'muted visit-sub', text: `von ${f.username} · ${FORMS[f.form]?.name ?? '?'} · ${STAGE_NAME[f.stage]} · Generation ${f.generation}` }),
           h(
             'div',
@@ -1487,7 +1504,6 @@ export class Panel {
               ),
             ),
           ),
-          paid > 0 ? h('p', { class: 'note ok' }, icon('coin'), h('span', { text: `Schöner Besuch! ${app.g.pet.name} freut sich (+${paid} Münzen).` })) : null,
           !own && giftItems.length
             ? h(
                 'div',
@@ -1506,6 +1522,7 @@ export class Panel {
               : null,
           marry,
           msg,
+          visits && !own && visits.at !== f.user_id ? this.visitOffNote(f, visits, 'profile-visit-off') : null,
           h(
             'div',
             { class: 'toolbar' },
@@ -1516,12 +1533,12 @@ export class Panel {
             visits && !own
               ? visits.at === f.user_id
                 ? button('Zum Gerät', () => (close(), visits.showDevice()), { class: 'btn primary', 'aria-label': `Zum Gerät – du bist bei ${f.username}` })
-                : button('Besuchen', () => (close(), visits.visit(f)), { class: 'btn primary', 'aria-label': `${f.pet_name} von ${f.username} besuchen` })
+                : this.visitButton(f, visits, 'btn primary', 'profile-visit-off', () => (close(), visits.visit(f)))
               : null,
           ),
         ];
       },
-      { label: visits ? `Profil von ${f.pet_name}` : `Besuch bei ${f.pet_name}`, onCancel: undefined, icon: 'freunde', wide: true },
+      { label: `Profil von ${f.pet_name}`, onCancel: undefined, icon: 'freunde', wide: true },
     );
     mini.stop();
   }
@@ -1529,9 +1546,9 @@ export class Panel {
   private rangliste(): Node[] {
     const app = this.app;
     const status = app.online.status;
-    // visiting needs a confirmed account: only then the rows are buttons
+    // profiles need a confirmed account: only then the rows are buttons
     const canVisit = status === 'active';
-    const out: Node[] = [this.head('Bestenliste', `Die eifrigsten Haustier-Halter.${canVisit ? ' Tippe auf einen Eintrag, um zu Besuch zu gehen.' : ''}`)];
+    const out: Node[] = [this.head('Bestenliste', `Die eifrigsten Haustier-Halter.${canVisit ? ' Tippe auf einen Eintrag, um das Profil anzusehen.' : ''}`)];
     if (status === 'unconfigured') return [...out, this.accountBox()];
     if (status === 'signedOut') {
       // the account may still be checked right after the start: a found session re-renders this view (onChange)
@@ -1570,7 +1587,7 @@ export class Panel {
     const table = h('div', { class: 'board-wrap' }, h('p', { class: 'muted loading', text: 'Lade …' }));
     out.push(table);
     if (!canVisit) {
-      out.push(h('p', { class: 'small muted board-note', text: 'Mit einem bestätigten Konto erscheint auch dein Haustier hier, und du kannst die anderen besuchen.' }), this.accountBox());
+      out.push(h('p', { class: 'small muted board-note', text: 'Mit einem bestätigten Konto erscheint auch dein Haustier hier, und du kannst dir die Profile der anderen ansehen.' }), this.accountBox());
     }
     void (async () => {
       if (!app.social || !(canVisit || (await readSession()))) {
@@ -1605,9 +1622,9 @@ export class Panel {
           if (canVisit && !me) {
             li.tabIndex = 0;
             li.setAttribute('role', 'button');
-            li.setAttribute('aria-label', `Platz ${i + 1}: ${r.pet_name} von ${r.username}, ${value(r)} – besuchen`);
-            li.title = 'Besuchen';
-            const go = () => void this.visit(r, false);
+            li.setAttribute('aria-label', `Platz ${i + 1}: ${r.pet_name} von ${r.username}, ${value(r)} – Profil ansehen`);
+            li.title = 'Profil ansehen';
+            const go = () => void this.showProfile(r, false);
             li.addEventListener('click', go);
             li.addEventListener('keydown', (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), go()));
           }
