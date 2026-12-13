@@ -1095,7 +1095,12 @@ export class Panel {
           cardStops.forEach((stop) => stop());
           cardStops = [];
           list.replaceChildren(...friends.map((f) => this.friendCard(f, true, cardStops)));
-          if (focusKey) list.querySelector<HTMLElement>(`[data-focus="${CSS.escape(focusKey)}"]`)?.focus();
+          if (focusKey) {
+            let el = list.querySelector<HTMLElement>(`[data-focus="${CSS.escape(focusKey)}"]`);
+            // "Besuchen" is off now (the friend went offline): the focus stays on the card, on its Profil button
+            if (el instanceof HTMLButtonElement && el.disabled && focusKey.startsWith('go:')) el = list.querySelector<HTMLElement>(`[data-focus="${CSS.escape(`profile:${focusKey.slice(3)}`)}"]`);
+            el?.focus();
+          }
           if (visits) {
             const n = friends.filter((f) => visits.isOnline(f.user_id)).length;
             count.textContent = n === 0 ? 'Gerade ist niemand online' : n === 1 ? '1 ist online' : `${n} sind online`;
@@ -1163,20 +1168,22 @@ export class Panel {
 
   /**
    * "Besuchen" for a friend: off while the friend is not at home as far as known (offline), with the reason as its
-   * description (`offId`, see visitOffNote); busy while the friend's room is asked.
+   * description (`offId`, see visitOffNote). While the friend's room is asked: "Schaue nach …", busy and off (but
+   * focusable: the focus stays on it).
    */
   private visitButton(f: Profile, visits: Visits, cls: string, offId: string, go: () => void): HTMLButtonElement {
     const off = visits.visitOff(f);
-    const b = button('Besuchen', () => !visits.checking(f.user_id) && go(), {
+    const busy = !off && visits.checking(f.user_id);
+    return button(busy ? 'Schaue nach …' : 'Besuchen', () => !visits.checking(f.user_id) && go(), {
       class: cls,
       'data-focus': `go:${f.user_id}`,
-      'aria-label': `${f.pet_name} von ${f.username} besuchen`,
+      'aria-label': busy ? `Schaue nach, ob ${f.username} zu Hause ist …` : `${f.pet_name} von ${f.username} besuchen`,
       disabled: !!off,
+      'aria-disabled': busy ? 'true' : undefined,
+      'aria-busy': busy ? 'true' : undefined,
       title: off ?? undefined,
       'aria-describedby': off ? offId : undefined,
     });
-    if (visits.checking(f.user_id)) b.setAttribute('aria-busy', 'true');
-    return b;
   }
 
   /** Why "Besuchen" is off (offline), shown with the button; null while it is on. */

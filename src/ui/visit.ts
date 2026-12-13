@@ -261,7 +261,7 @@ abstract class Scene implements DeviceOverlay {
     const peer = this.peer;
     if (!peer || !this.peerHere) {
       sfx.bad();
-      this.say(`${peer?.name ?? 'Dein Gegenüber'} ist gerade nicht online – Spiele gehen nur, wenn ihr beide da seid.`, 'play');
+      this.say(`${peer?.name ?? 'Dein Gegenüber'} ist gerade nicht da – Spiele gehen nur, wenn ihr beide da seid.`, 'play');
       return this.set({ k: 'idle', t0: Date.now() });
     }
     if (!duelFits(game, peer.dv)) {
@@ -287,7 +287,7 @@ abstract class Scene implements DeviceOverlay {
       return;
     }
     if (!this.peerHere) {
-      this.say(`${this.peer?.name ?? ''} ist gerade nicht online.`, 'play');
+      this.say(`${this.peer?.name ?? ''} ist gerade nicht da.`, 'play');
       return this.set({ k: 'idle', t0: now });
     }
     const duel = newId();
@@ -345,7 +345,7 @@ abstract class Scene implements DeviceOverlay {
       }
       if (!this.peerHere || DUEL.has(this.phase.k) || TRAVEL.has(this.phase.k)) {
         this.send({ k: 'answer', duel: m.duel, yes: false });
-        this.say(`${peer.name} ist gerade nicht online.`, 'play');
+        this.say(`${peer.name} ist gerade nicht da.`, 'play');
         return;
       }
       this.ctl.showDevice();
@@ -577,8 +577,8 @@ abstract class Scene implements DeviceOverlay {
     const peer = this.peer?.name ?? '';
     this.set({ k: 'idle', t0: Date.now() });
     if (RUNNING.has(k)) this.news(`${peer} ist weg – Duell abgebrochen.`, 'alert');
-    else if (k === 'ask') this.news(`${peer} ist offline gegangen – die Einladung fällt aus.`, 'alert');
-    else this.news(`${peer} ist jetzt offline.`);
+    else if (k === 'ask') this.news(`${peer} ist nicht mehr da – die Einladung fällt aus.`, 'alert');
+    else this.news(`${peer} ist nicht mehr da.`);
     return true;
   }
 
@@ -857,9 +857,11 @@ class GuestScene extends Scene {
    */
   onlineChanged(online: boolean): void {
     if (this.app.device.overlaid !== this || !this.here || TRAVEL.has(this.phase.k)) return;
-    // an open visit menu shows SPIELEN as it is now
+    // a duel or an open invitation is over (also while a menu is open)
+    if (!online) this.peerLost();
+    // an open visit menu shows SPIELEN as it is now; the game choice needs both: back to the visit menu
     if (this.phase.k === 'menu' && this.phase.parent === null) this.openMenu(this.phase.index);
-    else if (!online && !this.peerLost() && this.phase.k === 'menu' && this.phase.parent === 0) this.openMenu(0);
+    else if (!online && this.phase.k === 'menu' && this.phase.parent === 0) this.openMenu(0);
   }
 
   /** A message of the friend whose room this is. */
@@ -901,7 +903,7 @@ class GuestScene extends Scene {
 
   protected inviteText(game: GameId): string {
     const f = this.friend!;
-    return `Du bist gerade bei ${f.username} zu Besuch. ${f.username} möchte „${gameName(game)}“ gegen dich spielen. Das geht nur, solange ihr beide online seid.`;
+    return `Du bist gerade bei ${f.username} zu Besuch. ${f.username} möchte „${gameName(game)}“ gegen dich spielen. Das geht nur, solange ihr beide da seid.`;
   }
 
   update(now: number): void {
@@ -1062,7 +1064,7 @@ class GuestScene extends Scene {
     if (!this.ctl.hostOnline(f.id)) {
       // the menu stays open: the entry only explains
       sfx.bad();
-      this.say(`${f.username} ist gerade nicht online – Spiele gehen nur, wenn ihr beide da seid.`, 'play');
+      this.say(`${f.username} ist gerade nicht da – Spiele gehen nur, wenn ihr beide da seid.`, 'play');
       return;
     }
     this.pickGame(0);
@@ -1326,7 +1328,7 @@ class HostScene extends Scene {
   }
 
   protected inviteText(game: GameId): string {
-    return `${this.guest.pet} ist gerade bei ${this.ownName} zu Besuch. ${this.guest.name} möchte „${gameName(game)}“ gegen dich spielen. Das geht nur, solange ihr beide online seid.`;
+    return `${this.guest.pet} ist gerade bei ${this.ownName} zu Besuch. ${this.guest.name} möchte „${gameName(game)}“ gegen dich spielen. Das geht nur, solange ihr beide da seid.`;
   }
 
   press(k: Key): void {
@@ -1757,7 +1759,7 @@ export class Visits {
     const own = this.app.g.pet.name;
     // the own connection is gone (offline, the page was away long): not the friend's leaving
     const lost = !this.room?.ch || navigator.onLine === false;
-    this.guestScene.hostLeft(lost ? `Die Verbindung zu ${name} ist weg – ${own} geht nach Hause.` : `${name} ist nicht mehr zu Hause – ${own} geht heim.`);
+    this.guestScene.hostLeft(lost ? `Die Verbindung zu ${name} ist weg – ${own} geht nach Hause.` : `${name} ist nicht mehr zu Hause – ${own} geht nach Hause.`);
   }
 
   /** "I am here", at most every `every` ms, only while the page is visible. */
