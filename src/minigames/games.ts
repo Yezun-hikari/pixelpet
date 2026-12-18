@@ -6,7 +6,7 @@
 import { H, Lcd, W, textWidth } from '../art/lcd.ts';
 import { drawBust, drawPet, drawPetAt, petSize, type Look } from '../art/scene.ts';
 import { bigText, bigWidth } from '../art/screens.ts';
-import { COIN, HEART_SMALL, SPARK, STAR, TWINKLE, type Sprite } from '../art/sprites.ts';
+import { COIN, HEART_SMALL, SPARK, SPIKE, STAR, TWINKLE, type Sprite } from '../art/sprites.ts';
 import { gameCoins, jumpCoins, roundCoins, starCoins } from '../game/rules.ts';
 import { Course, JumpSim, runnerX, type JumpInput } from './jump.ts';
 
@@ -351,21 +351,36 @@ class HighLow extends Base {
 
 // ---------- 3: catch the falling stars ----------
 
+/** Sterne counts as won from this many stars. */
+export const STARS_WIN = 10;
+const STARS_LIVES = 3;
+
+/** Difficulty by score: ramps linearly up to 30 stars, then stays (fast, but still dodgeable at 38 px/s). */
+export function starsLevel(score: number): { speed: number; gap: number; bad: number } {
+  const k = Math.min(1, score / 30);
+  return { speed: 14 + 22 * k, gap: 1 - 0.45 * k, bad: 0.15 + 0.3 * k };
+}
+
 class Stars extends Base {
   protected readonly title = 'STERNE';
-  protected readonly tips: [string, string] = ['FANG 10 STERNE', 'A/B: LAUFEN'];
+  protected readonly tips: [string, string] = ['FANG STERNE', 'MEIDE STACHELN'];
   private x = 32;
   private held: { a: boolean; b: boolean } = { a: false, b: false };
   private stars: { x: number; y: number; v: number; s: Sprite }[] = [];
   private pops: { x: number; y: number; at: number }[] = [];
   private score = 0;
+  private lives = STARS_LIVES;
+  private hurt = -1e9;
   private last = 0;
   private spawn = 0;
-  private end = 0;
   private dir: -1 | 1 = 1;
 
+  /** test access */
+  get state(): { score: number; lives: number; objs: { x: number; y: number; v: number; bad: boolean }[] } {
+    return { score: this.score, lives: this.lives, objs: this.stars.map((s) => ({ x: s.x, y: s.y, v: s.v, bad: s.s === SPIKE })) };
+  }
+
   protected begin(now: number): void {
-    this.end = now + 25_000;
     this.last = now;
     this.spawn = now;
   }
@@ -378,30 +393,35 @@ class Stars extends Base {
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     const { w, h } = petSize(look.form);
-    const move = (this.held.b ? 1 : 0) - (this.held.a ? 1 : 0);
+    const lv = starsLevel(this.score);
+    const move = this.lives > 0 ? (this.held.b ? 1 : 0) - (this.held.a ? 1 : 0) : 0;
     if (move) this.dir = move as -1 | 1;
     this.x = Math.max(w / 2, Math.min(W - w / 2, this.x + move * 38 * dt));
-    if (now > this.spawn) {
-      this.spawn = now + 600 + Math.random() * 550;
-      const big = Math.random() < 0.7;
-      this.stars.push({ x: 2 + Math.floor(Math.random() * (W - 8)), y: 3, v: 10 + Math.random() * 10 + this.score * 0.4, s: big ? STAR : TWINKLE });
+    if (now > this.spawn && this.lives > 0) {
+      this.spawn = now + (600 + Math.random() * 550) * lv.gap;
+      const x = 2 + Math.floor(Math.random() * (W - 8));
+      // no bad object next to another one still in the upper half
+      const bad = Math.random() < lv.bad && !this.stars.some((o) => o.s === SPIKE && o.y < GROUND / 2 && Math.abs(o.x - x) < 8);
+      const s = bad ? SPIKE : Math.random() < 0.7 ? STAR : TWINKLE;
+      this.stars.push({ x, y: 3, v: lv.speed + Math.random() * 8, s });
     }
     for (const s of this.stars) s.y += s.v * dt;
     const top = GROUND - h + 1;
     const left = this.x - w / 2;
     this.stars = this.stars.filter((s) => {
       const sw = s.s[0].length;
-      if (s.y + s.s.length >= top && s.y < top + 6 && s.x + sw > left + 1 && s.x < left + w - 1) {
-        this.score++;
-        this.pops.push({ x: s.x, y: s.y, at: now });
+      if (this.lives > 0 && s.y + s.s.length >= top && s.y < top + 6 && s.x + sw > left + 1 && s.x < left + w - 1) {
+        if (s.s === SPIKE) {
+          this.lives--;
+          this.hurt = now;
+        } else {
+          this.score++;
+          this.pops.push({ x: s.x, y: s.y, at: now });
+        }
         return false;
       }
       return s.y < GROUND;
     });
-    // sky: time bar on top
-    const left_ = Math.max(0, this.end - now);
-    const bw = Math.round(((W - 2) * left_) / 25_000);
-    for (let x = 0; x < W - 2; x++) lcd.px(1 + x, 0, x < bw ? 1 : 2);
     for (const s of this.stars) lcd.sprite(s.s, s.x, Math.round(s.y));
     this.pops = this.pops.filter((p) => now - p.at < 400);
     for (const p of this.pops) {
@@ -410,12 +430,16 @@ class Stars extends Base {
     }
     for (let x = 0; x < W; x += 2) lcd.px(x, GROUND + 1, 2);
     const walking = move !== 0;
-    drawPetAt(lcd, look, this.x, GROUND - (walking && Math.floor(now / 150) % 2 ? 1 : 0), walking ? (Math.floor(now / 150) % 2 ? 'idle1' : 'idle0') : 'happy', this.dir < 0);
+    const ouch = now - this.hurt < 600;
+    if (!ouch || Math.floor(now / 100) % 2) {
+      drawPetAt(lcd, look, this.x, GROUND - (walking && Math.floor(now / 150) % 2 ? 1 : 0), ouch ? 'sad' : walking ? (Math.floor(now / 150) % 2 ? 'idle1' : 'idle0') : 'happy', this.dir < 0);
+    }
+    if (ouch) lcd.sprite(['#.#', '.#.', '#.#'], Math.round(this.x) - 1, Math.max(0, GROUND - h - 4));
     lcd.sprite(STAR, 1, 2);
     lcd.text(`${this.score}`, 7, 2, 1, 'small');
-    const sec = `${Math.ceil(left_ / 1000)}`;
-    lcd.text(sec, W - 1 - textWidth(sec, 'small'), 2, 1, 'small');
-    if (now >= this.end) this.finish(this.score >= 10, starCoins(this.score), `${this.score} STERNE`, now);
+    // hearts top right; a lost one is dimmed
+    for (let i = 0; i < STARS_LIVES; i++) lcd.sprite(HEART_SMALL, W - 13 + i * 4, 2, i < this.lives ? undefined : { value: 2 });
+    if (this.lives <= 0 && now - this.hurt > 600) this.finish(this.score >= STARS_WIN, starCoins(this.score), `${this.score} STERNE`, now);
   }
 }
 
@@ -525,6 +549,6 @@ class Jump extends Base {
 export const GAMES: GameInfo[] = [
   { id: 'richtung', name: 'Wohin?', lcd: 'WOHIN?', help: 'Wohin läuft es? A links, B rechts. 3 von 5 = Sieg.', create: () => new Direction() },
   { id: 'hochtief', name: 'Hoch oder tief', lcd: 'HOCH/TIEF', help: 'Höher oder tiefer? A tiefer, B höher. 3 von 5 = Sieg.', create: () => new HighLow() },
-  { id: 'sterne', name: 'Sternenfang', lcd: 'STERNE', help: 'Fang 10 Sterne in 25 s. A/B halten zum Laufen.', create: () => new Stars() },
+  { id: 'sterne', name: 'Sternenfang', lcd: 'STERNE', help: 'Fang Sterne, meide Stacheln. 3 Herzen. 10 = Sieg.', create: () => new Stars() },
   { id: 'huepfen', name: 'Hüpfen', lcd: 'HÜPFEN', help: 'A springen, B halten: ducken. 10 Hindernisse = Sieg.', create: () => new Jump() },
 ];

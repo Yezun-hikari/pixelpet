@@ -1032,6 +1032,8 @@ export const HEART_EMPTY: Sprite = ['.##.##.', '#..#..#', '#.....#', '.#...#.', 
 export const HEART_SMALL: Sprite = ['#.#', '###', '.#.'];
 export const NOTE: Sprite = ['..###', '..#.#', '..#..', '###..', '###..'];
 export const STAR: Sprite = ['..#..', '..#..', '#####', '.###.', '.#.#.'];
+/** Spiky ball (Sterne: do not catch); solid, unlike the airy STAR / TWINKLE. */
+export const SPIKE: Sprite = ['#.#.#', '.###.', '#####', '.###.', '#.#.#'];
 export const SPARK: Sprite = ['..#..', '.....', '#.#.#', '.....', '..#..'];
 export const TWINKLE: Sprite = ['.#.', '###', '.#.'];
 export const ANGER: Sprite = ['.#.#.', '##.##', '.....', '##.##', '.#.#.'];
@@ -1064,7 +1066,7 @@ export const SHELL_BOTTOM: Sprite = ['..#.#.#..#..', '.#.#.#.##.#.', '#.........
 
 /** For the contact sheet / tests: every symbol by name. */
 export const MISC: Record<string, Sprite> = {
-  POOP, SICK, HEART, HEART_FULL, HEART_EMPTY, HEART_SMALL, NOTE, STAR, SPARK, TWINKLE, ANGER, DROP, SWEAT, CANE, COIN,
+  POOP, SICK, HEART, HEART_FULL, HEART_EMPTY, HEART_SMALL, NOTE, STAR, SPIKE, SPARK, TWINKLE, ANGER, DROP, SWEAT, CANE, COIN,
   Z_BIG, Z_SMALL, SYRINGE, PLASTER, BOLT, HALO, SHELL_TOP, SHELL_BOTTOM,
 };
 

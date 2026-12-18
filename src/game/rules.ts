@@ -110,7 +110,7 @@ export function gameCoins(raw: number): number {
 }
 /** Wohin? and Hoch/Tief: 2 coins per right answer (5 rounds: 0–10). */
 export const roundCoins = (right: number): number => gameCoins(right * 2);
-/** Sternenfang: 1 coin per star caught (25 s). */
+/** Sternenfang: 1 coin per star caught (endless). */
 export const starCoins = (stars: number): number => gameCoins(stars);
 /** Hüpfen (endless): 1 coin per obstacle passed. */
 export const jumpCoins = (score: number): number => gameCoins(score);

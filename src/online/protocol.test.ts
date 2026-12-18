@@ -114,16 +114,17 @@ describe('protocol: messages', () => {
   });
 
   it('Hüpfen only with devices that run its new rules; the other games also with older ones', () => {
-    expect(DUEL_VERSION).toBe(2);
+    expect(DUEL_VERSION).toBe(3);
     expect(GAME_SINCE.huepfen).toBe(DUEL_VERSION);
     expect(duelFits('huepfen', 1)).toBe(false);
-    expect(duelFits('huepfen', 2)).toBe(true);
+    expect(duelFits('huepfen', 2)).toBe(false);
+    expect(duelFits('huepfen', 3)).toBe(true);
     for (const g of ['richtung', 'hochtief', 'sterne'] as const) {
       expect(duelFits(g, 1)).toBe(true);
       expect(duelFits(g, 2)).toBe(true);
     }
     // a newer device decides itself (it answers with its version)
-    expect(duelFits('huepfen', 3)).toBe(true);
+    expect(duelFits('huepfen', 4)).toBe(true);
   });
 
   it('names the host room', () => {

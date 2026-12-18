@@ -14,10 +14,13 @@ import type { FormId } from '../game/types.ts';
 import { isGameId, MAX_PLAY_MS, MAX_ROUNDS, type GameId, type Move } from '../minigames/duel.ts';
 
 export const PROTOCOL = 1;
-/** The version of the duel rules. 2: Hüpfen is endless, with birds (B: duck); its inputs are numbered. */
-export const DUEL_VERSION = 2;
+/**
+ * The version of the duel rules. 2: Hüpfen is endless, with birds (B: duck); its inputs are numbered.
+ * 3: Hüpfen: varied gaps, double stones; stones hit a fixed-width body box (the same window for every form).
+ */
+export const DUEL_VERSION = 3;
 /** The duel version that brought a game's current rules: older devices cannot play it with this one. */
-export const GAME_SINCE: Record<GameId, number> = { richtung: 1, hochtief: 1, sterne: 1, huepfen: 2 };
+export const GAME_SINCE: Record<GameId, number> = { richtung: 1, hochtief: 1, sterne: 1, huepfen: 3 };
 /**
  * Can this device play `game` with a device of duel version `other`? Not if the other one is older than the game's
  * current rules. A newer device knows its own rules better and says no itself if they differ (answer with `dv`).

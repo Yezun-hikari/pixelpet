@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { W } from '../art/lcd.ts';
-import type { Look } from '../art/scene.ts';
+import { petSize, type Look } from '../art/scene.ts';
 import { HATS } from '../art/sprites.ts';
 import { FORM_IDS, GAME_MAX_COINS, jumpCoins } from '../game/rules.ts';
 import type { FormId } from '../game/types.ts';
 import { GAME_GROUND, GAMES, JUMP_WIN, type MiniGame } from './games.ts';
-import { AIRTIME, autoPlay, BIG_ROCKS, BIRD, Course, JUMP, JUMP_GROUND, JUMP_STEP, jumpSpeed, JumpSim, rng, ROCKS, SPEED_CAP, stonesFor, type JumpInput, type Obstacle } from './jump.ts';
+import { AIRTIME, autoPlay, BIG_ROCKS, BIRD, Course, JUMP, JUMP_GROUND, JUMP_STEP, jumpSpeed, JumpSim, pair, rng, ROCKS, SPEED_CAP, STONE_HIT_W, stonesFor, type JumpInput, type Obstacle } from './jump.ts';
 
 const FORMS = FORM_IDS.filter((f) => f !== 'egg');
 const HAT_IDS = Object.keys(HATS);
@@ -80,6 +80,39 @@ describe('Hüpfen: course', () => {
     const c = new Course(7, ['pip', 'stella']);
     const d = new Course(7, ['stella', 'pip']);
     for (let i = 0; i < 80; i++) expect(c.get(i)).toEqual(d.get(i));
+    // a fixed number of draws per obstacle: other pets change sizes, never kinds, doubles or gap kinds
+    const e = new Course(9, ['pip']);
+    const f = new Course(9, ['mampf']);
+    for (let i = 0; i < 100; i++) {
+      expect(e.get(i).kind).toBe(f.get(i).kind);
+      expect(e.get(i).s.length > 0 && e.get(i).s[0].length > 6).toBe(f.get(i).s[0].length > 6);
+    }
+  });
+
+  it('varies the gaps (short, medium, long) and puts double stones in early; each counts as one obstacle', () => {
+    const singles = new Set([...ROCKS, ...BIG_ROCKS]);
+    let withDoubles = 0;
+    for (let seed = 1; seed <= 30; seed++) {
+      const c = new Course(seed, ['pino']);
+      const tiers = new Set<number>();
+      let doubles = 0;
+      for (let i = 0; i < 30; i++) {
+        const o = c.get(i);
+        const extra = ((c.get(i + 1).at - o.at) * 1000) / jumpSpeed(i + 1) - c.gapMs(i, o.s[0].length, 0, 0);
+        const fade = Math.max(JUMP.gapMin, 1 - i / JUMP.gapFade);
+        tiers.add(JUMP.gaps.findIndex(([, lo, hi]) => extra >= lo * fade - 1e-6 && extra <= hi * fade + 1e-6));
+        if (o.kind === 'stone' && !singles.has(o.s)) {
+          doubles++;
+          expect(i).toBeGreaterThanOrEqual(JUMP.doubleAt);
+          expect(o.s[0].length).toBeGreaterThan(6);
+        }
+      }
+      expect([...tiers].sort(), `seed ${seed}`).toEqual([0, 1, 2]);
+      if (doubles) withDoubles++;
+    }
+    expect(withDoubles).toBeGreaterThanOrEqual(27);
+    // two stones side by side, bottoms in line
+    expect(pair(ROCKS[0], ROCKS[1])).toEqual(['......#..', '.##..#+#.', '#++##+++#', '#########']);
   });
 
   it('mixes stones and birds: stones first, the first bird early, about a third birds', () => {
@@ -314,16 +347,69 @@ describe('Hüpfen: pets, ducking and birds', () => {
     console.log('smallest windows:', JSON.stringify(worst));
   }, 300_000);
 
+  it('every form (seniors, hats) gets the same window to jump over a stone: stones hit a fixed body box', () => {
+    /** A course at a fixed speed (the speed does not grow when the stone reaches the pet). */
+    class Fixed extends TestCourse {
+      constructor(
+        forms: FormId[],
+        items: Obstacle[],
+        readonly v: number,
+      ) {
+        super(forms, items);
+      }
+      override speedAt(): number {
+        return this.v;
+      }
+    }
+    // brute force: a jump pressed every 2 ms; the window runs from the first to the last physics step such a jump
+    // starts at and clears the stone
+    const window = (lk: Look, s: string[], v: number): number => {
+      const base = new JumpSim(lk, new Fixed([lk.form], [stone(s, (v * 2000) / 1000)], v));
+      let lo = NaN;
+      let hi = NaN;
+      // the stone comes in at 2 s; a jump that lands before it reaches the box cannot clear it
+      const reach = 2000 + ((W - base.boxX - STONE_HIT_W) / v) * 1000;
+      for (let t = Math.floor(reach - AIRTIME - 50); base.hit === null; t += 2) {
+        base.advance(t);
+        const c = base.clone();
+        c.input('jump', t);
+        c.step1();
+        const at = c.t;
+        // back on the ground before the stone is past: it runs into it
+        while (c.hit === null && c.score === 0 && (c.landedAt ?? 0) < at) c.step1();
+        if (c.score > 0) {
+          if (Number.isNaN(lo)) lo = at;
+          else expect(at - hi, `${lk.form}: one window`).toBeLessThan(JUMP_STEP + 1);
+          hi = at;
+        }
+      }
+      return hi - lo;
+    };
+    const out: Record<string, string> = {};
+    for (const v of [jumpSpeed(0), jumpSpeed(SPEED_CAP)])
+      for (const s of [ROCKS[1], BIG_ROCKS[1]]) {
+        const ms: number[] = [];
+        for (const f of FORM_IDS)
+          for (const senior of [false, true])
+            for (const hat of [null, 'krone']) ms.push(window(look(f, senior, hat), s, v));
+        const name = `${v} px/s ${s.join('/')}`;
+        out[name] = `${Math.round(Math.min(...ms))}…${Math.round(Math.max(...ms))} ms`;
+        // within one physics step (where the stone stands at a step is rounded to whole pixels)
+        expect(Math.max(...ms) - Math.min(...ms), name).toBeLessThanOrEqual(JUMP_STEP + 1e-6);
+      }
+    console.log('stone windows:', JSON.stringify(out));
+  }, 300_000);
+
   it('a perfect player clears every pair of obstacles at the smallest gap (all forms, all kinds, slow to fast)', () => {
     for (const f of FORMS)
       for (const level of [0, 5, 20, 60, SPEED_CAP]) {
         const set = stonesFor([f]);
-        const kinds: Obstacle[] = [...set.map((s) => stone(s)), bird()];
+        const kinds: Obstacle[] = [...set.map((s) => stone(s)), ...set.map((s) => stone(pair(s, set.at(-1)!))), bird()];
         for (const a of kinds)
           for (const b of kinds) {
             const course = new TestCourse([f], [], level);
             // the gap the course leaves after `a` at its smallest (random part 0)
-            const gap = (jumpSpeed(level + 1) * course.gapMs(level, a.s[0].length, 0)) / 1000;
+            const gap = (jumpSpeed(level + 1) * course.gapMs(level, a.s[0].length, 0, 0)) / 1000;
             const tc = new TestCourse([f], [{ ...a, at: 0 }, { ...b, at: gap }], level);
             const sim = new JumpSim(look(f), tc);
             let ok = false;
@@ -340,17 +426,22 @@ describe('Hüpfen: pets, ducking and birds', () => {
       }
   }, 120_000);
 
-  it('a perfect player runs a whole long course with every form (the course never asks the impossible)', () => {
-    for (const f of FORMS)
-      for (const seed of [11, 12]) {
-        const sim = new JumpSim(look(f, seed === 12, seed === 12 ? 'zylinder' : null), new Course(seed, [f]));
-        while (sim.hit === null && sim.score < 120) {
-          autoPlay(sim);
-          sim.step1();
-        }
-        expect(sim.hit, `${f} seed ${seed} at ${sim.score} (${sim.hitKind})`).toBeNull();
-      }
-  }, 120_000);
+  it('a perfect player runs 150 obstacles of every course (all forms, seniors, hats; solo and the widest with the narrowest)', () => {
+    const wide = FORMS.reduce((a, b) => (petSize(b).w > petSize(a).w ? b : a));
+    const narrow = FORMS.reduce((a, b) => (petSize(b).w < petSize(a).w ? b : a));
+    const courses: [FormId, FormId[]][] = [...FORMS.map((f): [FormId, FormId[]] => [f, [f]]), [wide, [wide, narrow]], [narrow, [wide, narrow]]];
+    for (const [f, forms] of courses)
+      for (const senior of [false, true])
+        for (const hat of [null, ...HAT_IDS])
+          for (const seed of [11, 12, 13]) {
+            const sim = new JumpSim(look(f, senior, hat), new Course(seed, forms));
+            while (sim.hit === null && sim.score < 150) {
+              autoPlay(sim);
+              sim.step1();
+            }
+            expect(sim.hit, `${f} on ${forms}/${senior}/${hat} seed ${seed} at ${sim.score} (${sim.hitKind})`).toBeNull();
+          }
+  }, 300_000);
 
   it('a human-like player (±90 ms noise, 60 ms latency) gets past 10 obstacles almost always', () => {
     const rates: Record<string, string> = {};

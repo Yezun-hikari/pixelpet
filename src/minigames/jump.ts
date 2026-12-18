@@ -4,8 +4,9 @@
  * An endless course of obstacles: stones on the ground (A: jump over them) and birds at head height (B: duck under
  * them, as long as B is held; small pets meet a flock reaching up to where a jump takes them, so only ducking helps).
  * A seed fully defines the course; the running speed grows with every obstacle, so a run
- * ends sooner or later. Fixed-step physics and pixel-exact collisions: an obstacle only counts when one of its pixels
- * touches a pixel of the pet (with its hat) as it is drawn at that moment.
+ * ends sooner or later. Fixed-step physics. Birds collide pixel-exact: one of their pixels on a pixel of the pet (with
+ * its hat) as it is drawn at that moment. Stones collide with a fixed-width body box (STONE_HIT_W) around the pet's
+ * centre, so every form gets the same window to jump over a stone.
  */
 import { W } from '../art/lcd.ts';
 import { petSize, type Look } from '../art/scene.ts';
@@ -75,10 +76,35 @@ export function flock(n: number): [Sprite, Sprite] {
  * - speed0 / ramp: running speed at the start and its growth per obstacle (up to SPEED_CAP obstacles)
  * - buffer: a jump pressed up to this long before landing jumps right on landing
  * - rest: the least time on the ground between two obstacles (plus the time the pet needs to pass one)
+ * - gaps: short, medium and long gaps after an obstacle: [chance, least, most extra time]; the extra shrinks with
+ *   every obstacle down to the share `gapMin` after `gapFade` obstacles
  * - duck: a short tap on B ducks at least this long (holding B ducks as long as it is held)
  * - birdAt: the first obstacle that is a bird; after it each obstacle is a bird with the chance `birds`
+ * - doubleAt: the first obstacle that may be a double stone (two stones side by side, one jump); a stone from there
+ *   on is one with the chance `doubles`
  */
-export const JUMP = { v: 50, g: 80, speed0: 38, ramp: 0.8, buffer: 150, rest: 400, duck: 200, birdAt: 2, birds: 0.35 };
+export const JUMP = {
+  v: 50,
+  g: 80,
+  speed0: 38,
+  ramp: 0.8,
+  buffer: 150,
+  rest: 100,
+  gaps: [
+    [0.35, 0, 150],
+    [0.45, 250, 500],
+    [0.2, 650, 1100],
+  ] as const,
+  gapFade: 80,
+  gapMin: 0.5,
+  duck: 200,
+  birdAt: 2,
+  birds: 0.35,
+  doubleAt: 4,
+  doubles: 0.25,
+};
+/** Width (px) of the box stones hit, centred on the pet (the narrowest pet): wide pets would get a shorter window. */
+export const STONE_HIT_W = 12;
 /** The speed stops growing after this many obstacles (198 px/s: still less than 1 px per physics step). */
 export const SPEED_CAP = 200;
 /** Fixed physics step: the game plays the same at any frame rate. */
@@ -107,6 +133,20 @@ export const stonesFor = (forms: FormId[]): Sprite[] => (forms.some((f) => petSi
 /** An obstacle counts as having reached the pet once it is this far into the screen. */
 const REACH = W - 12;
 
+const pairs = new Map<string, Sprite>();
+/** Two stones side by side (bottoms in line): a double stone, cleared with one jump. */
+export function pair(a: Sprite, b: Sprite): Sprite {
+  const key = `${a.join('/')}|${b.join('/')}`;
+  let p = pairs.get(key);
+  if (!p) {
+    const h = Math.max(a.length, b.length);
+    const pad = (s: Sprite, y: number) => s[y - h + s.length] ?? '.'.repeat(s[0].length);
+    p = Array.from({ length: h }, (_, y) => pad(a, y) + pad(b, y));
+    pairs.set(key, p);
+  }
+  return p;
+}
+
 export type ObstacleKind = 'stone' | 'bird';
 
 export interface Obstacle {
@@ -120,7 +160,8 @@ export interface Obstacle {
 /**
  * The course: an endless row of obstacles, made on demand from the seed (the same for both players of a duel).
  * The spacing follows from the running speed, the air time and the widest of the pets: there is always time to land
- * (or stand up) before the next obstacle. Stones are the big ones as soon as one of the pets is big.
+ * (or stand up) before the next obstacle, also after a short gap. Stones are the big ones as soon as one of the pets
+ * is big.
  */
 export class Course {
   private readonly list: Obstacle[] = [];
@@ -151,22 +192,31 @@ export class Course {
     return this.list;
   }
 
-  /** Time (ms) from obstacle `i` coming in until obstacle `i + 1` comes in: air time, rest, passing, a random extra. */
-  gapMs(i: number, width: number, r: number): number {
+  /**
+   * Time (ms) from obstacle `i` coming in until obstacle `i + 1` comes in: air time, rest, passing and an extra from
+   * the gap kind `tier` (0 short, 1 medium, 2 long) with `r` (0 … 1) inside its range.
+   */
+  gapMs(i: number, width: number, tier: number, r: number): number {
     const pass = ((this.wide + Math.max(6, width + 2)) / jumpSpeed(i + 1)) * 1000;
-    return AIRTIME + JUMP.rest + pass + r * Math.max(250, 1100 - i * 40);
+    const [, lo, hi] = JUMP.gaps[tier];
+    return AIRTIME + JUMP.rest + pass + (lo + r * (hi - lo)) * Math.max(JUMP.gapMin, 1 - i / JUMP.gapFade);
   }
 
   private make(): void {
     const i = this.list.length;
-    // always three draws per obstacle, in this order: the course only depends on the seed
+    // always six draws per obstacle, in this order: the course only depends on the seed
     const kindRoll = this.r();
     const look = this.r();
+    const look2 = this.r();
+    const double = this.r();
+    const tierRoll = this.r();
     const gap = this.r();
     const kind: ObstacleKind = i < JUMP.birdAt ? 'stone' : i === JUMP.birdAt || kindRoll < JUMP.birds ? 'bird' : 'stone';
-    const s = kind === 'bird' ? BIRD[0] : this.set[Math.floor(look * this.set.length)];
+    const rock = (x: number) => this.set[Math.floor(x * this.set.length)];
+    const s = kind === 'bird' ? BIRD[0] : i >= JUMP.doubleAt && double < JUMP.doubles ? pair(rock(look), rock(look2)) : rock(look);
+    const tier = tierRoll < JUMP.gaps[0][0] ? 0 : tierRoll < JUMP.gaps[0][0] + JUMP.gaps[1][0] ? 1 : 2;
     this.list.push({ kind, at: this.d, s });
-    this.d += (jumpSpeed(i + 1) * this.gapMs(i, s[0].length, gap)) / 1000;
+    this.d += (jumpSpeed(i + 1) * this.gapMs(i, s[0].length, tier, gap)) / 1000;
   }
 
   /** How many obstacles have reached the pet after `dist` px (the speed grows with them; the same for everyone). */
@@ -343,6 +393,10 @@ export class JumpSim {
   get petY(): number {
     return GROUND - Math.round(this.y) - this.h + 1;
   }
+  /** Left edge of the box stones hit (STONE_HIT_W wide, the same around `px` for every form). */
+  get boxX(): number {
+    return Math.round(this.px - STONE_HIT_W / 2);
+  }
 
   /** Where an obstacle is drawn (left edge) and which picture it shows right now. */
   xOf(o: Obstacle): number {
@@ -417,8 +471,7 @@ export class JumpSim {
       this.obs.push({ i: this.next, o: this.course.get(this.next), passed: false });
       this.next++;
     }
-    this.obs = this.obs.filter((s) => this.xOf(s.o) > -10);
-    const x0 = this.petX;
+    this.obs = this.obs.filter((s) => this.xOf(s.o) + s.o.s[0].length > -10);
     for (const s of this.obs) {
       if (this.touches(s.o)) {
         this.hitFrame = this.frame === 'duck' ? 'duck' : 'sad';
@@ -426,17 +479,28 @@ export class JumpSim {
         this.hitKind = s.o.kind;
         return;
       }
-      if (!s.passed && Math.round(this.xOf(s.o)) + s.o.s[0].length <= x0) {
+      // passed once fully left of what it can hit (stones: the box, birds: the pet): it can never hit after that
+      if (!s.passed && Math.round(this.xOf(s.o)) + s.o.s[0].length <= (s.o.kind === 'stone' ? this.boxX : this.petX)) {
         s.passed = true;
         this.score++;
       }
     }
   }
 
-  /** Pixel-exact: does a pixel of the obstacle (as drawn now) lie on a pixel of the pet (as drawn now)? */
+  /**
+   * Birds pixel-exact: does a pixel of the bird (as drawn now) lie on a pixel of the pet (as drawn now)? Stones: does
+   * a stone pixel lie in the body box (STONE_HIT_W wide from boxX, rows from the pet's top to its bottom as drawn now)?
+   */
   touches(o: Obstacle): boolean {
     const m = figureMask(this.form, this.frame, this.senior, this.hat);
     const s = this.spriteOf(o);
+    if (o.kind === 'stone') {
+      const bx = this.boxX;
+      const top = this.petY + m.y0;
+      const sx = Math.round(this.xOf(o));
+      const sy = this.yOf(o);
+      return cellsOf(s).some(([cx, cy]) => sx + cx >= bx && sx + cx < bx + STONE_HIT_W && sy + cy >= top && sy + cy < top + m.h);
+    }
     const px = this.petX + m.x0;
     const py = this.petY + m.y0;
     const sx = Math.round(this.xOf(o));

@@ -242,7 +242,7 @@ describe('screens', () => {
       let t = 0;
       game.press('a', true, t);
       game.press('a', false, t);
-      for (; t < 60_000 && !game.result; t += 50) {
+      for (; t < 600_000 && !game.result; t += 50) {
         game.frame(lcd, t, look);
         if (t % 1000 === 0) {
           game.press('b', true, t);
