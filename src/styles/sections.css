@@ -1314,13 +1314,13 @@ button.slot-art:active canvas {
 .panel[data-view='mehr'] {
   --sheet: transparent;
 }
-[data-view='mehr'] .view-head {
+.panel[data-view='mehr'] .view-head {
   /* (no paper behind it: it scrolls away with the stack) */
   position: static;
   color: var(--room-fg, var(--ink));
   background: none;
 }
-[data-view='mehr'] .panel-body {
+.panel[data-view='mehr'] .panel-body {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
@@ -1434,7 +1434,7 @@ button.slot-art:active canvas {
 .spine:focus-visible {
   outline-offset: -5px;
 }
-[data-view='mehr'] .note {
+.panel[data-view='mehr'] .note {
   order: -1;
   margin: 0 16px 14px;
 }

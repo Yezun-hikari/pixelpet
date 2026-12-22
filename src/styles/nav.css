@@ -365,7 +365,7 @@
 }
 /* day or night spreads from the lamp (time.ts) */
 :root[data-change='lamp']::view-transition-new(root) {
-  animation: lamp-light 0.5s cubic-bezier(0.45, 0.1, 0.5, 1) both;
+  animation: lamp-light 0.45s cubic-bezier(0.3, 0.3, 0.6, 0.95) both;
 }
 @keyframes lamp-light {
   from {
