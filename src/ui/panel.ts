@@ -4,6 +4,7 @@ import type { Look } from '../art/scene.ts';
 import { PETS } from '../art/sprites.ts';
 import * as A from '../game/actions.ts';
 import {
+  ACHIEVEMENT,
   ACHIEVEMENTS,
   CALL_GRACE,
   CALL_REPEAT,
@@ -51,12 +52,16 @@ import { accountUrl, errorMessage, loginUrl, readSession, statusHint } from '../
 import { STICKERS, type AddFriendResult, type Board, type FriendRequest, type Profile, type Proposal } from '../online/social.ts';
 import { closeUp, miniLcd } from './device.ts';
 import { confirmDialog } from './dialogs.ts';
-import { waitingText } from './nav.ts';
+import { newsText, waitingText } from './nav.ts';
 import { button, formatAge, formatTime, h, keyboardInput, modal, toast } from './dom.ts';
 import { coinMark, icon, type IconName } from './icons.ts';
+import { keyDemo } from './keydemo.ts';
+import { calm, play, toss } from './motion.ts';
+import { see, seeAll, unseen, type SeenKind } from './seen.ts';
 import { getShell, onShell, setShell, SHELLS } from './shell.ts';
 import { setSound } from './sound.ts';
-import { goods, patch, petShape, petSticker, poster } from './stickers.ts';
+import { emptyMotif, goods, patch, petShape, petSticker, poster, type EmptyMotif } from './stickers.ts';
+import { getTime, getTimeChoice, onTime, setTime, type TimeChoice } from './time.ts';
 import { lookOf, moodOf, type Visits } from './visit.ts';
 import { PRESENCE_REFRESH_MS } from '../online/presence.ts';
 
@@ -111,6 +116,26 @@ const PROGRESS: Record<string, (g: Game) => [number, number]> = {
   treue7: (g) => [g.bonusStreak, 7],
 };
 
+/** What a line of the diary is about, by its wording (the log only stores text). First match wins; none: no picture. */
+const DIARY_ICON: [RegExp, IconName][] = [
+  [/^Erfolg:/, 'star'],
+  [/^Pflegefehler/, 'alert'],
+  [/geheiratet|Heiratsantrag|^Ein Ei von/, 'ring'],
+  [/schenkt dir/, 'gift'],
+  [/vorbeigeschaut/, 'freunde'],
+  [/krank/, 'medicine'],
+  [/gesund/, 'heart'],
+  [/Tagesstätte/, 'pause'],
+  [/Sternen/, 'star'],
+  [/benommen|beruhigt/, 'discipline'],
+  [/heißt jetzt/, 'tagebuch'],
+  [/Ei!|geschlüpft|ist jetzt|erwachsen/, 'geraet'],
+  [/gegessen/, 'feed'],
+];
+
+/** How long a button says "Gekauft" or "Gespeichert" before it is itself again. */
+const DONE_MS = 1300;
+
 export class Panel {
   readonly el: HTMLElement;
   private readonly body: HTMLElement;
@@ -124,6 +149,7 @@ export class Panel {
   private readonly sub: HTMLElement;
   private readonly headCoins: HTMLElement;
   private readonly headMini: ReturnType<typeof closeUp>;
+  private readonly head: HTMLElement;
   private readonly back: HTMLButtonElement;
   /** Room in the view header for the page (phones: the account chip, as the top bar is hidden on subpages). */
   readonly headTools = h('span', { class: 'view-extra' });
@@ -137,6 +163,21 @@ export class Panel {
   private requestsSeq = 0;
   /** Live visits (set by the page): online status of friends, going over to them. */
   visits: Visits | null = null;
+  /** New stickers and patches nobody has looked at yet (for the badges; also in the tab bar, see nav.ts). */
+  news: Record<SeenKind, number> = { lexikon: 0, erfolge: 0 };
+  onNews: (() => void) | null = null;
+  /** Whose list of seen things counts: '' = this browser's pet, null = not known yet (the account is being checked). */
+  private seenOwner: string | null = null;
+  /** Marked "Neu" as long as the section stays open, and those of them that still have to be stuck in. */
+  private readonly fresh = new Set<string>();
+  private readonly unstuck = new Set<string>();
+  /** Bought a moment ago: its button says so. */
+  private bought: string | null = null;
+  private boughtTimer = 0;
+  /** Tried to buy without enough coins: its note gets louder. */
+  private poor: string | null = null;
+  /** The sheet that is being swapped out (decoration, see lift). */
+  private ghost: HTMLElement | null = null;
 
   constructor(private readonly app: App) {
     const list = h('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Bereiche' });
@@ -153,7 +194,7 @@ export class Panel {
     list.addEventListener('keydown', (e) => {
       const ids = TABS.map(([id]) => id);
       const i = Math.max(0, ids.indexOf(this.view as Tab));
-            const to: Record<string, number> = {
+      const to: Record<string, number> = {
         ArrowRight: (i + 1) % ids.length,
         ArrowLeft: (i - 1 + ids.length) % ids.length,
         Home: 0,
@@ -173,7 +214,7 @@ export class Panel {
     this.sub = h('p', { class: 'view-sub' });
     this.headCoins = h('span', { class: 'view-coins' });
     this.back = button(h('span', { class: 'btn-in' }, icon('back'), h('span', { class: 'view-back-label', text: 'Mehr' })), () => this.go('mehr'), { class: 'btn small ghost view-back', 'aria-label': 'Zurück zu „Mehr“' });
-    const head = h(
+    this.head = h(
       'header',
       { class: 'view-head' },
       this.back,
@@ -183,7 +224,7 @@ export class Panel {
     );
 
     this.body = h('div', { class: 'panel-body', id: 'panel-body', role: 'tabpanel', tabindex: -1, 'aria-labelledby': 'view-title' });
-    this.el = h('section', { class: 'panel', 'aria-labelledby': 'view-title' }, list, head, this.body);
+    this.el = h('section', { class: 'panel', 'aria-labelledby': 'view-title' }, list, this.head, this.body);
     let requests = '';
     const accountKey = () => `${app.online.status}:${app.online.userId ?? ''}`;
     let account = accountKey();
@@ -200,6 +241,7 @@ export class Panel {
       if (accountKey() !== account) {
         account = accountKey();
         if (ONLINE_VIEWS.includes(this.view)) again = true;
+        this.findOwner();
       }
       // new or answered friend requests: refresh "Freunde"
       if (app.requestsKey !== requests) {
@@ -207,11 +249,12 @@ export class Panel {
         if (this.view === 'freunde') again = true;
       }
       if (again && !typing()) this.render();
+      this.countNews();
     });
-    onShell(() => {
-      if (this.view === 'optionen') this.render();
-    });
+    onShell((id) => markRadio(this.body, 'data-shell', id));
+    onTime(() => this.paintTime());
     this.show('laden');
+    this.findOwner();
   }
 
   /** Open a view through the page navigation (URL hash), or directly without one. */
@@ -247,7 +290,9 @@ export class Panel {
 
   private paintHead(): void {
     const g = this.app.g;
-    this.headCoins.textContent = g.coins.toLocaleString('de-DE');
+    const coins = g.coins.toLocaleString('de-DE');
+    if (this.headCoins.textContent && this.headCoins.textContent !== coins) play(this.headCoins, 'tick', 300);
+    this.headCoins.textContent = coins;
     this.headCoins.parentElement!.setAttribute('aria-label', `${g.coins} Münzen`);
     const t = this.tryOn;
     // only the try-on needs a second line (what the pet wears is on its picture)
@@ -259,11 +304,15 @@ export class Panel {
     this.headMini.canvas.setAttribute('aria-label', label);
   }
 
-  /** A dot on "Freunde" while marriage proposals or friend requests wait. */
+  /** A number on "Freunde" while marriage proposals or friend requests wait. */
   private badge(): void {
     const n = this.app.pending;
     this.el.dataset.proposals = String(n);
-    const b = this.tabs.get('freunde')!;
+    this.tabBadge('freunde', n, waitingText(this.app.proposals.length, this.app.friendRequests.length));
+  }
+
+  private tabBadge(id: Tab, n: number, text: string): void {
+    const b = this.tabs.get(id)!;
     let dot = b.querySelector<HTMLElement>('.tab-badge');
     if (!n) {
       dot?.remove();
@@ -275,13 +324,78 @@ export class Panel {
       b.append(dot);
     }
     dot.textContent = String(n);
-    b.setAttribute('aria-description', waitingText(this.app.proposals.length, this.app.friendRequests.length));
+    b.setAttribute('aria-description', text);
   }
 
-  show(view: View): void {
+  // ---------- new stickers and patches ----------
+
+  /** Whose pet is played is only certain once the account was checked: nothing is "new" before. */
+  private findOwner(): void {
+    this.seenOwner = null;
+    void this.app.sync.settled().then(() => {
+      const { status, userId } = this.app.online;
+      this.seenOwner = status === 'active' ? (userId ?? '') : '';
+      if (this.view === 'lexikon' || this.view === 'erfolge') this.render();
+      this.countNews();
+    });
+  }
+
+  private countNews(): void {
+    if (this.seenOwner === null || this.app.sync.switchingAccount) return;
+    const { lexikon, erfolge } = unseen(this.seenOwner, this.app.g);
+    if (lexikon.length === this.news.lexikon && erfolge.length === this.news.erfolge) return;
+    this.news = { lexikon: lexikon.length, erfolge: erfolge.length };
+    this.tabBadge('lexikon', lexikon.length, newsText(lexikon.length, 0));
+    this.tabBadge('erfolge', erfolge.length, newsText(0, erfolge.length));
+    this.onNews?.();
+  }
+
+  /** The album or the patches are looked at: what is new there is marked, stuck in once, and counts as seen. */
+  private lookAt(kind: SeenKind): void {
+    if (this.seenOwner === null || this.app.sync.switchingAccount) return;
+    const ids = unseen(this.seenOwner, this.app.g)[kind];
+    for (const id of ids) {
+      this.fresh.add(id);
+      this.unstuck.add(id);
+    }
+    see(this.seenOwner, kind, ids);
+  }
+
+  /** Each new one is stuck in when it comes into sight for the first time. */
+  private stickIn(): void {
+    if (calm()) this.unstuck.clear();
+    if (!this.unstuck.size) return;
+    let n = 0;
+    const io = new IntersectionObserver(
+      (seen) => {
+        for (const { isIntersecting, target } of seen) {
+          if (!isIntersecting) continue;
+          io.unobserve(target);
+          this.unstuck.delete((target as HTMLElement).dataset.new!);
+          (target as HTMLElement).style.setProperty('--turn', String(n++));
+          play(target, 'stick', 900 + n * 120);
+        }
+      },
+      { threshold: 0.6 },
+    );
+    for (const el of this.body.querySelectorAll<HTMLElement>('[data-new]')) if (this.unstuck.has(el.dataset.new!)) io.observe(el);
+    this.stops.push(() => io.disconnect());
+  }
+
+  // ---------- changing sections ----------
+
+  /** `move`: the sheets are swapped visibly. `place`: what the page changes around the panel, once the old sheet is measured. */
+  show(view: View, { move = false, place }: { move?: boolean; place?: () => void } = {}): void {
     const changed = view !== this.view;
+    const swap = changed && move ? this.lift(view) : null;
+    place?.();
     this.view = view;
-    if (changed) this.setTry(null);
+    if (changed) {
+      this.setTry(null);
+      this.poor = this.bought = null;
+      this.fresh.clear();
+      this.unstuck.clear();
+    }
     const tabbed = this.tabs.has(view as Tab);
     for (const [id, b] of this.tabs) {
       b.setAttribute('aria-selected', String(id === view));
@@ -296,6 +410,59 @@ export class Panel {
     this.render();
     // a new view starts at its top (on phones the panel itself scrolls, on wide screens its page)
     if (changed) this.el.scrollTop = this.body.scrollTop = 0;
+    this.countNews();
+    swap?.();
+  }
+
+  /**
+   * Swapping the sheets: the new one is complete and usable at once and slides the last bit into place, over the old
+   * one – from the side it lies on, or from below when it is opened from the device or the "Mehr" list. On the way
+   * back the old sheet sinks and uncovers what was there. Returns the second half, to run once the new view is shown.
+   */
+  private lift(to: View): (() => void) | null {
+    this.ghost?.remove();
+    if (calm() || document.hidden) return null;
+    const wide = document.documentElement.dataset.layout === 'wide';
+    const from = this.view;
+    const inMore = (v: View) => MORE.some((m) => m.id === v);
+    const down = !wide && (to === 'geraet' || (to === 'mehr' && inMore(from)));
+    const up = !wide && (from === 'geraet' || (from === 'mehr' && inMore(to)));
+    const order: View[] = wide ? TABS.map(([id]) => id) : ['laden', 'schrank', 'freunde', 'mehr'];
+    const rank = (v: View) => order.indexOf(!wide && inMore(v) ? 'mehr' : v);
+    const side = rank(to) < rank(from) ? -1 : 1;
+
+    const top = (wide ? this.head : this.el).getBoundingClientRect();
+    let old: HTMLElement | null = null;
+    if (top.width) {
+      const scroll = [this.el.scrollTop, this.body.scrollTop];
+      const head = this.head.cloneNode(true) as HTMLElement;
+      const pics = this.head.querySelectorAll('canvas');
+      head.querySelectorAll('canvas').forEach((c, i) => pics[i].width && c.getContext('2d')!.drawImage(pics[i], 0, 0));
+      const body = this.body.cloneNode(false) as HTMLElement;
+      const sheet = this.el.cloneNode(false) as HTMLElement;
+      for (const el of [sheet, body, head, ...head.querySelectorAll('[id]')]) el.removeAttribute('id');
+      // the old content itself moves over: it is about to be thrown away anyway
+      body.append(...this.body.childNodes);
+      sheet.append(head, body);
+      // (on phones the device view hides every panel)
+      sheet.style.display = 'flex';
+      old = h('div', { class: 'sheet-ghost', 'aria-hidden': 'true', inert: true, style: `left:${top.left}px;top:${top.top}px;width:${top.width}px;height:${this.el.getBoundingClientRect().bottom - top.top}px` }, sheet);
+      if (down) this.el.after(old);
+      else this.el.before(old);
+      [sheet.scrollTop, body.scrollTop] = scroll;
+      this.ghost = old;
+    }
+    return () => {
+      const done = () => old?.remove();
+      const slide = (el: Element, a: string, b: string, easing: string) => el.animate([{ transform: a }, { transform: b }], { duration: 260, easing }).finished.then(done, done);
+      if (down) {
+        if (old) void slide(old.firstElementChild!, 'none', 'translateY(100%)', 'cubic-bezier(0.5, 0, 0.9, 0.6)');
+        return;
+      }
+      const start = up ? 'translateY(110px)' : `translateX(${side * (wide ? 48 : 90)}px)`;
+      for (const el of wide ? [this.head, this.body] : [this.el]) void slide(el, start, 'none', 'cubic-bezier(0.2, 0.7, 0.2, 1)');
+      if (wide) play(this.tabs.get(to as Tab)!, 'rise', 320);
+    };
   }
 
   render(): void {
@@ -305,10 +472,12 @@ export class Panel {
     this.stops.forEach((s) => s());
     this.stops = [];
     this.req++;
+    if (this.view === 'lexikon' || this.view === 'erfolge') this.lookAt(this.view);
     const nodes = this[this.view]();
     this.body.replaceChildren(...nodes);
     this.body.dataset.tab = this.view;
     if (focusKey) this.body.querySelector<HTMLElement>(`[data-focus="${CSS.escape(focusKey)}"]`)?.focus();
+    this.stickIn();
   }
 
   // ---------- navigation views ----------
@@ -333,6 +502,8 @@ export class Panel {
         { class: 'spines' },
         ...MORE.map(({ id, lead }) => {
           const a = h('a', { class: `spine s-${id}`, href: `#${id}`, 'data-focus': `more-${id}` }, h('span', { class: 'spine-name', text: VIEW_TITLE[id] }), h('span', { class: 'spine-lead', text: lead }));
+          const news = id === 'lexikon' || id === 'erfolge' ? this.news[id] : 0;
+          if (news) a.lastElementChild!.replaceWith(h('span', { class: 'spine-new', text: `${news} neu` }));
           a.addEventListener('click', (e) => {
             e.preventDefault();
             this.go(id);
@@ -379,12 +550,11 @@ export class Panel {
     const add = (id: string, title: string, ...body: (Node | null)[]) => sections.push({ id, title, body: body.filter((b): b is Node => !!b) });
     const list = (...items: (string | [string, string])[]) =>
       h('ul', { class: 'help-list' }, ...items.map((it) => (typeof it === 'string' ? h('li', { text: it }) : h('li', {}, h('strong', { text: `${it[0]} ` }), it[1]))));
-    const key = (k: string, text: string) => h('li', {}, h('span', { class: 'howto-key', text: k }), h('span', { text }));
 
     add(
       'tasten',
       'Die Tasten',
-      h('ul', { class: 'howto' }, key('A', 'wählt das nächste Symbol, im Menü den nächsten Eintrag'), key('B', 'bestätigt (OK)'), key('C', 'geht zurück – ohne Auswahl zeigt es die Uhr')),
+      keyDemo(this.headLook()),
       h('p', { class: 'small muted', text: 'Symbole und Menüzeilen kannst du auch direkt antippen. Mit der Tastatur: 1 oder ← für A, 2, → oder Enter für B, 3 oder Esc für C.' }),
     );
 
@@ -527,15 +697,22 @@ export class Panel {
     out.push(folds);
     for (const sec of sections) {
       const title = h('h3', { id: `hilfe-${sec.id}`, tabindex: -1, text: sec.title });
-      const b = button(sec.title, () => {
-        title.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-        title.classList.toggle('no-ring', !keyboardInput());
-        title.focus({ preventScroll: true });
-      }, { class: 'toc-link', 'data-focus': `toc-${sec.id}` });
+      const b = button(sec.title, () => this.openTopic(sec.id), { class: 'toc-link', 'data-focus': `toc-${sec.id}` });
       toc.append(b);
       folds.append(h('section', { class: 'help-sec', 'aria-labelledby': `hilfe-${sec.id}` }, title, ...sec.body));
     }
     return out;
+  }
+
+  /** Scrolls to a topic of the how-to and moves the focus to its heading (opens the how-to first if needed). */
+  private openTopic(id: string): void {
+    const there = this.view === 'hilfe';
+    if (!there) this.go('hilfe');
+    const title = this.body.querySelector<HTMLElement>(`#hilfe-${id}`);
+    if (!title) return;
+    title.scrollIntoView({ block: 'start', behavior: calm() || !there ? 'auto' : 'smooth' });
+    title.classList.toggle('no-ring', !keyboardInput());
+    title.focus({ preventScroll: true });
   }
 
   // ---------- local ----------
@@ -566,15 +743,17 @@ export class Panel {
       const art = wearable
         ? h('button', { type: 'button', class: `item-art ${kind} try`, 'aria-label': `${item.name} anprobieren`, 'aria-pressed': String(trying), 'data-focus': `try-art-${item.id}` }, pic)
         : h('div', { class: `item-art ${kind}` }, pic);
-      if (wearable) art.addEventListener('click', () => this.tryItem(kind, item.id));
+      if (wearable) art.addEventListener('click', () => this.tryItem(kind, trying ? null : item.id));
       let foot: Node[];
       if (!owned) {
+        const done = this.bought === item.id;
         foot = [
-          button('Kaufen', () => this.buy(item.id), {
-            class: 'btn primary',
-            disabled: missing > 0,
+          // not enough coins: off, but it still answers (and keeps the focus)
+          button(done ? 'Gekauft' : 'Kaufen', () => (missing > 0 ? this.tooPoor(item) : this.buy(item.id)), {
+            class: `btn primary buy${done ? ' done' : ''}`,
+            'aria-disabled': missing > 0 ? 'true' : undefined,
+            'aria-describedby': missing > 0 ? `missing-${item.id}` : undefined,
             'aria-label': `${item.name} kaufen für ${item.price} Münzen`,
-            title: missing > 0 ? `Dir fehlen noch ${missing} Münzen` : undefined,
             'data-focus': `buy-${item.id}`,
           }),
         ];
@@ -591,18 +770,21 @@ export class Panel {
             'data-focus': `try-${item.id}`,
           }),
         );
-      const state = worn ? 'Trägt dein Haustier gerade.' : owned ? (kind === 'toy' ? 'Gehört dir. Im Menü „Spielen“.' : 'Gehört dir.') : count ? `${count} im Vorrat.` : '';
+      const state = worn ? 'Trägt dein Haustier gerade.' : owned ? (kind === 'toy' ? 'Gehört dir. Im Menü „Spielen“.' : 'Gehört dir.') : '';
       grid.append(
         h(
           'article',
-          { class: `item${owned ? ' is-owned' : ''}${trying ? ' is-trying' : ''}` },
+          { class: `item${owned ? ' is-owned' : ''}${trying ? ' is-trying' : ''}`, 'data-item': item.id, tabindex: -1 },
           art,
-          h('div', { class: 'plank' }, owned ? h('span', { class: 'tag sold', text: 'Gekauft' }) : price(item.price)),
+          h('div', { class: 'plank' }, owned ? h('span', { class: 'tag sold', text: 'Gekauft' }) : price(item.price), trying ? h('span', { class: 'tag trying', text: 'Anprobe' }) : null),
           h('h3', { text: item.name }),
           h('p', { class: 'item-desc', text: item.desc.replace(/^Spielzeug: /, '') }),
           kind === 'food' ? foodFacts(item) : null,
           state ? h('p', { class: 'item-state', text: state }) : null,
-          missing > 0 && !owned ? h('p', { class: 'item-state', text: `Dir fehlen noch ${missing} Münzen.` }) : null,
+          count ? h('p', { class: 'item-state' }, h('span', { class: 'stock-now', text: String(count) }), ' im Vorrat.') : null,
+          missing > 0 && !owned
+            ? h('p', { class: `item-state missing${this.poor === item.id ? ' loud' : ''}`, id: `missing-${item.id}`, text: `Dir ${missingText(missing)}.${this.poor === item.id ? ' Beim Spielen gibt es welche.' : ''}` })
+            : null,
           foot.length ? h('div', { class: 'item-foot' }, ...foot) : null,
         ),
       );
@@ -633,6 +815,46 @@ export class Panel {
     this.paintHead();
     this.headMini.refresh();
     this.render();
+    play(this.headMini.el, 'hop', 400);
+  }
+
+  /** Not enough coins: the button shakes its head, the note says how many are missing. */
+  private tooPoor(item: Item): void {
+    const missing = item.price - this.app.g.coins;
+    this.poor = item.id;
+    this.render();
+    const el = this.itemEl(item.id);
+    if (el) play(el.querySelector('.buy')!, 'no', 400);
+    const text = `${item.name}: Dir ${missingText(missing)}.`;
+    this.app.device.line.post(text, 'event', 'coin', { group: 'poor', merge: () => text });
+  }
+
+  private itemEl(id: string): HTMLElement | null {
+    return this.body.querySelector<HTMLElement>(`[data-item="${CSS.escape(id)}"]`);
+  }
+
+  /** Where bought things go: onto the pet (device, or the close-up on phones), everything else into the wardrobe. */
+  private homeOf(kind: ItemKind): Element {
+    if (kind === 'hat' || kind === 'bg') {
+      const lcd = this.app.device.el.querySelector('.screen-lcd')!;
+      return lcd.getClientRects().length ? lcd : this.headMini.el;
+    }
+    const tab = this.tabs.get('schrank')!;
+    return tab.getClientRects().length ? tab : (document.querySelector('.tabbar-item[data-route="schrank"] .tabbar-ico') ?? tab);
+  }
+
+  /** The bought thing flies home, the shelf is filled up again, the tag swings, the count goes up. */
+  private celebrate(item: Item): void {
+    const el = this.itemEl(item.id);
+    if (!el) return;
+    const art = el.querySelector('.item-art')!;
+    const flying = item.kind === 'bg' ? poster(item.id, 1) : goods(item.id, 4);
+    const home = this.homeOf(item.kind);
+    if (flying) void toss(flying, art, home, { size: item.kind === 'bg' ? 64 : 44, ms: 520 }).then(() => play(home, 'catch', 350));
+    play(art, 'restock', 600);
+    play(el.querySelector('.tag')!, 'swing', 900);
+    const n = el.querySelector('.stock-now');
+    if (n) play(n, 'tick', 300);
   }
 
   private buy(id: string): void {
@@ -640,9 +862,24 @@ export class Panel {
     const item = ITEM[id];
     const ev = A.buy(g, id);
     const ok = !ev.some((e) => e.kind === 'refuse');
-    if (ok && this.tryOn?.id === id) this.setTry(null);
+    if (ok) {
+      if (this.tryOn?.kind === item.kind) this.setTry(null);
+      this.poor = null;
+      this.bought = id;
+      clearTimeout(this.boughtTimer);
+      this.boughtTimer = window.setTimeout(() => {
+        this.bought = null;
+        const b = this.itemEl(id)?.querySelector('.buy.done');
+        b?.classList.remove('done');
+        if (b) b.textContent = 'Kaufen';
+      }, DONE_MS);
+    }
+    const keep = this.body.contains(document.activeElement);
     this.app.act(ev);
     if (!ok) return;
+    this.celebrate(item);
+    // bought for good: its button is gone, the focus stays with the thing
+    if (keep && !this.body.contains(document.activeElement)) (this.itemEl(id)?.querySelector<HTMLElement>(`[data-focus="use-${id}"]`) ?? this.itemEl(id))?.focus({ preventScroll: true });
     const text =
       item.kind === 'food'
         ? `${item.name} gekauft – jetzt ${g.inventory[id] ?? 0} im Vorrat.`
@@ -669,7 +906,7 @@ export class Panel {
       const owned = g.owned.filter((o) => ITEM[o]?.kind === kind);
       const sec = h('section', { class: `group rail-${kind}` }, h('h3', { text: KIND_NAME[kind] }));
       if (!owned.length) {
-        sec.append(empty('Noch nichts gekauft.', () => this.openShop(kind), 'Zum Laden'));
+        sec.append(kind === 'hat' ? empty('Der Haken ist noch frei.', () => this.openShop(kind), 'Kopfschmuck ansehen', 'hook') : empty('Hier ist Platz für ein Poster.', () => this.openShop(kind), 'Hintergründe ansehen', 'poster'));
         out.push(sec);
         continue;
       }
@@ -682,7 +919,8 @@ export class Panel {
           h('span', { class: 'peg-art' }, id ? (kind === 'hat' ? goods(id, 7) : poster(id)) : null),
           h('span', { class: 'peg-name', text: id ? ITEM[id].name : 'Ohne' }),
         );
-        b.addEventListener('click', () => this.equip(kind, id, !on));
+        // tapping what the pet wears takes it off again
+        b.addEventListener('click', () => this.equip(kind, on ? null : id, !on || id !== null));
         grid.append(b);
       }
       sec.append(grid);
@@ -694,23 +932,75 @@ export class Panel {
       h('ul', { class: 'stock' }, ...ids.map(([id, n]) => h('li', {}, h('span', { class: 'stock-art' }, goods(id, 4)), h('span', { class: 'stock-name', text: ITEM[id]?.name ?? id }), n ? h('span', { class: 'stock-n', text: `×${n}` }) : null)));
     const toys = g.owned.filter((o) => ITEM[o]?.kind === 'toy');
     out.push(
-      h('section', { class: 'group' }, h('h3', { text: 'Vorrat' }), food.length ? board(food) : empty('Leer. Essen gibt es im Laden – oder als Geschenk von Freunden.')),
-      h('section', { class: 'group' }, h('h3', { text: 'Spielzeug' }), toys.length ? board(toys.map((t) => [t, null])) : empty('Noch kein Spielzeug.', () => this.openShop('toy'), 'Zum Laden')),
+      h('section', { class: 'group' }, h('h3', { text: 'Vorrat' }), food.length ? board(food) : empty('Die Speisekammer ist leer. Essen gibt es im Laden – oder als Geschenk von Freunden.', () => this.openShop('food'), 'Essen kaufen', 'box')),
+      h('section', { class: 'group' }, h('h3', { text: 'Spielzeug' }), toys.length ? board(toys.map((t) => [t, null])) : empty('Die Spielzeugkiste ist noch leer.', () => this.openShop('toy'), 'Spielzeug ansehen', 'box')),
     );
     return out;
   }
 
   private equip(kind: 'hat' | 'bg', id: string | null, say = false): void {
+    const before = this.app.g[kind];
     A.equip(this.app.g, kind, id);
     if (this.tryOn?.kind === kind) this.setTry(null);
     this.app.act([]);
     this.headMini.refresh();
+    if (before !== id) {
+      // the hook (or poster) that was touched moves, and so does the pet's picture
+      const touched = this.body.querySelector(`[data-focus="${kind}-${CSS.escape(id ?? before ?? 'none')}"] .peg-art`);
+      if (touched) play(touched, 'swing', 900);
+      play(this.headMini.el, 'hop', 400);
+    }
     if (say) this.app.device.line.post(id ? `${ITEM[id].name} angezogen.` : kind === 'hat' ? 'Kopfschmuck abgelegt.' : 'Hintergrund abgelegt.', 'say', 'check');
   }
 
   private openShop(kind: ItemKind): void {
     this.shopKind = kind;
     this.go('laden');
+  }
+
+  /** The day something was written into the diary; it only keeps the last 40 lines, so often this is unknown. */
+  private dayOf(is: (text: string) => boolean): string | null {
+    const l = this.app.g.log.find((x) => is(x.text));
+    return l ? new Date(l.t).toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' }) : null;
+  }
+
+  /** A sticker or patch, large, with what is known about it. */
+  private showLarge(title: string, pic: Node, text: string, facts: [string, string | null][]): void {
+    const known = facts.filter((f): f is [string, string] => !!f[1]);
+    void modal<void>(
+      (close) => [
+        h('h2', { text: title }),
+        h('div', { class: 'large-art' }, pic),
+        h('p', { text: text.replace(/ %/g, '\u00a0%') }),
+        known.length ? h('dl', { class: 'facts' }, ...known.map(([k, v]) => h('div', {}, h('dt', { text: k }), h('dd', { text: v })))) : null,
+        h('div', { class: 'toolbar' }, button('Schließen', () => close(), { class: 'btn primary' })),
+      ],
+      { label: title, onCancel: undefined },
+    );
+  }
+
+  private showSticker(f: FormId): void {
+    const g = this.app.g;
+    const { name, stage, hint } = FORMS[f];
+    const had = [...(g.pet.form === f ? [`${g.pet.name} (jetzt)`] : []), ...g.history.filter((e) => e.form === f).map((e) => `${e.name} (Generation ${e.generation})`)];
+    this.showLarge(name, petSticker({ form: f, hat: null, bg: null, senior: false }, 9), hint, [
+      ['Sticker', `${FORM_IDS.indexOf(f) + 1} von ${FORM_IDS.length}`],
+      ['Lebensphase', STAGE_NAME[stage]],
+      ['Bei dir', had.join(', ') || null],
+      ['Zuletzt so geworden', this.dayOf((t) => t.endsWith(`: ${name}`) && t.includes(' ist jetzt '))],
+    ]);
+  }
+
+  private showPatch(id: string): void {
+    const g = this.app.g;
+    const a = ACHIEVEMENT[id];
+    const done = g.achievements.includes(id);
+    const prog = PROGRESS[id]?.(g);
+    this.showLarge(a.name, patch(id, done, 2), a.desc, [
+      ['Stand', done ? 'Geschafft' : prog ? `${Math.min(prog[0], prog[1])} von ${prog[1]}` : 'Noch offen'],
+      ['Verdient am', done ? this.dayOf((t) => t === `Erfolg: ${a.name}`) : null],
+      ['Belohnung', `${a.reward} Münzen`],
+    ]);
   }
 
   private lexikon(): Node[] {
@@ -720,6 +1010,8 @@ export class Panel {
       const known = g.lexicon.includes(f);
       const secret = isSecret(f);
       const pic = known ? petSticker({ form: f, hat: null, bg: null, senior: false }, STICKER_SCALE) : petShape(f, STICKER_SCALE);
+      const no = h('span', { class: 'slot-no', 'aria-hidden': 'true', text: String(i + 1) });
+      const isNew = this.fresh.has(f);
       // not found yet: the care hint already shows the way (secret forms keep theirs until found)
       const hint = known ? FORMS[f].hint : secret ? 'Wie es dazu kommt, steht hier, sobald du es entdeckt hast.' : FORMS[f].hint;
       grid.append(
@@ -729,7 +1021,10 @@ export class Panel {
             class: known ? 'slot' : 'slot unknown',
             'aria-label': known ? `${FORMS[f].name}, ${STAGE_NAME[FORMS[f].stage]}` : `Noch nicht entdeckt${secret ? ', geheim' : ''}, ${STAGE_NAME[FORMS[f].stage]}`,
           },
-          h('div', { class: 'slot-art' }, h('span', { class: 'slot-no', 'aria-hidden': 'true', text: String(i + 1) }), pic),
+          known
+            ? h('button', { type: 'button', class: 'slot-art', 'aria-label': `${FORMS[f].name} groß ansehen`, 'data-focus': `form-${f}`, 'data-new': isNew ? f : undefined, onclick: () => this.showSticker(f) }, no, pic)
+            : h('div', { class: 'slot-art' }, no, pic),
+          isNew ? h('span', { class: 'new-tag', text: 'Neu' }) : null,
           h('strong', { class: 'slot-name', text: known ? FORMS[f].name : secret ? 'Geheim' : 'Fehlt noch' }),
           h('span', { class: 'slot-stage', text: STAGE_NAME[FORMS[f].stage] }),
           h('p', { class: 'small', text: hint }),
@@ -747,11 +1042,13 @@ export class Panel {
     const list = h('ul', { class: 'achievements' });
     for (const a of ACHIEVEMENTS) {
       const done = g.achievements.includes(a.id);
+      const isNew = this.fresh.has(a.id);
       const prog = PROGRESS[a.id]?.(g);
       const row = h(
         'li',
         { class: done ? 'ach done' : 'ach' },
-        patch(a.id, done),
+        h('button', { type: 'button', class: 'ach-look', 'aria-label': `${a.name} groß ansehen`, 'data-focus': `ach-${a.id}`, 'data-new': isNew ? a.id : undefined, onclick: () => this.showPatch(a.id) }, patch(a.id, done)),
+        isNew ? h('span', { class: 'new-tag', text: 'Neu' }) : null,
         h('div', { class: 'ach-body' }, h('strong', { text: a.name }), h('p', { class: 'small', text: a.desc })),
         done ? h('span', { class: 'sr-only', text: 'Geschafft' }) : h('span', { class: 'ach-reward', text: `+${a.reward} Münzen` }),
       );
@@ -804,17 +1101,19 @@ export class Panel {
           day = d;
           line.append(h('li', { class: 'tl-day' }, h('span', { text: d })));
         }
+        const ico = DIARY_ICON.find(([re]) => re.test(l.text))?.[1];
         line.append(
           h(
             'li',
             { class: 'tl-item' },
             h('time', { datetime: new Date(l.t).toISOString(), text: new Date(l.t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) }),
+            h('span', { class: 'tl-ico' }, ico ? icon(ico) : null),
             h('p', { text: l.text }),
           ),
         );
       }
       out.push(h('section', { class: 'group' }, h('h3', { class: 'sr-only', text: 'Neuigkeiten' }), line));
-    } else out.push(empty('Noch nichts passiert.'));
+    } else out.push(empty('Die erste Seite ist noch frei. Sobald etwas passiert, steht es hier.', () => this.go('hilfe'), 'So geht’s', 'pencil'));
 
     out.push(
       h(
@@ -840,7 +1139,7 @@ export class Panel {
                 ),
               ),
             )
-          : empty('Hier kleben später Fotos deiner früheren Haustiere.'),
+          : empty('Hier kleben später Fotos deiner früheren Haustiere.', () => this.openTopic('formen'), 'Wie es aufwächst', 'photo'),
       ),
     );
     return out;
@@ -1590,46 +1889,93 @@ export class Panel {
       if (!err) {
         app.act([]);
         void app.publish(true);
+        flashDone(renameBtn);
       }
     };
+    const renameBtn = button('Umbenennen', rename);
     name.addEventListener('keydown', (e) => e.key === 'Enter' && rename());
     out.push(
       group(
         'Haustier',
         h('label', { for: 'opt-name', class: 'small muted', text: 'Name' }),
-        h('div', { class: 'field-row' }, name, button('Umbenennen', rename)),
+        h('div', { class: 'field-row' }, name, renameBtn),
         nameMsg,
       ),
     );
 
     // shell colour
     const current = getShell();
+    const pickShell = (id: string) => {
+      if (id === getShell()) return;
+      // the wall is painted over (nav.css), the class has to be there before the colour changes
+      play(document.documentElement, 'repaint', 600);
+      setShell(id);
+      const b = swatches.querySelector<HTMLElement>(`[data-shell="${id}"]`)!;
+      b.focus({ preventScroll: true });
+      play(b.firstElementChild!, 'swing', 900);
+    };
     const swatches = h('div', { class: 'swatches', role: 'radiogroup', 'aria-label': 'Gehäusefarbe' });
     SHELLS.forEach((s) => {
       const on = s.id === current;
       const b = h(
         'button',
         { type: 'button', role: 'radio', class: 'swatch', 'aria-checked': String(on), tabindex: on ? 0 : -1, 'data-shell': s.id, 'data-focus': `shell-${s.id}`, title: s.name },
-        h('span', { class: 'swatch-dot', style: `--swatch:${s.swatch}` }),
+        h('span', { class: 'swatch-dev', 'aria-hidden': 'true' }, h('span', { class: 'swatch-lcd' }), h('span', { class: 'swatch-keys' }, h('i'), h('i'), h('i'))),
         h('span', { class: 'swatch-name', text: s.name }),
       );
-      b.addEventListener('click', () => setShell(s.id));
+      b.addEventListener('click', () => pickShell(s.id));
       swatches.append(b);
     });
-    radioKeys(swatches, (i) => setShell(SHELLS[i].id));
+    radioKeys(swatches, (i) => pickShell(SHELLS[i].id));
     out.push(group('Gehäuse', swatches, h('p', { class: 'small muted', text: 'Gilt nur in diesem Browser.' })));
 
-    // toggles
-    const toggle = (label: string, checked: boolean, on: (v: boolean) => void, help?: string) => {
+    // day or night in the room: also changed by tapping the lamp, so it is painted from time.ts
+    const times: [TimeChoice, string][] = [
+      ['auto', 'Automatisch'],
+      ['day', 'Tag'],
+      ['night', 'Nacht'],
+    ];
+    const windows = h('div', { class: 'windows', role: 'radiogroup', 'aria-label': 'Zimmer' });
+    const pickTime = (c: TimeChoice) => {
+      setTime(c);
+      windows.querySelector<HTMLElement>(`[data-choice="${c}"]`)!.focus({ preventScroll: true });
+    };
+    for (const [c, label] of times) {
+      const b = h('button', { type: 'button', role: 'radio', class: 'window', 'data-choice': c, 'data-focus': `time-${c}` }, h('span', { class: 'window-pane', 'aria-hidden': 'true' }, h('span', { class: 'window-sun' }), h('span', { class: 'window-moon' })), h('span', { text: label }));
+      b.addEventListener('click', () => pickTime(c));
+      windows.append(b);
+    }
+    radioKeys(windows, (i) => pickTime(times[i][0]));
+    const timeNote = h('p', { class: 'small muted time-note' });
+    out.push(group('Zimmer', windows, timeNote));
+    this.paintTime(windows, timeNote);
+
+    // toggles: `on` answers with a short confirmation, or with an error (then the switch goes back)
+    type Answer = string | { error: string };
+    const toggle = (label: string, checked: boolean, on: (v: boolean) => Answer | Promise<Answer>, help?: string) => {
       const id = `opt-${label.replace(/\W/g, '')}`;
       const box = h('input', { type: 'checkbox', role: 'switch', id, checked, class: 'switch', 'aria-describedby': help ? `${id}-help` : undefined });
-      box.addEventListener('change', () => on(box.checked));
+      const state = h('span', { class: 'check-state', 'aria-hidden': 'true', text: checked ? 'An' : 'Aus' });
+      const said = h('span', { class: 'small check-said', id: `${id}-said` });
+      box.addEventListener('change', async () => {
+        const v = box.checked;
+        state.textContent = v ? 'An' : 'Aus';
+        const answer = await on(v);
+        const error = typeof answer === 'object';
+        if (error) {
+          box.checked = !v;
+          state.textContent = box.checked ? 'An' : 'Aus';
+        }
+        said.textContent = error ? answer.error : answer;
+        said.className = `small check-said ${error ? 'error' : 'ok'}`;
+        play(said, 'said', 300);
+      });
       // the whole row is the label: a big touch target
       return h(
         'label',
         { class: 'check', for: id },
-        h('span', { class: 'check-text' }, h('span', { class: 'check-label', text: label }), help ? h('span', { class: 'small muted check-help', id: `${id}-help`, text: help }) : null),
-        box,
+        h('span', { class: 'check-text' }, h('span', { class: 'check-label', text: label }), help ? h('span', { class: 'small muted check-help', id: `${id}-help`, text: help }) : null, said),
+        h('span', { class: 'check-switch' }, state, box),
       );
     };
     out.push(
@@ -1642,6 +1988,7 @@ export class Panel {
             app.g.settings.sound = v;
             setSound(v);
             app.act([]);
+            return v ? 'Ton und Vibration sind an.' : 'Jetzt ist es still.';
           },
           'Piepsen wie ein echtes Gerät; auf dem Handy kurzes Vibrieren bei Tastendruck.',
         ),
@@ -1652,13 +1999,14 @@ export class Panel {
             if (v && typeof Notification !== 'undefined' && Notification.permission !== 'granted') {
               const p = await Notification.requestPermission();
               if (p !== 'granted') {
-                toast('Benachrichtigungen wurden im Browser nicht erlaubt.', 'alert', { error: true });
-                this.render();
-                return;
+                const error = 'Benachrichtigungen wurden im Browser nicht erlaubt.';
+                toast(error, 'alert', { error: true });
+                return { error };
               }
             }
             app.g.settings.notify = v;
             app.act([]);
+            return v ? `${app.g.pet.name} darf sich bei dir melden.` : 'Es kommen keine Benachrichtigungen mehr.';
           },
           'Meldet sich, wenn dein Haustier ruft – solange die Seite in einem Tab offen ist.',
         ),
@@ -1669,6 +2017,7 @@ export class Panel {
             app.g.settings.listed = v;
             app.act([]);
             void app.publish(true);
+            return v ? `Andere können ${app.g.pet.name} jetzt finden.` : `${app.g.pet.name} ist jetzt für andere verborgen.`;
           },
           'Nur mit Konto. Sichtbar sind Name, Form, Alter und Fortschritt deines Haustiers sowie dein Benutzername.',
         ),
@@ -1687,7 +2036,7 @@ export class Panel {
             button(g.daycare ? 'Abholen' : 'In die Tagesstätte bringen', () => {
               app.act(A.setDaycare(app.g, !app.g.daycare));
               this.render();
-            }, { class: g.daycare ? 'btn primary' : 'btn' }),
+            }, { class: g.daycare ? 'btn primary' : 'btn', 'data-focus': 'daycare' }),
           ),
         ),
       );
@@ -1695,19 +2044,31 @@ export class Panel {
 
     // backup
     const file = h('input', { type: 'file', accept: 'application/json,.json', class: 'sr-only', id: 'import-file', tabindex: -1 });
+    const say = (text: string, ok: boolean) => {
+      // (a loaded save repaints the options: the message belongs to what is shown now)
+      const msg = this.body.querySelector<HTMLElement>('.backup-said');
+      if (!msg) return;
+      msg.textContent = text;
+      msg.className = `small backup-said ${ok ? 'ok' : 'error'}`;
+      play(msg, 'said', 300);
+    };
     file.addEventListener('change', async () => {
       const f = file.files?.[0];
       file.value = '';
       if (!f) return;
+      let game: Game | null = null;
       try {
-        const game = normalize(JSON.parse(await f.text()), Date.now());
-        if (!game) throw new Error('invalid');
-        if (!(await confirmDialog('Spielstand laden?', `${game.pet.name} (Generation ${game.pet.generation}) ersetzt dein aktuelles Haustier.`, 'Laden', true))) return;
-        app.sync.replace(game);
-        toast('Spielstand geladen.');
+        game = normalize(JSON.parse(await f.text()), Date.now());
       } catch {
-        toast('Diese Datei ist kein gültiger Spielstand.', 'alert', { error: true });
+        /* no JSON: same answer as a file without a pet */
       }
+      if (!game) {
+        say(`„${f.name}“ ist kein gültiger Spielstand. Dein Haustier ist unverändert.`, false);
+        return;
+      }
+      if (!(await confirmDialog('Spielstand laden?', `${game.pet.name} (Generation ${game.pet.generation}) ersetzt dein aktuelles Haustier.`, 'Laden', true))) return;
+      if (this.replaceGame(game)) say(`Geladen: ${game.pet.name}, Generation ${game.pet.generation}.`, true);
+      else say('Gerade wird dein Konto geprüft. Versuch es gleich noch einmal.', false);
     });
     out.push(
       group(
@@ -1718,32 +2079,82 @@ export class Panel {
           { class: 'toolbar wrap' },
           button(
             'Herunterladen',
-            () => {
-              const blob = new Blob([JSON.stringify(app.g)], { type: 'application/json' });
-              const a = h('a', { href: URL.createObjectURL(blob), download: `pixelpet-${app.g.pet.name}.json` });
-              a.click();
-              setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+            (e) => {
+              const name = `pixelpet-${app.g.pet.name}.json`;
+              try {
+                const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(app.g)], { type: 'application/json' })), download: name });
+                a.click();
+                setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+              } catch {
+                say('Die Datei ließ sich hier nicht speichern. Versuch es in einem anderen Browser.', false);
+                return;
+              }
+              flashDone(e.currentTarget as HTMLElement);
+              say(`Die Datei „${name}“ liegt bei deinen Downloads.`, true);
             },
+            { 'data-focus': 'save-file' },
           ),
-          button('Laden …', () => file.click()),
+          button('Datei laden …', () => file.click(), { 'data-focus': 'load-file' }),
           file,
-          button(
-            'Ganz neu anfangen',
-            async () => {
-              if (!(await confirmDialog('Ganz neu anfangen?', 'Haustier, Münzen, Lexikon und Erfolge werden gelöscht. Das lässt sich nicht rückgängig machen.', 'Alles löschen', true))) return;
-              app.sync.replace(newGame(Date.now()));
-            },
-            { class: 'btn danger' },
-          ),
         ),
+        h('p', { class: 'small backup-said', role: 'status' }),
       ),
     );
     out.push(group('Konto', this.accountBox()));
+    // far away from everything harmless
+    const over = group(
+      'Neu anfangen',
+      h('p', { class: 'small muted', text: 'Löscht Haustier, Münzen, Lexikon und Erfolge. Lade vorher lieber deinen Spielstand herunter.' }),
+      button(
+        'Ganz neu anfangen',
+        async () => {
+          if (!(await confirmDialog('Ganz neu anfangen?', 'Haustier, Münzen, Lexikon und Erfolge werden gelöscht. Das lässt sich nicht rückgängig machen.', 'Alles löschen', true))) return;
+          this.replaceGame(newGame(Date.now()));
+        },
+        { class: 'btn danger' },
+      ),
+    );
+    over.classList.add('opt-danger');
+    out.push(over);
     return out;
+  }
+
+  /** Another save takes over: nothing in it is "new", and the options show its name and settings. */
+  private replaceGame(game: Game): boolean {
+    this.app.sync.replace(game);
+    if (this.app.g !== game) return false;
+    if (this.seenOwner !== null) seeAll(this.seenOwner, game);
+    this.countNews();
+    if (this.view === 'optionen') this.render();
+    return true;
+  }
+
+  /** The chosen window in the options, and what "Automatisch" means right now. */
+  private paintTime(windows = this.body.querySelector<HTMLElement>('.windows'), note = this.body.querySelector<HTMLElement>('.time-note')): void {
+    if (!windows || !note) return;
+    const c = getTimeChoice();
+    markRadio(windows, 'data-choice', c);
+    const now = getTime() === 'night' ? 'Nacht' : 'Tag';
+    note.textContent = c === 'auto' ? `Richtet sich nach deinem Gerät: gerade ${now}. Ein Tipp auf die Lampe im Zimmer schaltet um.` : `Im Zimmer bleibt es ${now}. Ein Tipp auf die Lampe im Zimmer schaltet um.`;
   }
 }
 
 // ---------- helpers ----------
+
+/** Moves the mark in a group of role=radio buttons without rebuilding it (`attr` holds each button's value). */
+function markRadio(root: HTMLElement, attr: string, value: string): void {
+  for (const r of root.querySelectorAll<HTMLElement>(`[role="radio"][${attr}]`)) {
+    const on = r.getAttribute(attr) === value;
+    r.setAttribute('aria-checked', String(on));
+    r.tabIndex = on ? 0 : -1;
+  }
+}
+
+/** A button that has just done its work shows a check for a moment. */
+function flashDone(b: HTMLElement): void {
+  b.classList.add('done');
+  setTimeout(() => b.classList.remove('done'), DONE_MS);
+}
 
 /** Roving focus with arrow keys in a group of role=radio buttons. */
 function radioKeys(group: HTMLElement, pick: (i: number) => void): void {
@@ -1765,6 +2176,8 @@ function radioKeys(group: HTMLElement, pick: (i: number) => void): void {
     pick(to[e.key]);
   });
 }
+
+const missingText = (n: number): string => (n === 1 ? 'fehlt noch 1 Münze' : `fehlen noch ${n.toLocaleString('de-DE')} Münzen`);
 
 function price(n: number): HTMLElement {
   return h('span', { class: 'tag price', role: 'img', 'aria-label': `${n} Münzen` }, coinMark(), h('span', { text: n.toLocaleString('de-DE') }));
@@ -1793,8 +2206,8 @@ function count(n: number, max: number, word: string): HTMLElement {
   return h('p', { class: 'count' }, h('strong', { text: String(n) }), ` von ${max} ${word}`);
 }
 
-function empty(text: string, action?: () => void, actionLabel?: string): HTMLElement {
-  return h('div', { class: 'empty' }, h('p', { text }), action && actionLabel ? button(actionLabel, action, { class: 'btn' }) : null);
+function empty(text: string, action?: () => void, actionLabel?: string, motif?: EmptyMotif): HTMLElement {
+  return h('div', { class: 'empty' }, motif ? emptyMotif(motif) : null, h('p', { text }), action && actionLabel ? button(actionLabel, action, { class: 'btn' }) : null);
 }
 
 function friendChip(g: Game, username: string): HTMLElement {
