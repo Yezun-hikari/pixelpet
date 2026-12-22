@@ -242,6 +242,16 @@ main {
     transform: translateY(6px);
   }
 }
+/* calm: at once. (the general rule's tiny duration still paints the first frame, and hands colour and size down one level per frame) */
+@media (prefers-reduced-motion: reduce) {
+  :is(.msgline, .device),
+  :is(.msgline, .device) * {
+    transition: none !important;
+  }
+  .msg-live.pop .msg-body {
+    animation: none !important;
+  }
+}
 /* what an action changed */
 .gain {
   display: inline-block;
