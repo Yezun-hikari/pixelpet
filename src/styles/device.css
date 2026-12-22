@@ -2,6 +2,8 @@
    whole toy scales as one unit (cqw). */
 .device {
   position: relative;
+  /* it swings (src/ui/swing.ts); a layer of its own all the time, so that nothing on it shifts when it starts or stops */
+  will-change: transform;
   container-type: inline-size;
   flex: none;
   aspect-ratio: 100 / 142;
@@ -10,10 +12,6 @@
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
-}
-/* only while it moves (src/ui/swing.ts) */
-.device.swinging {
-  will-change: transform;
 }
 .device > * {
   position: absolute;
@@ -174,6 +172,7 @@
   inset: 3.4cqw 1.4cqw 0.6cqw;
 }
 .icon-glyph {
+  position: relative;
   display: grid;
   width: 7.2cqw;
   height: 7.2cqw;
@@ -222,12 +221,6 @@
 }
 .icon.selected::before {
   background: var(--print);
-  animation: pick var(--t-quick) var(--ease-back);
-}
-@keyframes pick {
-  from {
-    transform: scale(0.82);
-  }
 }
 /* on small devices the label is wider than the field behind the icon */
 .icon.selected .icon-label {
@@ -238,30 +231,13 @@
 .icon.active .icon-glyph::after {
   content: '';
   position: absolute;
-  top: 4.6cqw;
-  right: 1.8cqw;
+  top: 0.9cqw;
+  right: -3.1cqw;
   width: 2.6cqw;
   height: 2.6cqw;
   border-radius: 50%;
   background: var(--key-light);
   box-shadow: 0 0 0 0.6cqw var(--print);
-  animation: lamp-on 1.5s steps(1) 1;
-}
-/* it comes on like a warning lamp: three blinks, then it stays */
-@keyframes lamp-on {
-  0%,
-  40%,
-  80% {
-    opacity: 1;
-  }
-  20%,
-  60% {
-    opacity: 0;
-  }
-}
-.icon-row.bottom .icon.active .icon-glyph::after {
-  top: 6.4cqw;
-  right: 2.4cqw;
 }
 /* nothing to do there now: only the picture steps back, the word stays readable */
 .icon.idle:not(.selected) .icon-glyph {
@@ -339,8 +315,8 @@
   outline-offset: 0.9cqw;
 }
 /* the first minute: what is meant next moves (src/ui/device.ts, coachStep) */
-[data-coach='keys'] .key-face,
-[data-coach='menu'] :is(.ka, .kb) .key-face {
+[data-coach='keys'] .key:not(.pressed, :active) .key-face,
+[data-coach='menu'] :is(.ka, .kb):not(.pressed, :active) .key-face {
   animation: coach-key 1.8s ease-in-out infinite;
 }
 [data-coach] .kb .key-face {

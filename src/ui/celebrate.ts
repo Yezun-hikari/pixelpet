@@ -1,7 +1,8 @@
 /**
  * Rare, big moments (hatching, growing up, achievements, wedding, farewell): a card is let down from the shelf on two
  * strings, above the LCD. One at a time, the others wait. It never takes the focus or blocks anything, goes by itself, by
- * a tap or with Escape, and waits while a game, a duel, a dialog or the scene on the LCD is running (`busy`).
+ * a tap or with Escape, and waits while a game, a duel, a dialog or the scene on the LCD is running (`busy`) and while a
+ * section covers the device (phones).
  * Screen readers hear the same news from the message line, so the card itself is no live region.
  */
 import type { Look } from '../art/scene.ts';
@@ -27,13 +28,29 @@ const TICK = 200;
 const STAY: Record<Card['kind'], number> = { badge: 5200, form: 5600, wedding: 6500, farewell: 10_000 };
 const STAY_BUSY = 3600;
 const OUT_MS = 320;
+/** A card interrupted this early comes again. */
+const SEEN_MS = 2000;
+/** The section leaves first, then a card may come. */
+const SETTLE_MS = 700;
+
+interface Waiting {
+  make: () => Card | null;
+  later?: () => boolean;
+}
+
+/** The device (and with it the place for cards) is on the screen. */
+const atHome = (): boolean => {
+  const { layout, view } = document.documentElement.dataset;
+  return layout === 'wide' || view === 'geraet';
+};
 
 export class Celebrations {
   readonly el = h('div', { class: 'fete' });
-  private readonly queue: { make: () => Card | null; later?: () => boolean }[] = [];
-  private open: { el: HTMLElement; kind: Card['kind']; shown: number; hold: boolean } | null = null;
+  private readonly queue: Waiting[] = [];
+  private open: { el: HTMLElement; kind: Card['kind']; shown: number; hold: boolean; from: Waiting } | null = null;
   private timer = 0;
   private back: HTMLElement | null = null;
+  private movedAt = -SETTLE_MS;
 
   constructor(private readonly busy: () => boolean) {
     // before the device's C key and the way back from a subpage
@@ -43,10 +60,16 @@ export class Celebrations {
         if (e.key !== 'Escape' || !this.open || document.querySelector('dialog[open]')) return;
         e.preventDefault();
         e.stopImmediatePropagation();
-        this.close();
+        this.close(true);
       },
       true,
     );
+    // another section or a turned screen: its place is gone at once, and so is the card
+    new MutationObserver(() => {
+      this.movedAt = performance.now();
+      this.close();
+      this.el.replaceChildren();
+    }).observe(document.documentElement, { attributeFilter: ['data-view', 'data-layout'] });
   }
 
   /** `make` runs when the card is shown (the pet may have got its name by then); while `later` is true others go first. */
@@ -57,7 +80,7 @@ export class Celebrations {
 
   private tick(): void {
     const o = this.open;
-    const wait = this.busy() || document.hidden || document.querySelector('dialog[open]') !== null;
+    const wait = this.busy() || document.hidden || !atHome() || document.querySelector('dialog[open]') !== null;
     if (o) {
       if (wait && !document.hidden) this.close();
       else if (!wait && !o.hold) {
@@ -66,18 +89,20 @@ export class Celebrations {
       }
       return;
     }
-    if (wait || this.el.childElementCount) return;
+    if (wait || this.el.childElementCount || performance.now() - this.movedAt < SETTLE_MS) return;
     if (!this.queue.length) {
       clearInterval(this.timer);
       this.timer = 0;
       return;
     }
     const i = this.queue.findIndex((q) => !q.later?.());
-    const card = i < 0 ? null : this.queue.splice(i, 1)[0].make();
-    if (card) this.show(card);
+    if (i < 0) return;
+    const from = this.queue.splice(i, 1)[0];
+    const card = from.make();
+    if (card) this.show(card, from);
   }
 
-  private show(c: Card): void {
+  private show(c: Card, from: Waiting): void {
     const x = h('button', { type: 'button', class: 'fete-close', 'aria-label': 'Schließen', title: 'Schließen' }, icon('close'));
     const el = h(
       'div',
@@ -93,29 +118,34 @@ export class Celebrations {
       ),
       x,
     );
-    const open = { el, kind: c.kind, shown: 0, hold: false };
-    // whoever reads or aims at it gets the time for it
-    el.addEventListener('pointerenter', (e) => (open.hold = e.pointerType === 'mouse'));
-    el.addEventListener('pointerleave', () => (open.hold = el.contains(document.activeElement)));
+    const open = { el, kind: c.kind, shown: 0, hold: false, from };
+    // whoever aims at it or has the focus in it gets the time for it (a mouse that just happens to rest there does not)
+    el.addEventListener('pointermove', (e) => e.pointerType === 'mouse' && (open.shown = Math.min(open.shown, SEEN_MS)));
     el.addEventListener('focusin', (e) => {
       open.hold = true;
       if (e.relatedTarget instanceof HTMLElement && !el.contains(e.relatedTarget)) this.back = e.relatedTarget;
     });
     el.addEventListener('focusout', () => (open.hold = false));
-    el.addEventListener('click', () => this.close());
+    el.addEventListener('click', () => this.close(true));
     this.open = open;
     this.el.append(el);
     if (c.kind === 'badge') sfx.badge();
     else if (c.kind === 'form') sfx.stick();
   }
 
-  private close(): void {
-    const el = this.open?.el;
-    if (!el) return;
+  /** `wanted`: the player closed it (else it comes again if there was no time to read it). */
+  private close(wanted = false): void {
+    const o = this.open;
+    if (!o) return;
+    const { el } = o;
     this.open = null;
+    if (!wanted && o.shown < SEEN_MS) this.queue.unshift(o.from);
     if (el.contains(document.activeElement)) this.back?.focus({ preventScroll: true });
+    if (calm()) return el.remove();
+    // pulled up again from where it is now
+    el.style.transform = getComputedStyle(el).transform;
     el.classList.add('out');
-    setTimeout(() => el.remove(), calm() ? 0 : OUT_MS);
+    setTimeout(() => el.remove(), OUT_MS);
   }
 }
 
