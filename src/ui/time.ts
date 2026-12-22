@@ -48,8 +48,6 @@ function apply(): void {
   const t = getTime();
   const root = document.documentElement;
   root.dataset.time = t;
-  // the pet's light fades (roomLights), the time of day never does: everything changes at the same moment
-  root.classList.remove('lights-fade');
   document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.setAttribute('content', t === 'night' ? '#2a2038' : '#7dc4b8');
   for (const cb of listeners) cb(t);
 }

@@ -19,7 +19,7 @@
   </g>
   <!-- video tapes, lying -->
   <g data-thing="tapes">
-    <path class="vhs" d="M452 36h96v16h-96z"/><path class="sl" d="M462 39h58v10h-58z"/><path class="s2" d="M462 39h8v10h-8z"/>
+    <path class="vhs" d="M452 35h96v17h-96z"/><path class="sl" d="M462 39h58v10h-58z"/><path class="s2" d="M462 39h8v10h-8z"/>
     <g class="tape-top"><path class="vhs2" d="M446 21h96v15h-96z"/><path class="sl" d="M456 24h58v9h-58z"/><path class="s1" d="M456 24h8v9h-8z"/></g>
   </g>
 </svg>

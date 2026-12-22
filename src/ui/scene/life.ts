@@ -4,7 +4,7 @@
  */
 import { calm, onMoment, type Moment } from '../motion.ts';
 import { guest } from '../scene.ts';
-import { getTime } from '../time.ts';
+import { getTime, onTime } from '../time.ts';
 import { fade, find, hop, listen, move, nodCactus, party, rattlePencils, react, swingLamp } from './things.ts';
 
 const root = document.documentElement;
@@ -16,7 +16,7 @@ const seen = (): boolean => !document.hidden && !(root.dataset.layout === 'phone
 
 /** A guest flies through the window (or, `inRoom`, through the room) and is gone. Places are those of the drawings. */
 function fly(kind: Parameters<typeof guest>[0], path: string[], ms: number, inRoom = false, opts: KeyframeAnimationOptions = {}): void {
-  const place = document.querySelector(inRoom ? '.scene-wall' : '.scene .air');
+  const place = document.querySelector(inRoom ? '.scene-lamp' : '.scene .air');
   if (!place || calm()) return;
   const el = guest(kind);
   place.append(el);
@@ -33,18 +33,27 @@ const bird = (delay = 0, dy = 0): void => {
 const comet = (): void => {
   fly('comet', [to(-165, 60), to(-350, 162)], 1500, false, { easing: 'cubic-bezier(0.3, 0, 0.7, 1)' });
 };
+/** Slow changes of the light. They are over as soon as somebody uses a switch. */
+let slowLight: (Animation | undefined)[] = [];
+const switched = (): void => {
+  for (const a of slowLight) a?.cancel();
+  slowLight = [];
+  for (const c of document.querySelectorAll('.comet')) c.remove();
+};
 /** A cloud in front of the sun. */
-const cloudShadow = (): void => fade(find('.sun')[0], [1, 0.3, 0.3, 1], 8000);
-const curtain = (): void => move(find('.curtain')[0], ['none', 'skewX(-1.6deg) scaleX(1.03)', 'skewX(0.8deg)', 'none'], 4200);
+const cloudShadow = (): void => {
+  if (root.dataset.lights !== 'off') slowLight = [fade(find('.sun')[0], [1, 0.3, 0.3, 1], 8000)];
+};
+const curtain = () => move(find('.curtain')[0], ['none', 'skewX(-1.6deg) scaleX(1.03)', 'skewX(0.8deg)', 'none'], 4200);
 /** Someone in the house over there turns a light on or off. */
 const neighbour = (): void => {
   pick(find('.pane')).classList.toggle('out');
 };
 const moth = (): void => {
   if (root.dataset.lights === 'off') return;
-  fly('moth', [to(130, 10), to(30, 62), to(-44, 66), to(-66, 108), to(-94, 118), to(-54, 88), to(-40, 52), to(-60, 98), to(-34, 60), to(40, 30), to(130, -30)], 7000, true, { easing: 'ease-in-out' });
+  fly('moth', [to(130, -13), to(30, 62), to(-44, 66), to(-66, 108), to(-94, 118), to(-54, 88), to(-40, 52), to(-60, 98), to(-34, 60), to(40, 30), to(130, -13)], 7000, true, { easing: 'ease-in-out' });
 };
-const twinkle = (): void => fade(pick(find('.star')), [1, 0.2, 1, 0.5, 1], 1000, { ease: 'steps(1)' });
+const twinkle = () => fade(pick(find('.star')), [1, 0.2, 1, 0.5, 1], 1000, { ease: 'steps(1)' });
 
 const DAY = [bird, bird, cloudShadow, curtain];
 const NIGHT = [neighbour, neighbour, moth, curtain];
@@ -63,13 +72,19 @@ function nowAndThen(from: number, until: number, fn: () => void): void {
 /** For the farewell it gets dim for a moment, and a star falls. */
 function farewell(): void {
   if (!night()) {
-    fade(find('.dusk')[0], [0, 0.85, 0.85, 0.85, 0], 6000);
+    switched();
+    const slowly = (el: Element, frames: PropertyIndexedKeyframes, pseudoElement?: string) =>
+      calm() ? undefined : el.animate({ easing: 'ease-in-out', ...frames }, { duration: 6000, pseudoElement });
     const dim = [0, 0.3, 0.3, 0.3, 0];
-    fade(document.querySelector('.scene > .dim')!, dim, 6000);
-    fade(document.querySelector('.topbar')!, dim, 6000, { pseudoElement: '::after' });
-    fade(find('.shelf-things')[0], [1, 0.8, 0.8, 0.8, 1], 6000);
+    slowLight = [
+      slowly(find('.dusk')[0], { opacity: [0, 0.85, 0.85, 0.85, 0] }),
+      slowly(document.querySelector('.scene > .dim')!, { opacity: dim }),
+      slowly(document.querySelector('.topbar')!, { boxShadow: dim.map((o) => `inset 0 0 0 14px rgb(23 16 46 / ${o})`) }, '::before'),
+      slowly(find('.shelf-things')[0], { filter: dim.map((o) => `brightness(${1 - o * 0.87})`) }),
+    ];
   }
-  setTimeout(comet, 1700);
+  // (unless the sky is bright again by then)
+  setTimeout(() => (night() || slowLight.length) && comet(), 1700);
 }
 
 const ANSWERS: Partial<Record<Moment, () => void>> = {
@@ -108,21 +123,30 @@ export function wakeRoom(playing: () => boolean): void {
   onMoment((m) => {
     if (seen()) ANSWERS[m]?.();
   });
+  // another time of day: its guests, too
+  let time = getTime();
+  onTime((t) => {
+    if (t === time) return;
+    time = t;
+    switched();
+    for (const g of document.querySelectorAll('.bird, .moth')) g.remove();
+  });
   nowAndThen(9_000, 24_000, () => pick(night() ? NIGHT : DAY)());
   nowAndThen(2_500, 7_000, () => night() && twinkle());
   let reels: Animation[] = [];
   setInterval(() => {
     const on = playing() && seen() && !calm();
     if (on === reels.length > 0) return;
-    for (const r of reels) r.cancel();
+    // (each reel turns to the end of its round)
+    for (const r of reels) r.effect!.updateTiming({ iterations: (r.effect!.getComputedTiming().currentIteration ?? 0) + 1 });
     reels = on ? find('.reel').map((r) => r.animate({ transform: ['none', 'rotate(360deg)'] }, { duration: 1600, iterations: Infinity, easing: 'steps(8)' })) : [];
   }, 1000);
 }
 
-/** The light of the pet's room is the light of this room, too. The state at load is just there, without a fade. */
+/** The light of the pet's room is the light of this room, too. */
 export function roomLights(on: boolean): void {
   const v = on ? 'on' : 'off';
   if (root.dataset.lights === v) return;
-  root.classList.toggle('lights-fade', root.dataset.lights !== undefined);
   root.dataset.lights = v;
+  switched();
 }

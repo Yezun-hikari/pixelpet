@@ -15,15 +15,23 @@ type Opts = KeyframeAnimationOptions & { ease?: string | string[] };
 export const find = (sel: string): SVGElement[] => [...document.querySelectorAll<SVGElement>(`:is(.scene, .shelf-row) ${sel}`)];
 const thing = (name: string): SVGElement | undefined => find(`[data-thing='${name}']`)[0];
 
-/** Runs through `transform` values (evenly spaced), unless the player wants it calm. */
-export function move(el: Element | undefined, transform: string[], ms: number, { ease = 'ease-in-out', ...opts }: Opts = {}): void {
-  if (el && !calm()) el.animate({ transform, easing: ease }, { duration: ms, ...opts });
+/**
+ * Runs through `transform` values (evenly spaced), unless the player wants it calm. They are added to where the thing
+ * is just now (lifted by the pointer, in the middle of another movement): nothing jumps at the start or at the end.
+ */
+export function move(el: Element | undefined, transform: string[], ms: number, { ease = 'ease-in-out', ...opts }: Opts = {}): Animation | undefined {
+  if (el && !calm()) return el.animate({ transform, easing: ease }, { duration: ms, composite: 'add', ...opts });
 }
-export function fade(el: Element | undefined, opacity: number[], ms: number, { ease = 'ease-in-out', ...opts }: Opts = {}): void {
-  if (el && !calm()) el.animate({ opacity, easing: ease }, { duration: ms, ...opts });
+export function fade(el: Element | undefined, opacity: number[], ms: number, { ease = 'ease-in-out', ...opts }: Opts = {}): Animation | undefined {
+  if (el && !calm()) return el.animate({ opacity, easing: ease }, { duration: ms, ...opts });
 }
 
-export const swingLamp = (): void => move(find('.lamp-head')[0], ['none', 'rotate(7deg)', 'rotate(-4deg)', 'rotate(2deg)', 'none'], 700);
+/** The lamp with its shadow by day and its light by night; tapped again while it swings, it just goes on. */
+let swinging: Animation | undefined;
+export function swingLamp(): void {
+  if (swinging?.playState === 'running') return;
+  for (const part of find('.on-joint')) swinging = move(part, ['none', 'rotate(6deg)', 'rotate(-4deg)', 'rotate(2deg)', 'none'], 700);
+}
 export const nodCactus = (): void => {
   move(thing('cactus'), ['none', 'scale(1.05, 0.95)', 'scale(0.98, 1.03)', 'none'], 280);
   move(find('.bloom')[0], ['none', 'scale(1.35)', 'none'], 280);
@@ -31,8 +39,8 @@ export const nodCactus = (): void => {
 export const rattlePencils = (): void => find('.pencil').forEach((p, i) => move(p, ['none', 'rotate(5deg)', 'rotate(-4deg)', 'rotate(3deg)', 'none'], 420, { delay: i * 40 }));
 const tunes = (): void =>
   find('.tune').forEach((n, i) => {
-    move(n, ['none', 'translate(8px, -60px)'], 1000, { delay: i * 220, ease: 'steps(6)' });
-    fade(n, [1, 1, 0], 1000, { delay: i * 220, ease: 'steps(3)' });
+    move(n, ['translateY(74px)', 'translate(4px, 0)', 'translate(8px, -40px)'], 1000, { delay: i * 200, ease: 'linear' });
+    fade(n, [1, 1, 0], 1000, { delay: i * 200, ease: 'linear' });
   });
 
 const CUBE = ['c1', 'c2', 'c3'];
@@ -52,7 +60,8 @@ const REACTIONS: Record<string, [ms: number, run: () => void]> = {
       ];
       // a wheel of 8 px radius turns by 1 rad on 8 px
       const spin = roll.map((k) => ({ ...k, transform: k.transform.replace(/translateX\((-?\d+)px\)/, (_, x) => `rotate(${Math.round((Number(x) / 8) * 57.3)}deg)`).replace('none', 'rotate(0deg)') }));
-      thing('car')!.animate(roll, 2200);
+      if (calm()) return;
+      thing('car')!.animate(roll, { duration: 2200, composite: 'add' });
       for (const w of find('.spin')) w.animate(spin, 2200);
       move(thing('cube'), ['none', 'translateX(7px) rotate(3deg)', 'none'], 420, { delay: 830 });
     },
@@ -67,9 +76,13 @@ const REACTIONS: Record<string, [ms: number, run: () => void]> = {
           if (i >= 0) el.classList.replace(CUBE[i], CUBE[(i + 1) % 3]);
         }
       };
-      if (calm()) return turned();
-      move(thing('cube'), ['none', 'translateY(-6px) scaleX(0.08)', 'none'], 380);
-      setTimeout(turned, 190);
+      const edgeOn = 'translateY(-6px) scaleX(0.08)';
+      const half = move(thing('cube'), ['none', edgeOn], 190, { ease: 'ease-in' });
+      if (!half) return turned();
+      half.onfinish = () => {
+        turned();
+        move(thing('cube'), [edgeOn, 'none'], 190, { ease: 'ease-out' });
+      };
     },
   ],
   books: [900, () => find('.book').forEach((b, i, all) => move(b, ['none', 'rotate(7deg)', 'rotate(-1deg)', 'none'], 480, { delay: (all.length - 1 - i) * 70 }))],
@@ -86,13 +99,20 @@ const REACTIONS: Record<string, [ms: number, run: () => void]> = {
     2000,
     () => {
       move(thing('poster'), ['none', 'rotate(1.6deg)', 'rotate(-1deg)', 'none'], 700);
-      move(find('.rocket')[0], ['translate(112px, 200px) rotate(-52deg)', 'translate(262px, 22px) rotate(-46deg)'], 1700, { ease: 'cubic-bezier(0.5, 0, 0.9, 0.7)' });
+      move(find('.rocket')[0], ['rotate(-52deg)', 'translate(168px, -200px) rotate(-46deg)'], 1700, { ease: 'cubic-bezier(0.5, 0, 0.9, 0.7)' });
       find('.poster-star').forEach((s, i) => fade(s, [1, 0.15, 1], 600, { delay: 200 + ((i * 3) % 7) * 130, ease: 'steps(1)' }));
     },
   ],
   map: [700, () => move(thing('map'), ['none', 'skewX(1.6deg)', 'skewX(-1deg)', 'none'], 650)],
-  // the pencils jump, one after the other
-  pencils: [900, () => find('.pencil').forEach((p, i) => move(p, ['none', 'translateY(-34px)', 'none', 'translateY(-5px)', 'none'], 520, { delay: i * 110, ease: [...HOP, ...HOP] }))],
+  // the pencils jump, one after the other, each in the direction in which it leans
+  pencils: [
+    900,
+    () =>
+      find('.pencil').forEach((p, i) => {
+        const up = (y: number) => `translate(${[-0.3, 0, 0.29][i] * y}px, ${-y}px)`;
+        move(p, ['none', up(34), 'none', up(5), 'none'], 520, { delay: i * 110, ease: [...HOP, ...HOP] });
+      }),
+  ],
   cassette: [
     1700,
     () => {
@@ -133,7 +153,7 @@ export function hop(height: number): void {
   order.forEach((n, i) => move(thing(n), ['none', `translateY(${-height}px)`, 'none'], 360, { delay: i * 70, ease: HOP }));
 }
 export function party(): void {
-  tunes();
+  react('radio');
   move(find('.bloom')[0], ['none', 'scale(2)', 'scale(1.8)', 'none'], 1600);
 }
 
