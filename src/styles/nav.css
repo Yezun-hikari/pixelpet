@@ -317,8 +317,8 @@
 :root:is([data-change='next'], [data-change='prev'], [data-change='lamp']) .fete {
   view-transition-name: fete;
 }
-/* (a running game goes on: its screen does not depend on the time of day) */
-:root[data-change='lamp'][data-game] .screen-lcd {
+/* (the pet and a running game go on: the LCD does not depend on the time of day) */
+:root[data-change='lamp'] .screen-lcd {
   view-transition-name: lcd;
 }
 ::view-transition-old(lcd),

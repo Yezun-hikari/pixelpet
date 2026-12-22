@@ -11,7 +11,6 @@ const KEY = 'pixelpet-time';
 const dark = matchMedia('(prefers-color-scheme: dark)');
 const listeners = new Set<(t: Time) => void>();
 let choice: TimeChoice = 'auto';
-let playing = (): boolean => false;
 
 export const getTimeChoice = (): TimeChoice => choice;
 export const getTime = (): Time => (choice === 'auto' ? (dark.matches ? 'night' : 'day') : choice);
@@ -35,7 +34,6 @@ export function setTime(c: TimeChoice, from: Element): void {
   root.style.setProperty('--lamp-y', `${y}px`);
   // as far as the farthest corner
   root.style.setProperty('--lamp-r', `${Math.ceil(Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y)))}px`);
-  root.toggleAttribute('data-game', playing());
   swap(() => 'lamp', apply);
 }
 
@@ -52,9 +50,7 @@ function apply(): void {
   for (const cb of listeners) cb(t);
 }
 
-/** `game`: something that must not stand still is on the device's screen. */
-export function initTime(game: () => boolean): void {
-  playing = game;
+export function initTime(): void {
   try {
     const v = localStorage.getItem(KEY);
     if (v === 'day' || v === 'night') choice = v;

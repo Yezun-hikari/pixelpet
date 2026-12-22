@@ -1110,8 +1110,9 @@ function shellSvg(): SVGElement {
     box(BEZEL, 2, 8, 'plate'),
     svgEl('g', { 'clip-path': 'url(#pp-plate)' }, path(`M${BEZEL.x + BEZEL.w - 6} 20H120V120H${BEZEL.x + 34}Z`, 'plate-shade')),
     box(BEZEL, 0, 5, 'bezel'),
-    path(`M${LCD.x - 1.2} ${LCD.y + LCD.h + 1.2}V${LCD.y - 1.2}H${LCD.x + LCD.w + 1.2}L${LCD.x + LCD.w} ${LCD.y}H${LCD.x}V${LCD.y + LCD.h}Z`, 'bezel-dark'),
-    path(`M${LCD.x - 1.2} ${LCD.y + LCD.h + 1.2}H${LCD.x + LCD.w + 1.2}V${LCD.y - 1.2}L${LCD.x + LCD.w} ${LCD.y}V${LCD.y + LCD.h}H${LCD.x}Z`, 'bezel-light'),
+    // (both reach a little under the LCD, or a hairline of the bezel shines through between them)
+    path(`M${LCD.x - 1.2} ${LCD.y + LCD.h + 1.2}V${LCD.y - 1.2}H${LCD.x + LCD.w + 1.2}l-1.7 1.7H${LCD.x + 0.5}V${LCD.y + LCD.h - 0.5}Z`, 'bezel-dark'),
+    path(`M${LCD.x - 1.2} ${LCD.y + LCD.h + 1.2}H${LCD.x + LCD.w + 1.2}V${LCD.y - 1.2}l-1.7 1.7V${LCD.y + LCD.h - 0.5}H${LCD.x + 0.5}Z`, 'bezel-light'),
     ...ks,
   );
 }
