@@ -13,16 +13,22 @@ export function askName(current: string): Promise<string | null> {
       const ok = () => {
         const v = input.value.trim().replace(/\s+/g, ' ');
         if (!PET_NAME_RE.test(v)) {
+          input.setAttribute('aria-invalid', 'true');
           err.textContent = '3 bis 16 Zeichen: Buchstaben, Ziffern, Leerzeichen, _ oder -.';
+          input.focus();
           return;
         }
         close(v);
       };
       input.addEventListener('keydown', (e) => e.key === 'Enter' && ok());
+      input.addEventListener('input', () => {
+        input.removeAttribute('aria-invalid');
+        err.textContent = '';
+      });
       setTimeout(() => input.select(), 50);
       const ideas = h('div', { class: 'chips', role: 'group', 'aria-label': 'Namensideen' });
       const pick = () => {
-        const shuffled = [...NAME_IDEAS].sort(() => Math.random() - 0.5).slice(0, 4);
+        const shuffled = [...NAME_IDEAS].sort(() => Math.random() - 0.5).slice(0, 3);
         ideas.replaceChildren(
           ...shuffled.map((n) =>
             button(n, () => {

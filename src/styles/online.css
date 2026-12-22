@@ -12,7 +12,7 @@
   max-width: 60ch;
 }
 [data-tab='freunde'] > .account-box {
-  margin-top: 18px;
+  margin-top: 30px;
   padding: 18px 20px;
   background: var(--paper);
   --fg: var(--paper-fg);
@@ -25,7 +25,7 @@
 .form-card {
   display: grid;
   gap: 8px;
-  margin-top: 18px;
+  margin-top: 30px;
 }
 .form-title {
   font-size: 1.2rem;
@@ -36,6 +36,9 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;
+}
+.my-name .btn {
+  color: var(--fg);
 }
 .my-name strong {
   color: var(--fg);
@@ -49,7 +52,116 @@
   gap: 20px;
 }
 .friends-online {
+  min-height: 1.4em;
   margin: 2px 0 14px;
+}
+/* none at all, or not loaded: nothing to count */
+.friends-online:empty {
+  min-height: 0;
+  margin: 0 0 8px;
+}
+/* a new card is stuck to the board and swings a little under its pin */
+.postcard.pinned {
+  transform-origin: 50% 0;
+  animation: pin-on var(--t-show) var(--ease);
+}
+.postcard.pinned::before {
+  animation: pin-in 260ms var(--ease-back);
+}
+@keyframes pin-on {
+  from {
+    transform: translateY(-16px) rotate(-4deg);
+  }
+  45% {
+    transform: rotate(2deg);
+  }
+  75% {
+    transform: rotate(-0.8deg);
+  }
+}
+@keyframes pin-in {
+  from {
+    transform: translateY(-22px) scale(1.7);
+  }
+}
+/* a friend just came online: the card stirs, its green light blinks */
+.postcard.came {
+  transform-origin: 50% 0;
+  animation: stir 620ms var(--ease);
+}
+.postcard.came .presence-dot {
+  animation: lamp 520ms steps(2, jump-none) 3;
+}
+@keyframes stir {
+  30% {
+    transform: rotate(-1.6deg);
+  }
+  65% {
+    transform: rotate(0.9deg);
+  }
+}
+@keyframes lamp {
+  from {
+    transform: scale(1.7);
+  }
+}
+
+/* ---------- on its way: the empty places of what is loading ---------- */
+.blank .blank-line,
+.blank-btn,
+.blank-pet {
+  display: block;
+  background: var(--quiet);
+}
+.blank-line {
+  height: 0.8em;
+  margin: 0.32em 0;
+}
+.blank-btn {
+  flex: 1;
+  height: 40px;
+  border-radius: 7px;
+}
+.blank-pet {
+  width: 40px;
+  height: 36px;
+  justify-self: center;
+}
+.friend.blank .mini-screen {
+  aspect-ratio: 4 / 3;
+  background: #b4c194;
+}
+.friend.blank .friend-actions {
+  margin-top: 10px;
+}
+.board .blank-line.val {
+  width: 60px;
+}
+.blank :is(.blank-line, .blank-btn, .blank-pet) {
+  animation: wait 1.5s ease-in-out infinite alternate;
+}
+@keyframes wait {
+  to {
+    opacity: 0.45;
+  }
+}
+.load-failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.board-wrap > .load-failed {
+  padding: 14px 0;
+}
+/* on the pink board: a slip of paper */
+[data-tab='freunde'] .load-failed {
+  padding: 12px 16px;
+  background: var(--paper);
+  color: var(--paper-fg);
+}
+:where(:root[data-time='day']) .form-card {
+  --err: #8a1710;
 }
 .postcard {
   --fg: var(--paper-fg);
@@ -239,17 +351,17 @@
   font-weight: 700;
   text-align: right;
 }
-.board .who {
+:is(.board, .board-own) .who {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0 8px;
   min-width: 0;
 }
-.board .who strong {
+:is(.board, .board-own) .who strong {
   font-size: 1.1rem;
 }
-.board .val {
+:is(.board, .board-own) .val {
   font-size: 1.1rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -257,19 +369,65 @@
 .board .top {
   min-height: 70px;
 }
+/* the first three: gold, silver, bronze */
 .board .top .rank {
+  display: grid;
+  place-items: center;
+  justify-self: end;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--medal);
+  box-shadow:
+    inset 3px 3px 0 rgb(255 255 255 / 0.45),
+    inset -3px -3px 0 rgb(60 30 20 / 0.16);
+  color: #33233a;
   font-family: var(--font-display);
-  font-size: 2rem;
+  font-size: 1.3rem;
   font-weight: 400;
   line-height: 1;
 }
-.board .top1 .rank {
-  color: #c9352c;
+.board .top1 {
+  --medal: #f6c343;
 }
-.board .me {
+.board .top2 {
+  --medal: #c9d0dc;
+}
+.board .top3 {
+  --medal: #dc9a63;
+}
+/* the own row: marked, and at the edge of the page while its place is out of sight */
+.board .me,
+.board-own {
   background: #ffe48a;
   color: #33233a;
   --fg-2: #5f431b;
+}
+.board .me {
+  position: sticky;
+  top: 0;
+  bottom: 0;
+  z-index: 1;
+  margin-inline: -22px;
+  padding-inline: 26px;
+}
+:is([data-layout='phone'], [data-layout='land']) .board .me {
+  top: 62px;
+}
+/* down to the very edge: past the page's own padding (panel.css) */
+[data-layout='wide'] :is(.board .me, .board-own) {
+  bottom: -40px;
+}
+.board-own {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  margin: 14px -22px -14px;
+  padding: 8px 26px;
+  position: sticky;
+  bottom: 0;
 }
 .me-chip {
   font-weight: 700;
@@ -277,18 +435,21 @@
 .board-note {
   margin: 18px 0 12px;
 }
-:where(:root[data-time='night']) {
-  .board .top1 .rank {
-    color: #ff9c8c;
-  }
-}
 @container panel (max-width: 460px) {
   .board-wrap,
   .board-login {
     padding-inline: 14px;
   }
   .board li {
-    grid-template-columns: 1.7rem 52px minmax(0, 1fr) auto;
+    grid-template-columns: 38px 48px minmax(0, 1fr) auto;
     gap: 8px;
+  }
+  .board .me {
+    margin-inline: -14px;
+    padding-inline: 18px;
+  }
+  .board-own {
+    margin-inline: -14px;
+    padding-inline: 18px;
   }
 }

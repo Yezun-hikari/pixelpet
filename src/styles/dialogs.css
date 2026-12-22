@@ -1,9 +1,17 @@
+/* A dialog is a sheet of paper held up in front of the room, stuck on with a strip of tape. The sheet's inside scrolls,
+   its buttons stay in reach. --kb: what the on-screen keyboard covers (src/ui/dom.ts). */
 .dialog {
+  position: fixed;
+  inset: 0 0 var(--kb, 0px);
+  flex-direction: column;
   width: min(460px, calc(100vw - 24px));
-  max-height: calc(var(--vh) - 24px);
+  height: fit-content;
+  max-height: calc(var(--vh) - 48px - var(--kb, 0px));
+  margin: auto;
   padding: 0;
+  overflow: visible;
   border: 0;
-  border-radius: 6px;
+  border-radius: 4px;
   background: var(--paper);
   color: var(--paper-fg);
   --fg: var(--paper-fg);
@@ -11,45 +19,202 @@
   --field: var(--paper-2);
   box-shadow: 10px 12px 0 rgb(20 8 34 / 0.35);
 }
+.dialog[open],
+.dialog-out > .dialog {
+  display: flex;
+}
 .dialog.wide {
   width: min(620px, calc(100vw - 24px));
 }
-.dialog::backdrop {
+.dialog::before {
+  content: '';
+  position: absolute;
+  top: -13px;
+  left: calc(50% - 52px);
+  z-index: 2;
+  width: 104px;
+  height: 26px;
+  background: var(--tape, #f4dd8e);
+  rotate: -2deg;
+  pointer-events: none;
+}
+:where(:root[data-time='night']) .dialog {
+  --tape: #a08a4c;
+}
+.dialog::backdrop,
+.dialog-out::before {
   background: rgb(33 20 48 / 0.6);
+}
+.dialog[open] {
+  animation: sheet-in 260ms var(--ease-back);
+}
+.dialog[open]::backdrop {
+  animation: shade-in 200ms ease-out;
+}
+/* closed: only its picture goes (src/ui/dom.ts) */
+.dialog-out {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  pointer-events: none;
+}
+.dialog-out::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  animation: shade-in 190ms ease-in reverse forwards;
+}
+.dialog-out > .dialog {
+  animation: sheet-out 190ms var(--ease-in) forwards;
+}
+@keyframes sheet-in {
+  from {
+    transform: translateY(34px) rotate(-1.6deg);
+    opacity: 0;
+  }
+  45% {
+    opacity: 1;
+  }
+}
+@keyframes sheet-out {
+  55% {
+    opacity: 1;
+  }
+  to {
+    transform: translateY(60px) rotate(1.6deg);
+    opacity: 0;
+  }
+}
+@keyframes shade-in {
+  from {
+    opacity: 0;
+  }
 }
 .dialog-body {
   display: grid;
   gap: 14px;
-  padding: 24px 26px 26px;
+  min-height: 0;
+  padding: 0 26px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
+/* the title stays while the sheet's inside scrolls */
 .dialog h2 {
-  padding-right: 40px;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: 0 -26px -4px;
+  padding: 26px 70px 4px 26px;
+  background: var(--paper);
   font-size: 1.6rem;
   font-weight: 700;
   line-height: 1.12;
+}
+.dialog h2:focus {
+  outline: none;
 }
 .dialog-close {
   position: absolute;
   top: 12px;
   right: 12px;
+  z-index: 3;
   display: grid;
   place-items: center;
   width: 44px;
   height: 44px;
   padding: 0;
   border: 0;
-  background: none;
+  border-radius: 7px;
+  background: var(--paper);
   cursor: pointer;
 }
 .dialog-close .ico {
   width: 26px;
   height: 26px;
   stroke-width: 2.4;
+  transition: transform var(--t-quick) var(--ease-back);
+}
+.dialog-close:active .ico {
+  transform: scale(0.82);
+}
+@media (hover: hover) {
+  .dialog-close:hover {
+    background: var(--paper-2);
+  }
 }
 .dialog > .dialog-body > .toolbar {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
   justify-content: flex-end;
-  margin-top: 6px;
+  margin: 0 -26px;
+  padding: 12px 26px 24px;
+  background: var(--paper);
 }
+
+/* phones: the sheet comes up from below, its buttons under the thumb */
+[data-layout='phone'] {
+  .dialog,
+  .dialog.wide {
+    width: 100%;
+    max-width: 100%;
+    max-height: calc(var(--vh) - 36px - var(--kb, 0px));
+    margin: auto 0 0;
+    border-radius: 12px 12px 0 0;
+    box-shadow: none;
+  }
+  .dialog[open] {
+    animation: sheet-up 300ms var(--ease);
+  }
+  .dialog-out > .dialog {
+    animation-name: sheet-down;
+  }
+  .dialog > .dialog-body {
+    padding: 0 18px;
+  }
+  .dialog h2 {
+    margin-inline: -18px;
+    padding-left: 18px;
+  }
+  .dialog > .dialog-body > .toolbar {
+    margin: 0 -18px;
+    padding: 12px 18px max(18px, env(safe-area-inset-bottom));
+  }
+  .dialog > .dialog-body > .toolbar .btn {
+    flex: 1 1 auto;
+    min-height: 50px;
+  }
+}
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes sheet-down {
+  to {
+    transform: translateY(100%);
+  }
+}
+[data-layout='land'] {
+  .dialog,
+  .dialog.wide {
+    max-height: calc(var(--vh) - 32px - var(--kb, 0px));
+  }
+  .dialog-body {
+    gap: 10px;
+  }
+  .dialog h2 {
+    padding-top: 18px;
+  }
+  .visit-top {
+    grid-template-columns: 190px minmax(0, 1fr);
+  }
+  .dialog > .dialog-body > .toolbar {
+    padding-block: 8px 14px;
+  }
+}
+
 .idea-row {
   display: flex;
   flex-wrap: wrap;
@@ -104,6 +269,43 @@
 .facts dd {
   font-weight: 600;
   text-align: right;
+}
+
+/* an invitation to a duel: the two against each other, and how long it is open */
+.versus {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 18px;
+  padding: 14px 10px 0;
+  background: linear-gradient(var(--paper-2) 0 0) bottom / 100% 34px no-repeat;
+}
+.versus canvas:last-child {
+  transform: scaleX(-1);
+}
+.versus-vs {
+  align-self: center;
+  font-weight: 700;
+}
+.invite-time {
+  display: grid;
+  gap: 6px;
+}
+.invite-bar {
+  height: 6px;
+  background: var(--fg);
+  transform-origin: left;
+  animation: run-out linear forwards;
+}
+@keyframes run-out {
+  to {
+    transform: scaleX(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .invite-bar {
+    display: none;
+  }
 }
 
 /* profile of a pet */
@@ -182,21 +384,36 @@
 .marry p {
   flex: 1 1 200px;
 }
-.visit-msg:empty {
+.toolbar > :is(.visit-msg, .visit-off) {
+  flex: 1 1 100%;
+}
+.visit-msg:empty,
+.visit-msg:not(:empty) + .visit-off {
   display: none;
 }
+.visit-more {
+  margin: -6px 0 0 -8px;
+}
+.btn.quiet.danger {
+  box-shadow: none;
+}
 @media (max-width: 540px) {
-  .dialog-body {
-    padding: 20px 18px;
-  }
   .visit-top,
   .gift-row {
     grid-template-columns: minmax(0, 1fr);
   }
   .visit-top .mini-screen {
     justify-self: center;
+    width: min(100%, 220px);
+  }
+  .gift-row {
+    align-items: stretch;
   }
   .pet-compare {
     gap: 14px;
   }
+}
+/* the sheet itself has the focus at first (nothing chosen yet): no ring around the whole sheet */
+.dialog:focus-visible {
+  outline: none;
 }
