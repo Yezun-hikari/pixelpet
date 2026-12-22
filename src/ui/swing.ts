@@ -26,7 +26,7 @@ export class Swing {
 
   /** A push: degrees per second, positive = the body goes to the left (the chain turns clockwise). */
   push(v: number): void {
-    if (calm()) return;
+    if (calm() || !this.seen) return;
     this.v += v;
     this.run();
   }
@@ -41,9 +41,19 @@ export class Swing {
 
   /** A short restless rattle: the pet calls. */
   shake(): void {
-    if (calm()) return;
+    if (calm() || !this.seen) return;
     this.shakeAt = performance.now();
     this.run();
+  }
+
+  private get seen(): boolean {
+    return !document.hidden && this.el.offsetWidth > 0;
+  }
+
+  /** The device got another place or size: it turns around the hook there. */
+  settle(): void {
+    // the hook is at the top of the view (sideways the chain just leaves the screen)
+    this.el.style.transformOrigin = `50% ${-Math.max(24, this.el.offsetTop - 6)}px`;
   }
 
   private rest(): void {
@@ -53,15 +63,12 @@ export class Swing {
     this.held = null;
     this.shakeAt = -SHAKE_MS;
     this.el.style.transform = '';
-    this.el.classList.remove('swinging');
   }
 
   private run(): void {
-    if (this.raf || document.hidden || this.el.offsetWidth === 0) return;
+    if (this.raf || !this.seen) return;
     this.last = performance.now();
-    this.el.classList.add('swinging');
-    // it turns around the hook at the top of the view (sideways the chain just leaves the screen)
-    this.el.style.transformOrigin = `50% ${-Math.max(24, this.el.offsetTop - 6)}px`;
+    this.settle();
     this.raf = requestAnimationFrame(this.step);
   }
 
@@ -83,7 +90,7 @@ export class Swing {
     const s = (now - this.shakeAt) / SHAKE_MS;
     // two bursts with a breath between them
     const shake = s < 1 && s >= 0 ? Math.sin(s * SHAKE_MS * 0.058) * 0.5 * Math.max(0, Math.sin(s * Math.PI * 2) ** 2) : 0;
-    if (this.held === null && s >= 1 && Math.abs(this.a) < 0.02 && Math.abs(this.v) < 0.15) {
+    if (this.held === null && s >= 1 && Math.abs(this.a) < 0.004 && Math.abs(this.v) < 0.03) {
       this.rest();
       return;
     }

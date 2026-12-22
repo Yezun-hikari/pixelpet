@@ -178,14 +178,17 @@ export class MessageLine {
   /** Called after a banner button did its job and disappeared (focus handling of the page). */
   onActionDone: (() => void) | null = null;
 
-  /** One line if it fits, otherwise two smaller lines (same height; a very long text borrows the room of the gauges). */
+  /**
+   * One line if it fits, otherwise two or three smaller lines (same height; the gauges stay where they are). Only a text
+   * that does not even fit then borrows their room.
+   */
   private fit(): void {
     const body = this.text.parentElement!;
     body.classList.remove('two');
-    this.el.classList.remove('long');
+    this.el.classList.remove('long', 'over');
     if (body.scrollWidth <= body.clientWidth + 1) return;
     body.classList.add('two');
-    if (body.scrollHeight > body.clientHeight + 1) this.el.classList.add('long');
+    for (const cls of ['long', 'over']) if (body.scrollHeight > body.clientHeight + 1) this.el.classList.add(cls);
   }
 }
 

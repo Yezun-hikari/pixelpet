@@ -98,7 +98,7 @@ onMoment((m, i) => {
   const lcd = app.device.el.querySelector('.screen-lcd')!;
   const n = Math.min(6, Math.ceil((i.amount ?? 1) / 4));
   coinsFlying = Date.now();
-  for (let c = 0; c < n; c++) void toss(coinMark(), lcd, coins.querySelector('.coin')!, { size: 24, ms: COIN_FLIGHT, delay: c * 75, lift: 60 + c * 9 }).then(() => playOnce(coins, 'bump', 260));
+  for (let c = 0; c < n; c++) void toss(coinMark(), lcd, coins.querySelector('.coin')!, { size: 24, ms: COIN_FLIGHT, delay: c * 75, steep: true }).then(() => coins.classList.contains('bump') || playOnce(coins, 'bump', 260));
 });
 
 function renderHeader(): void {

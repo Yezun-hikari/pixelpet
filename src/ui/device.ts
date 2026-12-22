@@ -92,6 +92,8 @@ const EGG_SAYS = ['Klopf, klopf – da bewegt sich etwas!', 'Dein Ei wird schön
 const CALL_AGAIN_MS = 24_000;
 /** Scenes on the LCD that nothing should cover. */
 const BIG: AnimKind[] = ['hatch', 'evolve', 'marry'];
+/** From here on (ms) the scene shows who it is: news, gauges and icons do not tell before. */
+const REVEAL: Partial<Record<AnimKind, number>> = { hatch: 1600, evolve: 2250 };
 
 interface MenuItem extends MenuEntry {
   run: () => void;
@@ -117,6 +119,9 @@ export class Device {
   private readonly icons = new Map<IconId, HTMLButtonElement>();
   private readonly keys = new Map<Key, HTMLButtonElement>();
   private readonly keyDownAt = new Map<Key, number>();
+  private readonly keyUp = new Map<Key, number>();
+  /** Keyboard keys that are down (their key-up counts wherever the focus is by then). */
+  private readonly held = new Map<string, Key>();
   /** The message line; placed by the page (under the device, or next to it in landscape). */
   readonly line = new MessageLine();
   /**
@@ -255,16 +260,25 @@ export class Device {
       const k = map[e.key];
       if (!k) return;
       e.preventDefault();
-      if (!e.repeat) this.press(k, true);
+      if (e.repeat || this.held.has(e.key)) return;
+      this.held.set(e.key, k);
+      this.press(k, true);
     });
-    window.addEventListener('keyup', (e) => {
-      if (!this.keysActive || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
-      const map: Record<string, Key> = { ArrowLeft: 'a', ArrowRight: 'b', '1': 'a', '2': 'b', '3': 'c', Escape: 'c', Backspace: 'c', Enter: 'b' };
-      const k = map[e.key];
-      if (!k) return;
+    const letGo = (key: string) => {
+      const k = this.held.get(key);
+      if (!k || !this.held.delete(key)) return;
       this.press(k, false);
-    });
+    };
+    window.addEventListener('keyup', (e) => letGo(e.key));
+    window.addEventListener('blur', () => [...this.held.keys()].forEach(letGo));
+
+    // in sight again (back from a section) or another size: painted before the browser shows it, never the old picture
+    new ResizeObserver(() => {
+      if (!this.raf || this.el.offsetWidth === 0) return;
+      this.swing.settle();
+      // (games and visits are drawn every frame anyway, by the clock of the frames)
+      if (!this.playing && !this.overlay) this.draw(clock());
+    }).observe(screen);
   }
 
   /**
@@ -318,13 +332,30 @@ export class Device {
     this.line.post(text, 'say');
   }
 
-  animate(kind: AnimKind, item?: string, extra: Pick<Anim, 'look' | 'partner' | 'gain' | 'learned'> = {}): void {
-    this.anim = { kind, start: Date.now(), item, ...extra };
+  animate(kind: AnimKind, item?: string, extra: Pick<Anim, 'look' | 'partner' | 'gain' | 'learned' | 'poop' | 'from'> = {}): void {
+    this.anim = { kind, start: clock(), item, ...extra };
+    // the big scenes are seen: nothing else on the LCD (a running game ends first, see draw)
+    if (BIG.includes(kind) && !this.playing) this.mode = { kind: 'room' };
+    this.holdNews();
+  }
+
+  /** News never cover the rules of a running minigame and never run ahead of a big scene: they show afterwards. */
+  private holdNews(): void {
+    this.line.setHold(this.mode.kind === 'game' || this.secret);
+  }
+
+  private get secret(): boolean {
+    const a = this.anim;
+    return a !== null && clock() - a.start < (REVEAL[a.kind] ?? 0);
   }
 
   /** A game, a duel or a big scene is on the LCD: nothing else should ask for attention now. */
   get busy(): boolean {
-    return this.playing || !!this.overlay?.dueling || (this.anim !== null && BIG.includes(this.anim.kind));
+    return this.playing || !!this.overlay?.dueling || this.bigScene;
+  }
+
+  private get bigScene(): boolean {
+    return this.anim !== null && BIG.includes(this.anim.kind);
   }
 
   /** The first minute's guidance waits for the player to feed the newborn. */
@@ -340,7 +371,7 @@ export class Device {
 
   /** The pet calls: the device rattles on its chain. */
   call(): void {
-    this.rattledAt = Date.now();
+    this.rattledAt = clock();
     this.swing.shake();
   }
 
@@ -358,6 +389,7 @@ export class Device {
   reset(): void {
     this.touch();
     this.mode = { kind: 'room' };
+    this.anim = null;
   }
 
   /** Hands the LCD, keys and icons to `o` (null: the device is the pet's own again). */
@@ -389,7 +421,7 @@ export class Device {
     const s = this.scene;
     s.x = s.from = s.to = x;
     s.t0 = s.t1 = 0;
-    s.nextMove = Date.now() + 1500;
+    s.nextMove = clock() + 1500;
   }
 
   // ---------- input ----------
@@ -398,13 +430,14 @@ export class Device {
   private showKey(k: Key, down: boolean): void {
     const b = this.keys.get(k);
     if (!b) return;
+    clearTimeout(this.keyUp.get(k));
     if (down) {
       this.keyDownAt.set(k, performance.now());
       b.classList.add('pressed');
       return;
     }
     const wait = Math.max(0, 110 - (performance.now() - (this.keyDownAt.get(k) ?? 0)));
-    setTimeout(() => b.classList.remove('pressed'), wait);
+    this.keyUp.set(k, window.setTimeout(() => b.classList.remove('pressed'), wait));
   }
 
   /** The plastic body can be pushed with a tap or pulled aside; keys, icons and the LCD do their own thing. */
@@ -444,6 +477,8 @@ export class Device {
     };
     shell.addEventListener('pointerup', up);
     shell.addEventListener('pointercancel', up);
+    // (also when the device goes out of sight in the middle of it)
+    shell.addEventListener('lostpointercapture', up);
   }
 
   /** Whoever is inside feels it: the egg wobbles, the pet hops. No effect on its values. */
@@ -454,7 +489,7 @@ export class Device {
     this.touch();
     if (g.daycare) return;
     if (p.stage === 'egg') {
-      touchEgg(this.scene, Date.now());
+      touchEgg(this.scene, clock());
       const n = this.eggTouches++;
       if (n % 3 === 0) this.say(EGG_SAYS[(n / 3) % EGG_SAYS.length]);
     } else if (hatched(p) && p.lightsOn && !p.asleep && !p.sick) this.animate('poke');
@@ -472,6 +507,7 @@ export class Device {
     const p = g.pet;
     if (g.daycare || p.stage === 'gone') return null;
     if (p.stage === 'egg') return 'egg';
+    if (this.bigScene) return null;
     if (this.mode.kind === 'menu') return 'menu';
     if (this.mode.kind !== 'room' || this.overlay) return null;
     if (!p.asleep && p.hunger <= HUNGRY) return 'feed';
@@ -623,13 +659,15 @@ export class Device {
       const r = m.game.result;
       this.mode = { kind: 'room' };
       // the result's own messages may show at once, in their order
-      this.line.setHold(false);
+      this.holdNews();
       this.host.gameOver(r);
     }
   }
 
   private activate(id: IconId): void {
     const g = this.host.game();
+    // (what was said before does not belong to what opens now)
+    this.line.dropSay();
     switch (id) {
       case 'feed': {
         const items: MenuItem[] = [
@@ -767,14 +805,19 @@ export class Device {
   }
 
   private draw(now: number): void {
-    // news never cover the rules of a running minigame (they show once it is over)
-    this.line.setHold(this.mode.kind === 'game');
+    this.holdNews();
     this.settleTap();
     const g = this.host.game();
     const lcd = this.lcd;
     const m = this.mode;
     let dark = false;
-    this.line.meters.update(g);
+    const inEgg = this.secret && this.anim?.kind === 'hatch';
+    if (!inEgg) this.line.meters.update(g);
+    if (this.anim) {
+      // a big scene waits for the end of a game
+      if (m.kind === 'game' && this.bigScene) this.anim.start = now;
+      else if (now - this.anim.start > ANIM_MS[this.anim.kind]) this.anim = null;
+    }
     const coach = this.coachStep(g) ?? undefined;
     if (this.el.dataset.coach !== coach) {
       if (coach) this.el.dataset.coach = coach;
@@ -793,7 +836,6 @@ export class Device {
       return;
     }
     if (this.el.offsetWidth === 0) {
-      if (this.anim && now - this.anim.start > ANIM_MS[this.anim.kind]) this.anim = null;
       this.paintState(g);
       this.line.setDevice(this.lineState(g, true));
       return;
@@ -810,11 +852,13 @@ export class Device {
       this.checkGame();
     } else {
       dark = drawRoom(lcd, this.preview ? { ...g, ...this.preview } : g, this.scene, this.anim, now).dark;
-      if (this.anim && now - this.anim.start > ANIM_MS[this.anim.kind]) this.anim = null;
     }
     lcd.flush(dark);
-    this.paintState(g);
-    this.line.setDevice(this.lineState(g));
+    if (inEgg) this.line.setDevice({ text: 'Dein Ei schlüpft!', icon: 'heart' });
+    else {
+      this.paintState(g);
+      this.line.setDevice(this.lineState(g));
+    }
   }
 
   /** The default of the message line: first-start tip, controls of the current screen, or what the pet needs. */

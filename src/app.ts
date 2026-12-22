@@ -224,9 +224,18 @@ export class App {
     const did = before?.what;
     const changes = before ? gainsOf(before.stats, p) : [];
     const gain = changes.length ? changes.reduce((a, b) => (Math.abs(b.to - b.from) > Math.abs(a.to - a.from) ? b : a)) : undefined;
-    const numbers = changes.map((c) => ` ${STAT_NAME[c.what]} ${signed(c.to - c.from)}`).join(' ·');
+    const numbers = changes.map((c) => ` ${STAT_NAME[c.what]} ${signed(c.to - c.from)}`).join(',');
     let coins = 0;
     const coinWhy: string[] = [];
+    // (a whim or bedtime is a call, too: it rings once)
+    let rang = false;
+    const ring = () => {
+      if (rang) return;
+      rang = true;
+      moment('call');
+      sfx.call();
+      device.call();
+    };
     for (const e of ev) {
       switch (e.kind) {
         case 'hatch':
@@ -241,7 +250,7 @@ export class App {
           break;
         case 'evolve': {
           const senior = e.from === e.to;
-          device.animate('evolve');
+          device.animate('evolve', undefined, { from: e.from });
           device.push(-9);
           sfx.hatch();
           moment('evolve');
@@ -254,8 +263,7 @@ export class App {
           moment('sleep');
           if (p.lightsOn) {
             device.say(`${p.name} ist müde und schläft. Mach das Licht aus!`);
-            sfx.call();
-            device.call();
+            ring();
             this.notify(`${p.name} schläft – Licht aus!`);
           } else device.say(`${p.name} schläft. Gute Nacht!`);
           break;
@@ -275,17 +283,13 @@ export class App {
           if (live) device.say(`${p.name} hat ein Häufchen gemacht.`);
           break;
         case 'call':
-          moment('call');
-          sfx.call();
-          device.call();
+          ring();
           if (p.hunger <= 0) this.notify(`${p.name} hat Hunger!`);
           else if (p.happy <= 0) this.notify(`${p.name} ist traurig.`);
           else if (p.poop >= DIRTY_POOP) this.notify(`${p.name} braucht ein sauberes Zuhause.`);
           break;
         case 'whim':
-          moment('call');
-          sfx.call();
-          device.call();
+          ring();
           device.say(whimText(p.name));
           this.notify(whimText(p.name));
           break;
@@ -367,7 +371,7 @@ export class App {
           break;
         case 'clean': {
           const n = before?.poop ?? 1;
-          device.animate('clean');
+          device.animate('clean', undefined, { poop: n });
           sfx.happy();
           moment('clean');
           device.say(n > 1 ? `Blitzblank! ${n} Häufchen sind weg.` : 'Blitzblank! Das Häufchen ist weg.');

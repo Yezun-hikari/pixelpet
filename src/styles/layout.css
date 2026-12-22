@@ -167,7 +167,7 @@ main {
   display: flex;
   align-items: stretch;
   gap: 8px;
-  height: 48px;
+  height: var(--line-h, 48px);
   border: 4px solid;
   border-color: #f4f5fa #a3a5b8 #8d8fa5 #e4e6ef;
   background: #fffdf6;
@@ -208,6 +208,18 @@ main {
   line-height: 1.15;
   white-space: normal;
 }
+/* longer still: three lines, and the room of the icon */
+.msgline.long .msg-ico {
+  display: none;
+}
+.msgline.long .msg-live {
+  padding: 0 0 0 7px;
+}
+.msgline.long .msg-body.two {
+  -webkit-line-clamp: 3;
+  font-size: min(12.5px, (var(--line-h, 48px) - 8px) / 3.2);
+  line-height: 1.05;
+}
 .msg-hint {
   font-weight: 400;
   color: #64586e;
@@ -228,7 +240,6 @@ main {
 @keyframes msg-in {
   from {
     transform: translateY(6px);
-    opacity: 0;
   }
 }
 /* what an action changed */
@@ -243,23 +254,19 @@ main {
 .msgline[data-kind='error'] .gain {
   color: inherit;
 }
-.msg-live.pop .gain {
-  animation: gain-in 0.32s 0.16s var(--ease-back) backwards;
-}
-@keyframes gain-in {
-  from {
-    transform: scale(0.6);
-  }
-}
 
 /* how the pet is: three gauges at the end of the label (src/ui/meters.ts) */
 .meters {
   flex: none;
-  align-self: center;
+  align-content: center;
   display: grid;
   gap: 3px;
   padding: 0 11px 0 9px;
-  border-left: 1px solid rgb(51 35 58 / 0.18);
+  background: linear-gradient(rgb(51 35 58 / 0.18), rgb(51 35 58 / 0.18)) 0 50% / 1px 30px no-repeat;
+}
+/* (an error paints the label red; the gauges keep their paper) */
+.msgline[data-kind='error'] .meters {
+  background: #fffdf6;
 }
 .meter {
   display: flex;
@@ -284,7 +291,7 @@ main {
   content: '';
   position: absolute;
   inset: 0;
-  background: repeating-linear-gradient(90deg, transparent 0 8.5px, #fffdf6 8.5px 10.5px);
+  background: repeating-linear-gradient(90deg, transparent 0 calc(25% - 1.5px), #fffdf6 calc(25% - 1.5px) calc(25% + 0.5px));
 }
 .meter-fill {
   display: block;
@@ -317,7 +324,7 @@ main {
 }
 @keyframes meter-up {
   35% {
-    transform: translateY(-3px) scale(1.5);
+    transform: translateY(-2px);
   }
 }
 @keyframes meter-down {
@@ -328,7 +335,7 @@ main {
     transform: translateX(2px);
   }
 }
-.msgline:is(.has-action, .long, [data-kind='error']) .meters {
+.msgline:is(.has-action, .over) .meters {
   display: none;
 }
 .msg-action .btn {
@@ -350,8 +357,11 @@ main {
   .msgline[data-kind='error'] {
     background-color: #c9352c;
   }
+  .msgline[data-kind='error'] .meters {
+    background-color: #efe6d6;
+  }
   .meter-bar::after {
-    background: repeating-linear-gradient(90deg, transparent 0 8.5px, #efe6d6 8.5px 10.5px);
+    background: repeating-linear-gradient(90deg, transparent 0 calc(25% - 1.5px), #efe6d6 calc(25% - 1.5px) calc(25% + 0.5px));
   }
 }
 /* on a dark wall (night, or the light is off) the wood is pale */
@@ -428,6 +438,9 @@ main {
   }
   [data-layout='wide'] .msgline {
     width: 296px;
+  }
+  [data-layout='wide'] .meter-bar {
+    width: 26px;
   }
 }
 
@@ -506,7 +519,7 @@ main {
     height: 32px;
   }
   [data-layout='phone'][data-view='geraet'] .msgline {
-    height: 44px;
+    --line-h: 44px;
     margin-bottom: 4px;
   }
 }
@@ -526,6 +539,7 @@ main {
 }
 [data-layout='phone']:not([data-view='geraet']) .msgline {
   width: 100%;
+  --line-h: 44px;
   height: 36px;
   border: 0;
   box-shadow: none;
@@ -579,7 +593,7 @@ main {
 }
 [data-layout='land'] .msgline {
   grid-area: msg;
-  height: 44px;
+  --line-h: 44px;
   margin: 8px 10px 0 4px;
   box-shadow: 3px 4px 0 var(--wall-shade);
 }
