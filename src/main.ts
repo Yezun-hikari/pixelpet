@@ -5,14 +5,16 @@ import { goneText } from './game/info.ts';
 import { accountUrl, chipLabel, getClient, loginUrl, safeConfigured } from './online/account.ts';
 import { supabaseTransport } from './online/live.ts';
 import { h, setFocusFallback, setMessageSink } from './ui/dom.ts';
-import { icon, logoMark } from './ui/icons.ts';
+import { coinMark, icon } from './ui/icons.ts';
 import type { LineState } from './ui/msgline.ts';
 import { Nav } from './ui/nav.ts';
 import { Panel } from './ui/panel.ts';
+import { room, shelfThings } from './ui/scene.ts';
 import { initShell } from './ui/shell.ts';
 import { Visits } from './ui/visit.ts';
 
 initShell();
+document.body.prepend(room());
 
 const app = new App();
 const panel = new Panel(app);
@@ -20,11 +22,12 @@ const line = app.device.line;
 // every short message (coins, purchases, errors …) goes to the message line under the device
 setMessageSink((msg, ico, error) => line.post(msg, error ? 'error' : 'event', ico));
 
-// header: logo, coins, account chip
+// header = the shelf: the name in wooden letters, a few things, coins, account chip
 const brand = document.querySelector<HTMLAnchorElement>('.topbar .brand')!;
-brand.replaceChildren(logoMark(30), h('span', { class: 'brand-name', text: 'Pixelpet' }));
+brand.replaceChildren(h('span', { class: 'brand-name', text: 'Pixelpet' }));
+brand.after(shelfThings());
 const coinCount = h('span', { class: 'n' });
-const coins = h('span', { class: 'coins', role: 'status', 'aria-label': 'Münzen' }, h('span', { class: 'coin-ico' }, icon('coin')), coinCount);
+const coins = h('span', { class: 'coins', role: 'status', 'aria-label': 'Münzen' }, coinMark(), coinCount);
 const chipText = h('span', { class: 'chip-text' });
 const chipDot = h('span', { class: 'chip-dot', 'aria-hidden': 'true' });
 const chip = h('a', { class: 'auth-chip', id: 'auth-status' }, h('span', { class: 'chip-avatar' }, icon('user'), chipDot), chipText);
@@ -35,7 +38,7 @@ panel.headTools.append(chip2);
 
 // the device view: device + message line (never on top of the LCD)
 const homeTitle = h('h2', { class: 'sr-only', id: 'geraet-title', tabindex: -1, text: 'Gerät' });
-const play = h('section', { class: 'play', 'aria-labelledby': 'geraet-title' }, homeTitle, app.device.el, line.el);
+const play = h('section', { class: 'play', 'aria-labelledby': 'geraet-title' }, homeTitle, h('span', { class: 'hook', 'aria-hidden': 'true' }), app.device.el, line.el);
 const root = document.querySelector<HTMLElement>('#app')!;
 root.append(play, panel.el);
 // live visits: friends' online status, going over to them, guests in the own room, duels

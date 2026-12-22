@@ -1,8 +1,7 @@
 /** Everything next to / below the device: shop, wardrobe, lexicon, achievements, diary, friends, leaderboard, options. */
 import type { App } from '../app.ts';
-import { H, Lcd, spriteCanvas, W } from '../art/lcd.ts';
-import { drawBackground, drawPet, petPortrait, type Look } from '../art/scene.ts';
-import { PETS, silhouette } from '../art/sprites.ts';
+import type { Look } from '../art/scene.ts';
+import { PETS } from '../art/sprites.ts';
 import * as A from '../game/actions.ts';
 import {
   ACHIEVEMENTS,
@@ -50,13 +49,14 @@ import type { FormId, Game, GameEvent, Stage } from '../game/types.ts';
 import { currentUser, ready as kontoReady } from '@yezun/konto';
 import { accountUrl, errorMessage, loginUrl, readSession, statusHint } from '../online/account.ts';
 import { STICKERS, type AddFriendResult, type Board, type FriendRequest, type Profile, type Proposal } from '../online/social.ts';
-import { closeUp, itemIcon, miniLcd } from './device.ts';
+import { closeUp, miniLcd } from './device.ts';
 import { confirmDialog } from './dialogs.ts';
 import { waitingText } from './nav.ts';
-import { button, formatAge, formatTime, h, keyboardInput, modal, pixelText, toast } from './dom.ts';
-import { icon, type IconName } from './icons.ts';
+import { button, formatAge, formatTime, h, keyboardInput, modal, toast } from './dom.ts';
+import { coinMark, icon, type IconName } from './icons.ts';
 import { getShell, onShell, setShell, SHELLS } from './shell.ts';
 import { setSound } from './sound.ts';
+import { goods, patch, petShape, petSticker, poster } from './stickers.ts';
 import { lookOf, moodOf, type Visits } from './visit.ts';
 import { PRESENCE_REFRESH_MS } from '../online/presence.ts';
 
@@ -80,23 +80,24 @@ const STICKY: View[] = ['freunde', 'rangliste', 'optionen', 'hilfe', 'mehr', 'ge
 const ONLINE_VIEWS: View[] = ['freunde', 'rangliste', 'optionen'];
 /** The sections in the "Mehr" list on phones (the others have their own entry in the tab bar). */
 export const MORE: { id: Tab; lead: string }[] = [
-  { id: 'hilfe', lead: 'Tasten, Symbole und Pflege kurz erklärt' },
-  { id: 'lexikon', lead: 'Alle Formen, die du schon entdeckt hast' },
-  { id: 'erfolge', lead: 'Ziele und Belohnungen, Statistik' },
-  { id: 'tagebuch', lead: 'Was zuletzt passiert ist, Ahnengalerie' },
-  { id: 'rangliste', lead: 'Die eifrigsten Haustier-Halter' },
-  { id: 'optionen', lead: 'Name, Gehäuse, Ton, Sicherung, Konto' },
+  { id: 'lexikon', lead: 'Stickeralbum' },
+  { id: 'erfolge', lead: 'Aufnäher und Statistik' },
+  { id: 'tagebuch', lead: 'Neues und Ahnen' },
+  { id: 'rangliste', lead: 'Wer liegt vorn?' },
+  { id: 'hilfe', lead: 'Anleitung' },
+  { id: 'optionen', lead: 'Name, Farbe, Ton, Konto' },
 ];
 const VIEW_TITLE: Record<View, string> = { ...(Object.fromEntries(TABS) as Record<Tab, string>), mehr: 'Mehr', geraet: 'Gerät' };
 
 const petAge = (min: number) => ageText({ ageMin: min });
 const KIND_NAME: Record<ItemKind, string> = { food: 'Essen', toy: 'Spielzeug', hat: 'Kopfschmuck', bg: 'Hintergründe' };
 const SHOP_KINDS: ItemKind[] = ['food', 'toy', 'hat', 'bg'];
-const KIND_LEAD: Record<ItemKind, string> = {
-  food: 'Mahlzeit und Snack sind am Gerät immer gratis. Gekauftes Essen kommt in den Vorrat (Menü „Füttern“).',
-  toy: 'Einmal kaufen, immer wieder spielen – im Menü „Spielen“ am Gerät.',
-  hat: 'Tippe auf ein Bild zum Anprobieren – oben siehst du, wie es aussieht.',
-  bg: 'Tippe auf ein Bild zum Anprobieren – oben siehst du, wie es aussieht.',
+/** One line of small print per group of goods. */
+const KIND_NOTE: Record<ItemKind, string> = {
+  food: `Süßes zählt wie ein Snack: ${SNACK_ACHE}-mal oder öfter kurz hintereinander genascht, kann es Bauchweh machen. Suppe isst dein Haustier auch krank – sie wirkt wie eine Dosis Medizin.`,
+  toy: 'Einmal kaufen, immer wieder spielen: im Menü „Spielen“ am Gerät.',
+  hat: 'Zum Anprobieren antippen. Gekauftes hängt danach im Schrank.',
+  bg: 'Zum Anprobieren antippen. Gekauftes hängt danach im Schrank.',
 };
 
 /** Countable achievements: progress for the bar. */
@@ -121,8 +122,6 @@ export class Panel {
   private tryOn: { kind: 'hat' | 'bg'; id: string } | null = null;
   private readonly title: HTMLElement;
   private readonly sub: HTMLElement;
-  private readonly subText: HTMLElement;
-  private readonly subCoins: HTMLElement;
   private readonly headCoins: HTMLElement;
   private readonly headMini: ReturnType<typeof closeUp>;
   private readonly back: HTMLButtonElement;
@@ -145,7 +144,6 @@ export class Panel {
       const b = h(
         'button',
         { type: 'button', role: 'tab', class: 'tab', id: `tab-${id}`, 'aria-controls': 'panel-body' },
-        icon(id as IconName),
         h('span', { class: 'tab-label', text: label }),
       );
       b.addEventListener('click', () => this.go(id));
@@ -155,12 +153,9 @@ export class Panel {
     list.addEventListener('keydown', (e) => {
       const ids = TABS.map(([id]) => id);
       const i = Math.max(0, ids.indexOf(this.view as Tab));
-      const cols = getComputedStyle(list).gridTemplateColumns.split(' ').length || ids.length;
-      const to: Record<string, number> = {
+            const to: Record<string, number> = {
         ArrowRight: (i + 1) % ids.length,
         ArrowLeft: (i - 1 + ids.length) % ids.length,
-        ArrowDown: Math.min(ids.length - 1, i + cols),
-        ArrowUp: Math.max(0, i - cols),
         Home: 0,
         End: ids.length - 1,
       };
@@ -173,12 +168,9 @@ export class Panel {
     });
 
     // compact header of every view: live mini LCD of the own pet (with try-on), title, coins
-    this.headMini = closeUp(() => this.headLook(), 96);
+    this.headMini = closeUp(() => this.headLook(), 72);
     this.title = h('h2', { class: 'view-title', id: 'view-title', tabindex: -1 });
-    // narrow screens: the coins move into the line under the title (CSS)
-    this.subCoins = h('span', { class: 'view-sub-coins' });
-    this.subText = h('span', { class: 'view-sub-text' });
-    this.sub = h('p', { class: 'view-sub' }, h('span', { class: 'view-sub-money' }, icon('coin'), this.subCoins, h('span', { class: 'sr-only', text: ' Münzen, ' })), this.subText);
+    this.sub = h('p', { class: 'view-sub' });
     this.headCoins = h('span', { class: 'view-coins' });
     this.back = button(h('span', { class: 'btn-in' }, icon('back'), h('span', { class: 'view-back-label', text: 'Mehr' })), () => this.go('mehr'), { class: 'btn small ghost view-back', 'aria-label': 'Zurück zu „Mehr“' });
     const head = h(
@@ -187,7 +179,7 @@ export class Panel {
       this.back,
       this.headMini.el,
       h('div', { class: 'view-name' }, this.title, this.sub),
-      h('div', { class: 'view-tools' }, h('span', { class: 'view-money', role: 'img' }, icon('coin'), this.headCoins), this.headTools),
+      h('div', { class: 'view-tools' }, h('span', { class: 'view-money', role: 'img' }, coinMark(), this.headCoins), this.headTools),
     );
 
     this.body = h('div', { class: 'panel-body', id: 'panel-body', role: 'tabpanel', tabindex: -1, 'aria-labelledby': 'view-title' });
@@ -256,13 +248,12 @@ export class Panel {
   private paintHead(): void {
     const g = this.app.g;
     this.headCoins.textContent = g.coins.toLocaleString('de-DE');
-    this.subCoins.textContent = g.coins.toLocaleString('de-DE');
     this.headCoins.parentElement!.setAttribute('aria-label', `${g.coins} Münzen`);
     const t = this.tryOn;
-    const wearing = [g.hat ? ITEM[g.hat]?.name : null, g.bg ? ITEM[g.bg]?.name : null].filter(Boolean).join(' · ');
-    const sub = t ? `Anprobe: ${ITEM[t.id]?.name ?? ''}` : wearing ? `${g.pet.name} · ${wearing}` : g.pet.name;
-    if (this.subText.textContent !== sub) this.subText.textContent = sub;
-    this.sub.classList.toggle('trying', !!t);
+    // only the try-on needs a second line (what the pet wears is on its picture)
+    const sub = t ? `Anprobe: ${ITEM[t.id]?.name ?? ''}` : '';
+    if (this.sub.textContent !== sub) this.sub.textContent = sub;
+    this.sub.hidden = !t;
     const look = this.headLook();
     const label = `${g.pet.name}${look.hat ? ` mit ${ITEM[look.hat]?.name}` : ''}${look.bg ? `, Hintergrund ${ITEM[look.bg]?.name}` : ''}${t ? ' (Anprobe)' : ''}`;
     this.headMini.canvas.setAttribute('aria-label', label);
@@ -303,8 +294,8 @@ export class Panel {
     this.paintHead();
     this.headMini.refresh();
     this.render();
-    // a new view starts at its top (on phones the panel itself scrolls)
-    if (changed) this.el.scrollTop = 0;
+    // a new view starts at its top (on phones the panel itself scrolls, on wide screens its page)
+    if (changed) this.el.scrollTop = this.body.scrollTop = 0;
   }
 
   render(): void {
@@ -320,39 +311,28 @@ export class Panel {
     if (focusKey) this.body.querySelector<HTMLElement>(`[data-focus="${CSS.escape(focusKey)}"]`)?.focus();
   }
 
-  /** The lead of a view (its title is in the view header above). */
-  private head(_title: string, lead: string, extra?: Node | null): HTMLElement {
-    return h('div', { class: 'pane-head' }, h('div', {}, h('p', { class: 'muted', text: lead })), extra ?? null);
-  }
-
   // ---------- navigation views ----------
 
-  /** Phones: the sections without their own entry in the tab bar, as printed tiles; above them the pet's card. */
+  /** Phones: the sections without their own entry in the tab bar, as a stack of books; on top sits the pet. */
   private mehr(): Node[] {
     const g = this.app.g;
     const p = g.pet;
     const n = this.app.proposals.length;
     const r = this.app.friendRequests.length;
-    const facts = hatched(p) ? `${STAGE_NAME[p.stage]} · ${p.ageMin < DAY ? formatAge(p.ageMin) : petAge(p.ageMin)} alt · Generation ${p.generation}` : p.stage === 'egg' ? `Ei · Generation ${p.generation}` : `Generation ${p.generation}`;
+    const facts = hatched(p) ? `${STAGE_NAME[p.stage]}, ${p.ageMin < DAY ? formatAge(p.ageMin) : petAge(p.ageMin)} alt, Generation ${p.generation}` : p.stage === 'egg' ? `Ei, Generation ${p.generation}` : `Generation ${p.generation}`;
     const card = h(
       'div',
       { class: 'more-card' },
-      h('div', { class: 'more-card-art' }, portrait({ form: previewForm(g), hat: g.hat, bg: null, senior: p.stage === 'senior' }, 4)),
-      h('div', { class: 'more-card-text' }, h('span', { class: 'eyebrow', text: 'Steckbrief' }), h('strong', { class: 'more-card-name' }, ...pixelText(p.name)), h('span', { class: 'small muted', text: facts })),
+      h('div', { class: 'more-card-art' }, petSticker({ form: previewForm(g), hat: g.hat, bg: null, senior: p.stage === 'senior' }, 5, 0)),
+      h('div', { class: 'more-card-text' }, h('strong', { class: 'more-card-name', text: p.name }), h('span', { class: 'small', text: facts })),
     );
     const out: Node[] = [
       card,
       h(
         'ul',
-        { class: 'more-grid' },
+        { class: 'spines' },
         ...MORE.map(({ id, lead }) => {
-          const a = h(
-            'a',
-            { class: 'more-tile', href: `#${id}`, 'data-focus': `more-${id}` },
-            h('span', { class: 'more-ico' }, icon(id as IconName)),
-            h('span', { class: 'more-name', text: VIEW_TITLE[id] }),
-            h('span', { class: 'more-lead', text: lead }),
-          );
+          const a = h('a', { class: `spine s-${id}`, href: `#${id}`, 'data-focus': `more-${id}` }, h('span', { class: 'spine-name', text: VIEW_TITLE[id] }), h('span', { class: 'spine-lead', text: lead }));
           a.addEventListener('click', (e) => {
             e.preventDefault();
             this.go(id);
@@ -361,8 +341,8 @@ export class Panel {
         }),
       ),
     ];
-    if (n) out.push(h('p', { class: 'note small' }, icon('ring'), h('span', { text: `${n} ${n === 1 ? 'Heiratsantrag wartet' : 'Heiratsanträge warten'} im Bereich „Freunde“.` })));
-    if (r) out.push(h('p', { class: 'note small' }, icon('freunde'), h('span', { text: `${r} ${r === 1 ? 'Freundschaftsanfrage wartet' : 'Freundschaftsanfragen warten'} im Bereich „Freunde“.` })));
+    if (n) out.push(h('p', { class: 'note', text: `${n} ${n === 1 ? 'Heiratsantrag wartet' : 'Heiratsanträge warten'} im Bereich „Freunde“.` }));
+    if (r) out.push(h('p', { class: 'note', text: `${r} ${r === 1 ? 'Freundschaftsanfrage wartet' : 'Freundschaftsanfragen warten'} im Bereich „Freunde“.` }));
     return out;
   }
 
@@ -385,7 +365,7 @@ export class Panel {
 
   /** A link to the full how-to ("So geht’s"). */
   private helpLink(): HTMLElement {
-    const a = h('a', { class: 'btn small help-link', href: '#hilfe', 'data-focus': 'help-link' }, h('span', { class: 'btn-in' }, icon('hilfe'), 'Alles erklärt: So geht’s'));
+    const a = h('a', { class: 'btn small help-link', href: '#hilfe', 'data-focus': 'help-link' }, 'Ganze Anleitung: So geht’s');
     a.addEventListener('click', (e) => {
       e.preventDefault();
       this.go('hilfe');
@@ -542,16 +522,18 @@ export class Panel {
 
     // contents: buttons (not #links – the hash is the page route), scrolling to the section and focusing its heading
     const toc = h('nav', { class: 'help-toc', 'aria-label': 'Inhalt' });
-    const out: Node[] = [this.head('So geht’s', 'Alles Wichtige zur Pflege, kurz erklärt. Dein Haustier lebt in echter Zeit weiter, auch wenn die Seite geschlossen ist.'), toc];
+    const out: Node[] = [h('p', { class: 'help-lead', text: 'Dein Haustier lebt in echter Zeit weiter, auch wenn die Seite geschlossen ist.' }), toc];
+    const folds = h('div', { class: 'leaflet' });
+    out.push(folds);
     for (const sec of sections) {
-      const title = h('h3', { id: `hilfe-${sec.id}`, tabindex: -1 }, ...pixelText(sec.title));
+      const title = h('h3', { id: `hilfe-${sec.id}`, tabindex: -1, text: sec.title });
       const b = button(sec.title, () => {
         title.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
         title.classList.toggle('no-ring', !keyboardInput());
         title.focus({ preventScroll: true });
-      }, { class: 'chip', 'data-focus': `toc-${sec.id}` });
+      }, { class: 'toc-link', 'data-focus': `toc-${sec.id}` });
       toc.append(b);
-      out.push(h('section', { class: 'group help-sec', 'aria-labelledby': `hilfe-${sec.id}` }, h('div', { class: 'group-head' }, title), ...sec.body));
+      folds.append(h('section', { class: 'help-sec', 'aria-labelledby': `hilfe-${sec.id}` }, title, ...sec.body));
     }
     return out;
   }
@@ -562,7 +544,7 @@ export class Panel {
     const g = this.app.g;
     const kind = this.shopKind;
     // the four groups: one at a time (segmented control)
-    const seg = h('div', { class: 'segmented shop-kinds', role: 'radiogroup', 'aria-label': 'Warengruppe' });
+    const seg = h('div', { class: 'segmented', role: 'radiogroup', 'aria-label': 'Warengruppe' });
     SHOP_KINDS.forEach((k) => {
       const on = k === kind;
       const r = h('button', { type: 'button', role: 'radio', class: 'seg', 'aria-checked': String(on), tabindex: on ? 0 : -1, text: KIND_NAME[k], 'data-focus': `kind-${k}` });
@@ -571,7 +553,7 @@ export class Panel {
     });
     radioKeys(seg, (i) => this.pickShopKind(SHOP_KINDS[i]));
 
-    const grid = h('div', { class: 'grid shop' });
+    const grid = h('div', { class: 'shelves' });
     for (const item of ITEMS.filter((i) => i.kind === kind)) {
       const owned = kind !== 'food' && g.owned.includes(item.id);
       const worn = owned && (kind === 'hat' || kind === 'bg') && g[kind] === item.id;
@@ -579,75 +561,53 @@ export class Panel {
       const missing = item.price - g.coins;
       const wearable = kind === 'hat' || kind === 'bg';
       const trying = this.tryOn?.id === item.id;
-      const pic = this.itemPreview(item.id, kind);
+      const pic = this.itemPreview(item.id, kind, trying);
       // hats and backgrounds: the picture itself is a try-on button
       const art = wearable
         ? h('button', { type: 'button', class: `item-art ${kind} try`, 'aria-label': `${item.name} anprobieren`, 'aria-pressed': String(trying), 'data-focus': `try-art-${item.id}` }, pic)
         : h('div', { class: `item-art ${kind}` }, pic);
       if (wearable) art.addEventListener('click', () => this.tryItem(kind, item.id));
-      if (count) art.append(h('span', { class: 'badge count', text: `×${count}`, title: `Im Vorrat: ${count}` }));
-      if (owned) art.append(h('span', { class: 'badge owned', title: 'Gekauft' }, icon('check')));
-
       let foot: Node[];
       if (!owned) {
         foot = [
-          price(item.price),
           button('Kaufen', () => this.buy(item.id), {
-            class: 'btn small primary',
+            class: 'btn primary',
             disabled: missing > 0,
             'aria-label': `${item.name} kaufen für ${item.price} Münzen`,
             title: missing > 0 ? `Dir fehlen noch ${missing} Münzen` : undefined,
             'data-focus': `buy-${item.id}`,
           }),
         ];
-      } else if (kind === 'toy') foot = [h('span', { class: 'small ok strong', text: 'Gekauft – im Menü „Spielen“' })];
-      else if (worn) foot = [button('Ablegen', () => this.equip(kind as 'hat' | 'bg', null, true), { class: 'btn small ghost wide', 'aria-label': `${item.name} ablegen`, 'data-focus': `use-${item.id}` })];
-      else foot = [button('Anziehen', () => this.equip(kind as 'hat' | 'bg', item.id, true), { class: 'btn small ghost wide', 'aria-label': `${item.name} anziehen`, 'data-focus': `use-${item.id}` })];
+      } else if (kind === 'toy') foot = [];
+      else if (worn) foot = [button('Ablegen', () => this.equip(kind as 'hat' | 'bg', null, true), { class: 'btn', 'aria-label': `${item.name} ablegen`, 'data-focus': `use-${item.id}` })];
+      else foot = [button('Anziehen', () => this.equip(kind as 'hat' | 'bg', item.id, true), { class: 'btn', 'aria-label': `${item.name} anziehen`, 'data-focus': `use-${item.id}` })];
 
+      if (wearable && !owned)
+        foot.push(
+          button(trying ? 'Ausziehen' : 'Anprobieren', () => (trying ? this.tryItem(kind, null) : this.tryItem(kind, item.id)), {
+            class: 'btn quiet',
+            'aria-pressed': String(trying),
+            'aria-label': trying ? `Anprobe von ${item.name} beenden` : `${item.name} anprobieren`,
+            'data-focus': `try-${item.id}`,
+          }),
+        );
+      const state = worn ? 'Trägt dein Haustier gerade.' : owned ? (kind === 'toy' ? 'Gehört dir. Im Menü „Spielen“.' : 'Gehört dir.') : count ? `${count} im Vorrat.` : '';
       grid.append(
         h(
           'article',
-          { class: `card item${owned ? ' is-owned' : ''}${trying ? ' is-trying' : ''}` },
+          { class: `item${owned ? ' is-owned' : ''}${trying ? ' is-trying' : ''}` },
           art,
-          h(
-            'div',
-            { class: 'item-body' },
-            h('h4', { text: item.name }),
-            h('p', { class: 'small muted', text: worn ? 'Trägt dein Haustier gerade.' : missing > 0 && !owned ? `${item.desc} Dir fehlen noch ${missing} Münzen.` : item.desc }),
-            kind === 'food' ? foodFacts(item) : null,
-          ),
-          wearable && !owned
-            ? button(trying ? 'Anprobe beenden' : 'Probieren', () => (trying ? this.tryItem(kind, null) : this.tryItem(kind, item.id)), {
-                class: `btn small ghost wide try-btn${trying ? ' on' : ''}`,
-                'aria-pressed': String(trying),
-                'aria-label': trying ? `Anprobe von ${item.name} beenden` : `${item.name} anprobieren`,
-                'data-focus': `try-${item.id}`,
-              })
-            : null,
-          h('div', { class: 'item-foot' }, ...foot),
+          h('div', { class: 'plank' }, owned ? h('span', { class: 'tag sold', text: 'Gekauft' }) : price(item.price)),
+          h('h3', { text: item.name }),
+          h('p', { class: 'item-desc', text: item.desc.replace(/^Spielzeug: /, '') }),
+          kind === 'food' ? foodFacts(item) : null,
+          state ? h('p', { class: 'item-state', text: state }) : null,
+          missing > 0 && !owned ? h('p', { class: 'item-state', text: `Dir fehlen noch ${missing} Münzen.` }) : null,
+          foot.length ? h('div', { class: 'item-foot' }, ...foot) : null,
         ),
       );
     }
-    return [
-      this.head('Laden', 'Münzen gibt es für Minispiele, den Tagesbonus, Erfolge und Besuche.'),
-      seg,
-      h(
-        'section',
-        { class: 'group shop-group', 'aria-label': KIND_NAME[kind] },
-        h('p', { class: 'small muted shop-lead', text: KIND_LEAD[kind] }),
-        kind === 'food'
-          ? h(
-              'p',
-              { class: 'note small shop-note' },
-              icon('info'),
-              h('span', {
-                text: `Süßes zählt wie ein Snack: ${SNACK_ACHE}-mal oder öfter kurz hintereinander genascht, kann es Bauchweh machen. Suppe isst dein Haustier auch krank – sie wirkt wie eine Dosis Medizin.`,
-              }),
-            )
-          : null,
-        grid,
-      ),
-    ];
+    return [seg, h('section', { class: 'shop-group', 'aria-label': KIND_NAME[kind] }, grid, h('p', { class: 'small-print', text: KIND_NOTE[kind] }))];
   }
 
   private pickShopKind(k: ItemKind): void {
@@ -694,52 +654,33 @@ export class Panel {
     this.app.device.line.post(text, 'event', 'laden', wear ? {} : { group: 'buy', merge: (n) => `${n} Sachen gekauft – zuletzt ${item.name}.` });
   }
 
-  private itemPreview(id: string, kind: ItemKind): Node {
-    if (kind === 'hat' || kind === 'bg') {
-      const g = this.app.g;
-      return kind === 'hat' ? portrait({ form: previewForm(g), hat: id, bg: null, senior: false }, SHOP_PORTRAIT_SCALE) : lookCanvas({ form: previewForm(g), hat: null, bg: id, senior: false }, 2);
-    }
-    return itemIcon(id, ITEM_SCALE) ?? h('span');
+  /** Goods stand on the shelf as they are; a hat that is tried on sits on the pet, backgrounds are posters. */
+  private itemPreview(id: string, kind: ItemKind, trying: boolean): Node {
+    if (kind === 'bg') return poster(id);
+    if (kind === 'hat' && trying) return petSticker({ form: previewForm(this.app.g), hat: id, bg: null, senior: false }, 4, 0);
+    return goods(id, ITEM_SCALE) ?? h('span');
   }
 
   private schrank(): Node[] {
     const g = this.app.g;
     const out: Node[] = [];
-    out.push(this.head('Schrank', 'Vorrat, Kopfschmuck und Hintergründe – such aus, was dein Haustier trägt. Oben siehst du es sofort.'));
-
-    const food = Object.entries(g.inventory).filter(([, n]) => n > 0);
-    out.push(
-      h(
-        'section',
-        { class: 'group' },
-        h('div', { class: 'group-head' }, h('h3', { text: 'Vorrat' }), h('p', { class: 'small muted', text: 'Füttern über „Füttern“ am Gerät.' })),
-        food.length
-          ? h(
-              'ul',
-              { class: 'stock' },
-              ...food.map(([id, n]) => h('li', {}, h('span', { class: 'stock-art' }, itemIcon(id, 3)), h('span', { text: ITEM[id]?.name ?? id }), h('span', { class: 'stock-n', text: `×${n}` }))),
-            )
-          : empty('Leer. Essen gibt es im Laden – oder als Geschenk von Freunden.', 'laden'),
-      ),
-    );
+    // the rail: hats on hooks, posters below; the first hook is empty ("Ohne")
     for (const kind of ['hat', 'bg'] as const) {
       const owned = g.owned.filter((o) => ITEM[o]?.kind === kind);
-      const sec = h('section', { class: 'group' }, h('div', { class: 'group-head' }, h('h3', { text: KIND_NAME[kind] })));
+      const sec = h('section', { class: `group rail-${kind}` }, h('h3', { text: KIND_NAME[kind] }));
       if (!owned.length) {
-        sec.append(empty('Noch nichts gekauft.', 'laden', () => this.openShop(kind), 'Zum Laden'));
+        sec.append(empty('Noch nichts gekauft.', () => this.openShop(kind), 'Zum Laden'));
         out.push(sec);
         continue;
       }
-      const grid = h('div', { class: 'grid wardrobe', role: 'group', 'aria-label': KIND_NAME[kind] });
+      const grid = h('div', { class: `rail ${kind}`, role: 'group', 'aria-label': KIND_NAME[kind] });
       for (const id of [null, ...owned]) {
         const on = g[kind] === id;
-        const look: Look = { form: previewForm(g), hat: kind === 'hat' ? id : g.hat, bg: kind === 'bg' ? id : g.bg, senior: false };
         const b = h(
           'button',
-          { type: 'button', class: 'tile', 'aria-pressed': String(on), 'data-focus': `${kind}-${id ?? 'none'}` },
-          h('span', { class: `tile-art ${kind}` }, kind === 'hat' ? portrait({ ...look, bg: null }, 4) : lookCanvas(look, 2)),
-          h('span', { class: 'tile-name', text: id ? ITEM[id].name : 'Ohne' }),
-          on ? h('span', { class: 'tile-check' }, icon('check')) : null,
+          { type: 'button', class: 'peg', 'aria-pressed': String(on), 'data-focus': `${kind}-${id ?? 'none'}` },
+          h('span', { class: 'peg-art' }, id ? (kind === 'hat' ? goods(id, 7) : poster(id)) : null),
+          h('span', { class: 'peg-name', text: id ? ITEM[id].name : 'Ohne' }),
         );
         b.addEventListener('click', () => this.equip(kind, id, !on));
         grid.append(b);
@@ -747,20 +688,14 @@ export class Panel {
       sec.append(grid);
       out.push(sec);
     }
+
+    const food = Object.entries(g.inventory).filter(([, n]) => n > 0);
+    const board = (ids: [string, number | null][]) =>
+      h('ul', { class: 'stock' }, ...ids.map(([id, n]) => h('li', {}, h('span', { class: 'stock-art' }, goods(id, 4)), h('span', { class: 'stock-name', text: ITEM[id]?.name ?? id }), n ? h('span', { class: 'stock-n', text: `×${n}` }) : null)));
     const toys = g.owned.filter((o) => ITEM[o]?.kind === 'toy');
     out.push(
-      h(
-        'section',
-        { class: 'group' },
-        h('div', { class: 'group-head' }, h('h3', { text: 'Spielzeug' }), h('p', { class: 'small muted', text: 'Zu finden im Menü „Spielen“ am Gerät.' })),
-        toys.length
-          ? h(
-              'ul',
-              { class: 'stock' },
-              ...toys.map((t) => h('li', {}, h('span', { class: 'stock-art' }, itemIcon(t, 3)), h('span', { text: ITEM[t].name }))),
-            )
-          : empty('Noch kein Spielzeug.', 'laden', () => this.openShop('toy'), 'Zum Laden'),
-      ),
+      h('section', { class: 'group' }, h('h3', { text: 'Vorrat' }), food.length ? board(food) : empty('Leer. Essen gibt es im Laden – oder als Geschenk von Freunden.')),
+      h('section', { class: 'group' }, h('h3', { text: 'Spielzeug' }), toys.length ? board(toys.map((t) => [t, null])) : empty('Noch kein Spielzeug.', () => this.openShop('toy'), 'Zum Laden')),
     );
     return out;
   }
@@ -780,12 +715,11 @@ export class Panel {
 
   private lexikon(): Node[] {
     const g = this.app.g;
-    const grid = h('ol', { class: 'grid album' });
+    const grid = h('ol', { class: 'album' });
     FORM_IDS.forEach((f, i) => {
       const known = g.lexicon.includes(f);
       const secret = isSecret(f);
-      const pic = known ? portrait({ form: f, hat: null, bg: null, senior: false }) : spriteCanvas(silhouette(PETS[f]), PORTRAIT_SCALE, { color: '#23301f' });
-      if (!known) pic.classList.add('silhouette');
+      const pic = known ? petSticker({ form: f, hat: null, bg: null, senior: false }, STICKER_SCALE) : petShape(f, STICKER_SCALE);
       // not found yet: the care hint already shows the way (secret forms keep theirs until found)
       const hint = known ? FORMS[f].hint : secret ? 'Wie es dazu kommt, steht hier, sobald du es entdeckt hast.' : FORMS[f].hint;
       grid.append(
@@ -795,17 +729,15 @@ export class Panel {
             class: known ? 'slot' : 'slot unknown',
             'aria-label': known ? `${FORMS[f].name}, ${STAGE_NAME[FORMS[f].stage]}` : `Noch nicht entdeckt${secret ? ', geheim' : ''}, ${STAGE_NAME[FORMS[f].stage]}`,
           },
-          h('span', { class: 'slot-no', text: `Nr. ${String(i + 1).padStart(2, '0')}` }),
-          h('div', { class: 'slot-art' }, pic, known ? null : h('span', { class: 'slot-q', text: '?' })),
-          h('strong', { text: known ? FORMS[f].name : secret ? 'Geheim' : '???' }),
-          h('span', { class: `stage-chip st-${FORMS[f].stage}`, text: STAGE_NAME[FORMS[f].stage] }),
-          h('p', { class: 'small muted', text: hint }),
-          known ? null : h('p', { class: 'small slot-todo', text: 'Noch nicht entdeckt' }),
+          h('div', { class: 'slot-art' }, h('span', { class: 'slot-no', 'aria-hidden': 'true', text: String(i + 1) }), pic),
+          h('strong', { class: 'slot-name', text: known ? FORMS[f].name : secret ? 'Geheim' : 'Fehlt noch' }),
+          h('span', { class: 'slot-stage', text: STAGE_NAME[FORMS[f].stage] }),
+          h('p', { class: 'small', text: hint }),
         ),
       );
     });
     return [
-      this.head('Lexikon', 'Welche Form dein Haustier annimmt, hängt von deiner Pflege ab.', meter(g.lexicon.length, FORM_IDS.length, 'entdeckt')),
+      count(g.lexicon.length, FORM_IDS.length, 'Formen entdeckt'),
       grid,
     ];
   }
@@ -819,40 +751,40 @@ export class Panel {
       const row = h(
         'li',
         { class: done ? 'ach done' : 'ach' },
-        h('span', { class: 'ach-medal' }, icon(done ? 'erfolge' : 'lock')),
-        h('div', { class: 'ach-body' }, h('strong', { text: a.name }), h('p', { class: 'small muted', text: a.desc })),
-        h('span', { class: 'ach-reward', title: `Belohnung: ${a.reward} Münzen` }, icon('coin'), `+${a.reward}`),
+        patch(a.id, done),
+        h('div', { class: 'ach-body' }, h('strong', { text: a.name }), h('p', { class: 'small', text: a.desc })),
+        done ? h('span', { class: 'sr-only', text: 'Geschafft' }) : h('span', { class: 'ach-reward', text: `+${a.reward} Münzen` }),
       );
       if (prog && !done) {
         const [n, max] = prog;
         const v = Math.min(n, max);
         row.querySelector('.ach-body')!.append(
           h('div', { class: 'progress', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': max, 'aria-valuenow': v, 'aria-label': `${a.name}: ${v} von ${max}` }, h('span', { style: `width:${(v / max) * 100}%` })),
-          h('span', { class: 'small muted progress-n', text: `${v} / ${max}` }),
+          h('span', { class: 'small progress-n', text: `${v} von ${max}` }),
         );
       }
       list.append(row);
     }
     const s = g.stats;
-    const stat = (n: number | string, label: string, ico: IconName) => h('div', { class: 'stat' }, icon(ico), h('strong', { text: String(n) }), h('span', { class: 'small muted', text: label }));
+    const stat = (n: number | string, label: string) => h('div', {}, h('dt', { text: label }), h('dd', { text: String(n) }));
     return [
-      this.head('Erfolge', 'Für jeden Erfolg gibt es Münzen.', meter(g.achievements.length, ACHIEVEMENTS.length, 'geschafft')),
+      count(g.achievements.length, ACHIEVEMENTS.length, 'Aufnäher verdient'),
       list,
       h(
         'section',
-        { class: 'group' },
-        h('div', { class: 'group-head' }, h('h3', { text: 'Statistik' })),
+        { class: 'group record' },
+        h('h3', { text: 'Statistik' }),
         h(
-          'div',
+          'dl',
           { class: 'stats' },
-          stat(s.meals + s.snacks, 'Mahlzeiten & Snacks', 'feed'),
-          stat(s.cleaned, 'Mal geputzt', 'clean'),
-          stat(s.healed, 'Mal geheilt', 'medicine'),
-          stat(`${s.gamesWon}/${s.gamesPlayed}`, 'Spiele gewonnen', 'play'),
-          stat(s.coinsEarned, 'Münzen verdient', 'coin'),
-          stat(s.visits, 'Besuche', 'freunde'),
-          stat(`${s.giftsSent}/${s.giftsReceived}`, 'Geschenke verschenkt / bekommen', 'gift'),
-          stat(`${g.bonusStreak} ${g.bonusStreak === 1 ? 'Tag' : 'Tage'}`, 'Tagesbonus-Serie', 'sun'),
+          stat(s.meals + s.snacks, 'Mahlzeiten & Snacks'),
+          stat(s.cleaned, 'Mal geputzt'),
+          stat(s.healed, 'Mal geheilt'),
+          stat(`${s.gamesWon}/${s.gamesPlayed}`, 'Spiele gewonnen'),
+          stat(s.coinsEarned, 'Münzen verdient'),
+          stat(s.visits, 'Besuche'),
+          stat(`${s.giftsSent}/${s.giftsReceived}`, 'Geschenke gegeben/bekommen'),
+          stat(`${g.bonusStreak} ${g.bonusStreak === 1 ? 'Tag' : 'Tage'}`, 'Tagesbonus-Serie'),
         ),
       ),
     ];
@@ -860,9 +792,9 @@ export class Panel {
 
   private tagebuch(): Node[] {
     const g = this.app.g;
-    const out: Node[] = [this.head('Tagebuch', 'Was zuletzt passiert ist – und wer vor deinem Haustier da war.')];
+    const out: Node[] = [];
     const parents = g.pet.parents;
-    if (parents) out.push(h('p', { class: 'note' }, icon('heart'), h('span', { text: `${g.pet.name} ist das Kind von ${parents[0]} und ${parents[1]}.` })));
+    if (parents) out.push(h('p', { class: 'diary-parents', text: `${g.pet.name} ist das Kind von ${parents[0]} und ${parents[1]}.` }));
     if (g.log.length) {
       const line = h('ol', { class: 'timeline' });
       let day = '';
@@ -877,40 +809,38 @@ export class Panel {
             'li',
             { class: 'tl-item' },
             h('time', { datetime: new Date(l.t).toISOString(), text: new Date(l.t).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) }),
-            h('span', { class: 'tl-dot', 'aria-hidden': 'true' }),
             h('p', { text: l.text }),
           ),
         );
       }
-      out.push(h('section', { class: 'group' }, h('div', { class: 'group-head' }, h('h3', { text: 'Neuigkeiten' })), line));
-    } else out.push(h('section', { class: 'group' }, h('div', { class: 'group-head' }, h('h3', { text: 'Neuigkeiten' })), empty('Noch nichts passiert.', 'tagebuch')));
+      out.push(h('section', { class: 'group' }, h('h3', { class: 'sr-only', text: 'Neuigkeiten' }), line));
+    } else out.push(empty('Noch nichts passiert.'));
 
     out.push(
       h(
         'section',
         { class: 'group' },
-        h('div', { class: 'group-head' }, h('h3', { text: 'Ahnengalerie' }), h('p', { class: 'small muted', text: 'Deine früheren Haustiere.' })),
+        h('h3', { text: 'Ahnengalerie' }),
         g.history.length
           ? h(
               'ul',
-              { class: 'grid ancestors' },
+              { class: 'ancestors' },
               ...g.history.map((e) =>
                 h(
                   'li',
-                  { class: 'card ancestor', title: historyText(e) },
-                  h('div', { class: 'item-art' }, portrait({ form: e.form, hat: null, bg: null, senior: false })),
+                  { class: 'ancestor', title: historyText(e) },
+                  h('div', { class: 'photo' }, petSticker({ form: e.form, hat: null, bg: null, senior: false }, 4, 0)),
                   h(
                     'div',
                     {},
-                    h('span', { class: 'eyebrow', text: `Generation ${e.generation}` }),
                     h('strong', { text: e.name }),
-                    h('p', { class: 'small muted', text: `${FORMS[e.form]?.name ?? '?'} · ${ageText(e)}` }),
+                    h('p', { class: 'small', text: `${FORMS[e.form]?.name ?? '?'}, ${ageText(e)}, Generation\u00a0${e.generation}` }),
                     h('p', { class: 'small', text: e.cause === 'hochzeit' && e.partner ? `Hat ${e.partner.petName} (von ${e.partner.username}) geheiratet` : cap(CAUSE_TEXT[e.cause]) }),
                   ),
                 ),
               ),
             )
-          : empty('Hier erscheinen deine früheren Haustiere.', 'star'),
+          : empty('Hier kleben später Fotos deiner früheren Haustiere.'),
       ),
     );
     return out;
@@ -922,12 +852,10 @@ export class Panel {
     const s = this.app.online;
     // signed in, but the account cannot be reached (offline, server error): the save stays in this browser for now
     const unreachable = s.status === 'active' && this.app.sync.cloudError;
-    const ico: IconName = unreachable ? 'alert' : s.status === 'active' ? 'check' : s.status === 'unconfigured' ? 'info' : 'user';
     const hint = statusHint(s, unreachable);
     const box = h(
       'div',
       { class: `account-box ${s.status}${unreachable ? ' unreachable' : ''}` },
-      h('span', { class: 'account-ico' }, icon(ico)),
       h('div', { class: 'account-text' }, h('p', { text: hint })),
     );
     const actions = h('div', { class: 'account-actions' });
@@ -945,7 +873,7 @@ export class Panel {
     const lead = signedIn
       ? 'Deine Freunde sehen, wann du online bist – sonst niemand. Besuchen kannst du Freunde, die gerade zu Hause sind; dann könnt ihr auch zusammen spielen.'
       : 'Mit einem Konto besuchst du Freunde, wenn sie zu Hause sind: einmal am Tag gibt es Münzen und gute Laune – für beide.';
-    const out: Node[] = [this.head('Freunde', lead), this.accountBox()];
+    const out: Node[] = [h('p', { class: 'lead', text: lead }), this.accountBox()];
     if (!signedIn || !app.social) return out;
     const me = app.online.userId!;
     if (!app.g.settings.listed) {
@@ -999,8 +927,8 @@ export class Panel {
     out.push(
       h(
         'section',
-        { class: 'card form-card' },
-        h('label', { for: 'friend-name', class: 'strong', text: 'Freund hinzufügen' }),
+        { class: 'form-card' },
+        h('label', { for: 'friend-name', class: 'form-title', text: 'Freund hinzufügen' }),
         h('p', { class: 'small muted', text: 'Du schickst eine Anfrage. Sobald die andere Person sie annimmt, seid ihr beide Freunde.' }),
         h('div', { class: 'field-row' }, input, sendBtn),
         err,
@@ -1013,8 +941,8 @@ export class Panel {
     const showProposals = (list: Proposal[]) => {
       props.hidden = !list.length;
       props.replaceChildren(
-        h('div', { class: 'group-head' }, h('h3', { text: 'Heiratsanträge' }), h('p', { class: 'small muted', text: `Für ${app.g.pet.name}` })),
-        h('div', { class: 'grid proposal-list' }, ...list.map((pr) => this.proposalCard(pr))),
+        h('h3', { text: `Heiratsanträge für ${app.g.pet.name}` }),
+        h('div', { class: 'proposal-list' }, ...list.map((pr) => this.proposalCard(pr))),
       );
     };
     showProposals(app.proposals);
@@ -1027,7 +955,7 @@ export class Panel {
     const outgoing = h(
       'section',
       { class: 'group friend-requests sent', 'aria-labelledby': 'requests-out-title' },
-      h('div', { class: 'group-head' }, h('h3', { id: 'requests-out-title', text: 'Gesendete Anfragen' })),
+      h('h3', { id: 'requests-out-title', text: 'Gesendete Anfragen' }),
       sentBody,
     );
     out.push(incoming, outgoing);
@@ -1035,15 +963,15 @@ export class Panel {
       const inc = (all ?? app.friendRequests).filter((r) => r.incoming);
       incoming.hidden = !inc.length;
       incoming.replaceChildren(
-        h('div', { class: 'group-head' }, h('h3', { id: 'requests-in-title', text: 'Freundschaftsanfragen' })),
-        h('div', { class: 'grid proposal-list' }, ...inc.map((r) => this.requestCard(r))),
+        h('h3', { id: 'requests-in-title', text: 'Freundschaftsanfragen' }),
+        h('div', { class: 'proposal-list' }, ...inc.map((r) => this.requestCard(r))),
       );
       // newest first: a request just sent is at the top of the list
       const sent = (all?.filter((r) => !r.incoming) ?? []).sort((x, y) => y.created_at.localeCompare(x.created_at));
       if (error) sentBody.replaceChildren(h('p', { class: 'error small', role: 'alert', text: error }));
       else if (!all) sentBody.replaceChildren(h('p', { class: 'small muted loading', role: 'status', text: 'Lade Anfragen …' }));
       else if (!sent.length) sentBody.replaceChildren(h('p', { class: 'small muted sent-empty', text: 'Keine offenen Anfragen. Wenn du jemandem eine Anfrage schickst, steht sie hier, bis sie angenommen wird.' }));
-      else sentBody.replaceChildren(h('div', { class: 'grid proposal-list' }, ...sent.map((r) => this.requestCard(r))));
+      else sentBody.replaceChildren(h('div', { class: 'proposal-list' }, ...sent.map((r) => this.requestCard(r))));
     };
     const cached = this.requestsCache?.user === me ? this.requestsCache.list : null;
     showRequests(cached);
@@ -1062,7 +990,7 @@ export class Panel {
       },
     );
 
-    const list = h('div', { class: 'grid friends' }, h('p', { class: 'muted loading', role: 'status', text: 'Lade Freunde …' }));
+    const list = h('div', { class: 'friends' }, h('p', { class: 'muted loading', role: 'status', text: 'Lade Freunde …' }));
     const count = h('p', { class: 'small muted friends-online', role: 'status' });
     out.push(h('section', { class: 'group', 'aria-labelledby': 'friends-title' }, h('div', { class: 'group-head' }, h('h3', { id: 'friends-title', text: 'Deine Freunde' }), count), list));
     const token = ++this.req;
@@ -1073,7 +1001,7 @@ export class Panel {
       ([friends]) => {
         if (token !== this.req || !list.isConnected) return;
         if (!friends.length) {
-          list.replaceChildren(empty('Noch keine Freunde. Schick jemandem eine Anfrage über den Benutzernamen.', 'freunde'));
+          list.replaceChildren(empty('Noch keine Freunde. Schick jemandem eine Anfrage über den Benutzernamen.'));
           return;
         }
         // a request of ours may have been accepted meanwhile: the first friendship counts here at the latest
@@ -1137,7 +1065,7 @@ export class Panel {
       chips.append(...petChips(f).childNodes);
       return h(
         'article',
-        { class: 'card friend' },
+        { class: 'postcard friend' },
         mini.el,
         h('div', { class: 'friend-body' }, h('h4', { text: f.pet_name }), h('p', { class: 'small muted', text: `von ${f.username} · ${FORMS[f.form]?.name ?? '?'} · ${petAge(f.age_min)}` }), chips),
         button('Profil', () => void this.showProfile(f, isFriend), { class: 'btn primary small', 'aria-label': `Profil von ${f.pet_name} (${f.username})` }),
@@ -1145,13 +1073,13 @@ export class Panel {
     }
     chips.append(...stateChips(f).childNodes);
     const isHere = visits.at === f.user_id;
-    if (isHere) chips.prepend(h('span', { class: 'chip-s here' }, icon('geraet'), 'Du bist hier'));
+    if (isHere) chips.prepend(h('span', { class: 'chip-s here', text: 'Du bist hier' }));
     const on = visits.isOnline(f.user_id);
     const presence = h('p', { class: `presence ${on ? 'on' : 'off'}` }, h('span', { class: 'presence-dot', 'aria-hidden': 'true' }), h('span', { text: visits.presenceText(f) }));
     const offId = `visit-off-${f.user_id}`;
     return h(
       'article',
-      { class: `card friend${isHere ? ' is-here' : ''}`, 'data-friend': f.username },
+      { class: `postcard friend${isHere ? ' is-here' : ''}`, 'data-friend': f.username },
       mini.el,
       h('div', { class: 'friend-body' }, h('h4', { text: f.pet_name }), h('p', { class: 'small muted', text: `von ${f.username} · ${FORMS[f.form]?.name ?? '?'} · ${petAge(f.age_min)}` }), presence, chips),
       isHere ? null : this.visitOffNote(f, visits, offId),
@@ -1263,8 +1191,8 @@ export class Panel {
     };
     return h(
       'article',
-      { class: `card proposal request${r.incoming ? '' : ' sent'}` },
-      h('span', { class: 'board-art' }, petPortrait({ form: (PETS[r.form] ? r.form : 'egg') as FormId, hat: null, bg: null, senior: r.stage === 'senior' }, 2)),
+      { class: `postcard proposal request${r.incoming ? '' : ' sent'}` },
+      h('span', { class: 'board-art' }, petSticker({ form: (PETS[r.form] ? r.form : 'egg') as FormId, hat: null, bg: null, senior: r.stage === 'senior' }, 2)),
       h(
         'div',
         { class: 'proposal-body' },
@@ -1317,8 +1245,8 @@ export class Panel {
     };
     return h(
       'article',
-      { class: 'card proposal' },
-      h('span', { class: 'board-art' }, petPortrait({ form: (PETS[pr.form] ? pr.form : 'egg') as FormId, hat: null, bg: null, senior: false }, 2)),
+      { class: 'postcard proposal' },
+      h('span', { class: 'board-art' }, petSticker({ form: (PETS[pr.form] ? pr.form : 'egg') as FormId, hat: null, bg: null, senior: false }, 2)),
       h(
         'div',
         { class: 'proposal-body' },
@@ -1479,7 +1407,7 @@ export class Panel {
           : h(
               'div',
               { class: 'marry' },
-              button(h('span', { class: 'btn-in' }, icon('ring'), 'Heiratsantrag'), () => void this.propose(f, msg), {
+              button('Heiratsantrag', () => void this.propose(f, msg), {
                 class: 'btn',
                 disabled: !!marryWhy,
                 'aria-describedby': marryWhy ? 'marry-why' : undefined,
@@ -1487,7 +1415,7 @@ export class Panel {
               marryWhy ? h('p', { class: 'small muted', id: 'marry-why', text: marryWhy }) : null,
             );
         return [
-          h('h2', {}, ...pixelText(f.pet_name)),
+          h('h2', { text: f.pet_name }),
           h('p', { class: 'muted visit-sub', text: `von ${f.username} · ${FORMS[f.form]?.name ?? '?'} · ${STAGE_NAME[f.stage]} · Generation ${f.generation}` }),
           h(
             'div',
@@ -1515,7 +1443,7 @@ export class Panel {
             ? h(
                 'div',
                 { class: 'gift' },
-                h('h3', {}, icon('gift'), h('span', { text: 'Geschenk schicken' })),
+                h('h3', { text: 'Geschenk schicken' }),
                 h(
                   'div',
                   { class: 'gift-row' },
@@ -1545,7 +1473,7 @@ export class Panel {
           ),
         ];
       },
-      { label: `Profil von ${f.pet_name}`, onCancel: undefined, icon: 'freunde', wide: true },
+      { label: `Profil von ${f.pet_name}`, onCancel: undefined, wide: true },
     );
     mini.stop();
   }
@@ -1555,7 +1483,7 @@ export class Panel {
     const status = app.online.status;
     // profiles need a confirmed account: only then the rows are buttons
     const canVisit = status === 'active';
-    const out: Node[] = [this.head('Bestenliste', `Die eifrigsten Haustier-Halter.${canVisit ? ' Tippe auf einen Eintrag, um das Profil anzusehen.' : ''}`)];
+    const out: Node[] = [];
     if (status === 'unconfigured') return [...out, this.accountBox()];
     if (status === 'signedOut') {
       // the account may still be checked right after the start: a found session re-renders this view (onChange)
@@ -1604,7 +1532,7 @@ export class Panel {
       try {
         const rows = await app.social.leaderboard(this.board);
         if (!rows.length) {
-          table.replaceChildren(empty('Noch niemand hier – sei die oder der Erste!', 'rangliste'));
+          table.replaceChildren(empty('Noch niemand hier – sei die oder der Erste!'));
           return;
         }
         const value = (r: Profile) =>
@@ -1622,7 +1550,7 @@ export class Panel {
             'li',
             { class: `${i < 3 ? `top top${i + 1}` : ''}${me ? ' me' : ''}` },
             h('span', { class: 'rank', 'aria-label': `Platz ${i + 1}`, text: String(i + 1) }),
-            h('span', { class: 'board-art' }, petPortrait({ form: (PETS[r.form] ? r.form : 'egg') as FormId, hat: r.hat, bg: null, senior: false }, 2)),
+            h('span', { class: 'board-art' }, petSticker({ form: (PETS[r.form] ? r.form : 'egg') as FormId, hat: r.hat, bg: null, senior: false }, 2)),
             h('span', { class: 'who' }, h('strong', { text: r.pet_name }), h('span', { class: 'small muted', text: r.username }), me ? h('span', { class: 'me-chip', text: 'Du' }) : null),
             h('span', { class: 'val', text: value(r) }),
           );
@@ -1648,9 +1576,9 @@ export class Panel {
   private optionen(): Node[] {
     const app = this.app;
     const g = app.g;
-    const out: Node[] = [this.head('Optionen', 'Name, Aussehen des Geräts, Ton und deine Daten.')];
-    const group = (title: string, ico: IconName, ...children: (Node | null)[]) =>
-      h('section', { class: 'card opt-group' }, h('h3', {}, icon(ico), h('span', { text: title })), ...children.filter((c): c is Node => !!c));
+    const out: Node[] = [];
+    const group = (title: string, ...children: (Node | null)[]) =>
+      h('section', { class: 'opt-group' }, h('h3', { text: title }), h('div', { class: 'opt-body' }, ...children.filter((c): c is Node => !!c)));
 
     // name
     const name = h('input', { type: 'text', id: 'opt-name', value: g.pet.name, maxlength: 16, autocomplete: 'off' });
@@ -1668,7 +1596,6 @@ export class Panel {
     out.push(
       group(
         'Haustier',
-        'heart',
         h('label', { for: 'opt-name', class: 'small muted', text: 'Name' }),
         h('div', { class: 'field-row' }, name, button('Umbenennen', rename)),
         nameMsg,
@@ -1690,7 +1617,7 @@ export class Panel {
       swatches.append(b);
     });
     radioKeys(swatches, (i) => setShell(SHELLS[i].id));
-    out.push(group('Gehäuse', 'palette', h('p', { class: 'small muted', text: 'Die Farbe deines Geräts. Wird nur in diesem Browser gespeichert.' }), swatches));
+    out.push(group('Gehäuse', swatches, h('p', { class: 'small muted', text: 'Gilt nur in diesem Browser.' })));
 
     // toggles
     const toggle = (label: string, checked: boolean, on: (v: boolean) => void, help?: string) => {
@@ -1708,7 +1635,6 @@ export class Panel {
     out.push(
       group(
         'Einstellungen',
-        'optionen',
         toggle(
           'Ton und Vibration',
           g.settings.sound,
@@ -1754,7 +1680,6 @@ export class Panel {
       out.push(
         group(
           'Tagesstätte',
-          'pause',
           h('p', { class: 'small muted', text: 'Keine Zeit, z. B. im Urlaub? In der Tagesstätte steht die Zeit für dein Haustier still: es wird nicht hungrig, aber auch nicht älter.' }),
           h(
             'div',
@@ -1787,13 +1712,12 @@ export class Panel {
     out.push(
       group(
         'Sicherung',
-        'download',
         h('p', { class: 'small muted', text: 'Lade deinen Spielstand als Datei herunter, um ihn aufzuheben oder in einen anderen Browser mitzunehmen.' }),
         h(
           'div',
           { class: 'toolbar wrap' },
           button(
-            h('span', { class: 'btn-in' }, icon('download'), 'Herunterladen'),
+            'Herunterladen',
             () => {
               const blob = new Blob([JSON.stringify(app.g)], { type: 'application/json' });
               const a = h('a', { href: URL.createObjectURL(blob), download: `pixelpet-${app.g.pet.name}.json` });
@@ -1801,20 +1725,20 @@ export class Panel {
               setTimeout(() => URL.revokeObjectURL(a.href), 1000);
             },
           ),
-          button(h('span', { class: 'btn-in' }, icon('upload'), 'Laden …'), () => file.click()),
+          button('Laden …', () => file.click()),
           file,
           button(
-            h('span', { class: 'btn-in' }, icon('trash'), 'Ganz neu anfangen'),
+            'Ganz neu anfangen',
             async () => {
               if (!(await confirmDialog('Ganz neu anfangen?', 'Haustier, Münzen, Lexikon und Erfolge werden gelöscht. Das lässt sich nicht rückgängig machen.', 'Alles löschen', true))) return;
               app.sync.replace(newGame(Date.now()));
             },
-            { class: 'btn danger ghost' },
+            { class: 'btn danger' },
           ),
         ),
       ),
     );
-    out.push(group('Konto', 'user', this.accountBox()));
+    out.push(group('Konto', this.accountBox()));
     return out;
   }
 }
@@ -1843,13 +1767,13 @@ function radioKeys(group: HTMLElement, pick: (i: number) => void): void {
 }
 
 function price(n: number): HTMLElement {
-  return h('span', { class: 'price', 'aria-label': `${n} Münzen` }, icon('coin'), h('span', { text: String(n) }));
+  return h('span', { class: 'tag price', role: 'img', 'aria-label': `${n} Münzen` }, coinMark(), h('span', { text: n.toLocaleString('de-DE') }));
 }
 
 /** Sweet food counts as a snack (same rule as actions.feed). */
 const isSweet = (item: Item): boolean => (item.happy ?? 0) > (item.hunger ?? 0);
 
-/** What a food does, as small chips from the item data (Hunger +15, Laune +5, …), plus "Süß" and the soup's effect. */
+/** What a food does, from the item data (Hunger +15, Laune +5, …), plus "Süß" and the soup's effect. */
 function foodFacts(item: Item): HTMLElement {
   const chips: [string, string][] = [];
   const add = (v: number | undefined, label: string, unit = '') => {
@@ -1861,21 +1785,16 @@ function foodFacts(item: Item): HTMLElement {
   add(item.weight, 'Gewicht', ' g');
   if (isSweet(item)) chips.push(['Süß', 'warn']);
   if (item.id === 'suppe') chips.push(['Hilft bei Krankheit', 'okay']);
-  return h('ul', { class: 'food-fx', 'aria-label': 'Wirkung' }, ...chips.map(([t, c]) => h('li', { class: `chip-s${c ? ` ${c}` : ''}`, text: t })));
+  return h('ul', { class: 'food-fx', 'aria-label': 'Wirkung' }, ...chips.map(([t, c]) => h('li', { class: c || null, text: t })));
 }
 
-function meter(n: number, max: number, word: string): HTMLElement {
-  return h(
-    'div',
-    { class: 'meter' },
-    h('strong', { text: `${n}` }, h('span', { class: 'muted', text: ` / ${max}` })),
-    h('span', { class: 'small muted', text: word }),
-    h('div', { class: 'progress', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': max, 'aria-valuenow': n, 'aria-label': `${n} von ${max} ${word}` }, h('span', { style: `width:${(n / max) * 100}%` })),
-  );
+/** "8 von 13 Formen entdeckt": the big number of a collection. */
+function count(n: number, max: number, word: string): HTMLElement {
+  return h('p', { class: 'count' }, h('strong', { text: String(n) }), ` von ${max} ${word}`);
 }
 
-function empty(text: string, ico: IconName, action?: () => void, actionLabel?: string): HTMLElement {
-  return h('div', { class: 'empty' }, h('span', { class: 'empty-ico' }, icon(ico)), h('p', { text }), action && actionLabel ? button(actionLabel, action, { class: 'btn small' }) : null);
+function empty(text: string, action?: () => void, actionLabel?: string): HTMLElement {
+  return h('div', { class: 'empty' }, h('p', { text }), action && actionLabel ? button(actionLabel, action, { class: 'btn' }) : null);
 }
 
 function friendChip(g: Game, username: string): HTMLElement {
@@ -1914,16 +1833,9 @@ function stateChips(f: Profile): HTMLElement {
   return chips;
 }
 
-/** One fixed integer scale for all pet pictures on cards (crisp pixels), and for item icons. */
-const PORTRAIT_SCALE = 3;
-const SHOP_PORTRAIT_SCALE = 5;
-const ITEM_SCALE = 5;
-
-function portrait(look: Look, scale = PORTRAIT_SCALE): HTMLCanvasElement {
-  const c = petPortrait(look, scale);
-  c.setAttribute('aria-hidden', 'true');
-  return c;
-}
+/** Whole-number scales of the coloured pictures (crisp pixels). */
+const STICKER_SCALE = 4;
+const ITEM_SCALE = 8;
 
 /** A duration after "nach", "in", "innerhalb von" (dative): "15 Minuten", "einer Stunde", "3 Stunden". */
 function durDat(min: number): string {
@@ -1961,30 +1873,6 @@ const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 function previewForm(g: Game): FormId {
   const f = g.pet.form;
   return g.pet.stage === 'egg' || g.pet.stage === 'gone' ? ('pip' in PETS ? 'pip' : f) : f;
-}
-
-/**
- * A still frame of the LCD with a pet (shop and wardrobe previews, ancestors, leaderboard).
- * `zoom` crops the lower middle half of the screen around the pet (2× larger figure in small tiles).
- */
-function lookCanvas(look: Look, scale: number, zoom = false): HTMLCanvasElement {
-  const c = h('canvas', { class: 'lcd still', 'aria-hidden': 'true' });
-  const lcd = new Lcd(c, scale);
-  lcd.clear();
-  if (look.bg) drawBackground(lcd, look.bg, 0);
-  const s = PETS[look.form] ?? PETS.egg;
-  const sw = Math.max(...s.map((r) => r.length));
-  const x = Math.round((W - sw) / 2);
-  const y = Math.max(0, H - s.length - Math.max(1, Math.round(H / 14)));
-  drawPet(lcd, look, x, y, 0, false);
-  lcd.flushFlat();
-  if (!zoom) return c;
-  const cw = Math.round(W / 2) * scale;
-  const ch = Math.round(H / 2) * scale;
-  const out = h('canvas', { class: 'lcd still', 'aria-hidden': 'true', width: cw, height: ch });
-  const top = Math.max(0, Math.min(c.height - ch, (y + s.length + 1) * scale - ch + Math.round(H / 14) * scale));
-  out.getContext('2d')!.drawImage(c, Math.round((c.width - cw) / 2), top, cw, ch, 0, 0, cw, ch);
-  return out;
 }
 
 function dayLabel(t: number): string {

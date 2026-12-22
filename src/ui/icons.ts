@@ -109,27 +109,54 @@ export function icon(name: IconName, opts: { size?: number; label?: string; clas
   return svg;
 }
 
-/** The Pixelpet mark: a little egg-shaped handheld with a pixel face (header, dialogs). */
-export function logoMark(size = 32): SVGSVGElement {
+/** A flat coin, lit from the upper left like everything in the room. */
+export function coinMark(): SVGSVGElement {
   const svg = document.createElementNS(NS, 'svg');
-  svg.setAttribute('viewBox', '0 0 32 32');
-  svg.setAttribute('width', String(size));
-  svg.setAttribute('height', String(size));
+  svg.setAttribute('viewBox', '0 0 20 20');
   svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('class', 'logo-mark');
+  svg.setAttribute('class', 'coin');
   const parts: Shape[] = [
-    ['path', { d: 'M16 2.5c6.6 0 12 6.6 12 14.6 0 7-5.2 12.4-12 12.4S4 24.1 4 17.1C4 9.1 9.4 2.5 16 2.5z', fill: 'var(--logo-shell, #ef6f5e)' }],
-    ['path', { d: 'M16 2.5c6.6 0 12 6.6 12 14.6 0 7-5.2 12.4-12 12.4S4 24.1 4 17.1C4 9.1 9.4 2.5 16 2.5z', fill: 'none', stroke: 'rgba(0,0,0,.18)', 'stroke-width': 1 }],
-    ['path', { d: 'M10 6.5c1.6-1.4 3.4-2 5-2', stroke: 'rgba(255,255,255,.65)', 'stroke-width': 1.6, 'stroke-linecap': 'round', fill: 'none' }],
-    ['rect', { x: 8.5, y: 10.5, width: 15, height: 11, rx: 2.4, fill: '#2e3a2a' }],
-    ['rect', { x: 10, y: 12, width: 12, height: 8, rx: 1, fill: '#c3d0a0' }],
-    ['rect', { x: 13, y: 14, width: 1.6, height: 1.6, fill: '#25311f' }],
-    ['rect', { x: 17.4, y: 14, width: 1.6, height: 1.6, fill: '#25311f' }],
-    ['rect', { x: 14.6, y: 17, width: 2.8, height: 1.2, fill: '#25311f' }],
-    ['circle', { cx: 11.5, cy: 25, r: 1.5, fill: 'var(--logo-key, #fff3d6)' }],
-    ['circle', { cx: 16, cy: 26, r: 1.5, fill: 'var(--logo-key, #fff3d6)' }],
-    ['circle', { cx: 20.5, cy: 25, r: 1.5, fill: 'var(--logo-key, #fff3d6)' }],
+    ['circle', { cx: 10.6, cy: 11, r: 8.8, class: 'coin-side' }],
+    ['circle', { cx: 9.6, cy: 9.6, r: 8.8, class: 'coin-face' }],
+    P('M15.9 3.4A8.800 8.800 0 1 1 3.400 15.900A10.500 10.500 0 0 0 15.900 3.400z', { class: 'coin-dark' }),
+    P('M9.600 5l4.600 4.600-4.600 4.600L5 9.600z', { class: 'coin-print' }),
   ];
   for (const s of parts) svg.append(build(s));
+  return svg;
+}
+
+/** The five destinations of the phone's tab bar as small flat objects (colours: src/styles/nav.css). */
+const THING = {
+  geraet: [
+    P('M14 2.500C20 2.500 24 9.500 24 16S20 26 14 26S4 22.500 4 16S8 2.500 14 2.500z', { class: 't1' }),
+    P('M19 4.600C22.200 7.300 24 11.800 24 16c0 6.500-4 10-10 10c-2.600 0-4.800-.6-6.500-1.800C17 23 21 15 19 4.600z', { class: 't1d' }),
+    ['rect', { x: 8, y: 9, width: 12, height: 8.500, rx: 1.500, class: 't2' }],
+    ['circle', { cx: 10, cy: 21.500, r: 1.500, class: 't3' }],
+    ['circle', { cx: 14, cy: 22.300, r: 1.500, class: 't3' }],
+    ['circle', { cx: 18, cy: 21.500, r: 1.500, class: 't3' }],
+  ],
+  laden: [
+    P('M9.500 10V7a4.500 4.500 0 0 1 9 0v3', { class: 'tline' }),
+    P('M4 9h20l1.500 17h-23z', { class: 't1' }),
+    P('M19 9h5l1.500 17H18z', { class: 't1d' }),
+    P('M9 13h10v7H9z', { class: 't3' }),
+  ],
+  schrank: [P('M14 9V7.500a2.500 2.500 0 1 0-2.500-2.500', { class: 'tline' }), P('M14 8l12 9.500c1.500 1.300.7 3.500-1.200 3.500H3.200c-1.900 0-2.700-2.200-1.200-3.500zM14 12.200l-7.600 5.800h15.200z', { class: 't1', 'fill-rule': 'evenodd' })],
+  freunde: [
+    P('M2 5h24v18H2z', { class: 't3' }),
+    P('M15.500 5v18H2V5z', { class: 't1' }),
+    P('M2 23v-6l5-4 4 4 2-1.500 2.500 2V23z', { class: 't1d' }),
+    P('M20 8h4v5h-4z', { class: 't1' }),
+    P('M18 16.500h6M18 19.500h6', { class: 'tthin' }),
+  ],
+  mehr: [P('M3 20h22v5H3z', { class: 't1' }), P('M5 13.500h20v5H5z', { class: 't3' }), P('M3 7h19v5H3z', { class: 't1' }), P('M20 20h5v5h-5zM18 7h4v5h-4z', { class: 't1d' })],
+} satisfies Record<string, Shape[]>;
+
+export function thing(name: keyof typeof THING): SVGSVGElement {
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 28 28');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('class', 'thing');
+  for (const s of THING[name] as Shape[]) svg.append(build(s));
   return svg;
 }

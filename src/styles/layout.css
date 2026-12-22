@@ -1,0 +1,465 @@
+/* html[data-layout] is set by the page navigation (nav.ts, same breakpoints):
+   wide:  the device hangs on the left, the panel stands in front of the desk on the right and scrolls inside;
+   phone: device or section above the tab bar, nothing scrolls but the section;
+   land:  phone on its side: device left at full height, message line and section in the middle, tab bar right. */
+
+/* ---------- header = the shelf ---------- */
+.topbar {
+  position: relative;
+  z-index: 5;
+  height: var(--top-h);
+  color: var(--ink);
+}
+.topbar::before {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 14px;
+  background: linear-gradient(var(--wood-lit) 0 3px, var(--wood-edge) 3px);
+}
+.topbar-inner {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  height: calc(100% - 14px);
+  max-width: 1328px;
+  margin: 0 auto;
+  padding: 0 var(--gutter);
+}
+/* the name stands on the board in thick wooden letters */
+.brand {
+  display: flex;
+  align-items: flex-end;
+  height: 44px;
+  text-decoration: none;
+}
+.brand-name {
+  font-family: var(--font-display);
+  font-size: 2.05rem;
+  line-height: 1;
+  /* the baseline sits on the board */
+  margin-bottom: -0.17em;
+  color: #fff8e6;
+  text-shadow:
+    1px 1px 0 var(--sh-side),
+    2px 1px 0 var(--sh-side),
+    3px 2px 0 var(--sh-side);
+}
+.shelf-row {
+  position: absolute;
+  left: 420px;
+  bottom: 0;
+}
+.shelf-things {
+  display: block;
+  height: 40px;
+}
+.topbar .right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 44px;
+  margin-bottom: 3px;
+  color: #33233a;
+}
+.coins {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 14px 0 9px;
+  background: #fffdf6;
+  font-size: 1.15rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.coins.bump .coin {
+  animation: bump 0.5s ease-out;
+}
+@keyframes bump {
+  40% {
+    transform: translateY(-7px);
+  }
+}
+.auth-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px;
+  background: #fffdf6;
+  font-weight: 600;
+  text-decoration: none;
+}
+.chip-avatar {
+  position: relative;
+  display: grid;
+}
+.chip-avatar .ico {
+  width: 20px;
+  height: 20px;
+  stroke-width: 2.3;
+}
+.chip-dot {
+  position: absolute;
+  right: -3px;
+  bottom: -1px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #8d8398;
+}
+[data-status='active'] > .chip-avatar .chip-dot {
+  background: #2e9150;
+}
+:is([data-status='pending'], [data-status='offline']) > .chip-avatar .chip-dot {
+  background: #d9791f;
+}
+.chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- device view ---------- */
+main {
+  min-width: 0;
+}
+.play {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  /* the chain ends at the shelf */
+  overflow-x: visible;
+  overflow-y: clip;
+}
+.hook {
+  position: absolute;
+  top: 0;
+  z-index: 1;
+  width: 26px;
+  height: 12px;
+  border-radius: 0 0 5px 5px;
+  background: linear-gradient(90deg, #dfe1ea 0 9px, #9a9cb0 9px);
+}
+.device {
+  margin: auto;
+}
+/* the message line is the label on the desk's drawer */
+.msgline {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  height: 48px;
+  border: 4px solid;
+  border-color: #f4f5fa #a3a5b8 #8d8fa5 #e4e6ef;
+  background: #fffdf6;
+  color: #33233a;
+  box-shadow: 3px 4px 0 color-mix(in srgb, var(--wood-edge) 80%, var(--wood-dark));
+}
+.msg-live {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 0 12px;
+}
+.msg-ico {
+  flex: none;
+  display: grid;
+}
+.msg-ico .ico {
+  width: 21px;
+  height: 21px;
+  stroke-width: 2.2;
+}
+.msg-body {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 1.05rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+/* too long for one line: two smaller lines in the same height */
+.msg-body.two {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 0.88rem;
+  line-height: 1.15;
+  white-space: normal;
+}
+.msg-hint {
+  font-weight: 400;
+  color: #64586e;
+}
+.msgline[data-kind='event'] .msg-ico {
+  color: #1f6b3a;
+}
+.msgline[data-kind='error'] {
+  background: #c9352c;
+  color: #fff;
+}
+.msgline[data-kind='error'] .msg-hint {
+  color: #fff;
+}
+.msg-live.pop .msg-body {
+  animation: msg-in 0.18s ease-out;
+}
+@keyframes msg-in {
+  from {
+    transform: translateY(6px);
+    opacity: 0;
+  }
+}
+.msg-action .btn {
+  height: 100%;
+  min-height: 40px;
+  border-radius: 0;
+  background: #c9352c;
+  color: #fff;
+}
+@media (prefers-color-scheme: dark) {
+  .topbar .right .coins,
+  .topbar .auth-chip,
+  .msgline {
+    background-color: #efe6d6;
+  }
+  .brand-name {
+    color: #e2d6c4;
+  }
+  .msgline {
+    border-color: #a7a6b8 #63627a #52516a #918fa6;
+  }
+  .msgline[data-kind='error'] {
+    background-color: #c9352c;
+  }
+}
+
+/* ---------- wide ---------- */
+[data-layout='wide'] {
+  --cx: calc(max(0px, (100vw - 1328px) / 2) + 266px);
+  --desk-h: 118px;
+}
+[data-layout='wide'] main {
+  display: grid;
+  grid-template-columns: 500px minmax(0, 1fr);
+  gap: 24px;
+  height: calc(var(--vh) - var(--top-h));
+  max-width: 1328px;
+  margin: 0 auto;
+  padding: 0 var(--gutter);
+}
+[data-layout='wide'] .play {
+  height: 100%;
+}
+[data-layout='wide'] .device {
+  width: min(100%, 440px, calc((var(--vh) - var(--top-h) - var(--desk-h) - 40px) * 100 / 142));
+}
+[data-layout='wide'] .msgline {
+  width: 440px;
+  margin-bottom: 18px;
+}
+[data-layout='wide'] .tabbar {
+  display: none;
+}
+@media (max-height: 720px) {
+  [data-layout='wide'] {
+    --desk-h: 96px;
+  }
+  [data-layout='wide'] .msgline {
+    margin-bottom: 6px;
+  }
+}
+@media (max-width: 1240px) {
+  [data-layout='wide'] {
+    --cx: calc(var(--gutter) + 200px);
+  }
+  [data-layout='wide'] main {
+    grid-template-columns: 400px minmax(0, 1fr);
+    gap: 12px;
+  }
+  [data-layout='wide'] .msgline {
+    width: 390px;
+  }
+  [data-layout='wide'] .shelf-row {
+    left: 330px;
+  }
+}
+@media (max-width: 1100px) {
+  .shelf-row {
+    display: none;
+  }
+}
+@media (max-width: 1020px) {
+  [data-layout='wide'] {
+    --cx: calc(var(--gutter) + 152px);
+  }
+  [data-layout='wide'] main {
+    grid-template-columns: 304px minmax(0, 1fr);
+    gap: 4px;
+  }
+  [data-layout='wide'] .msgline {
+    width: 296px;
+  }
+}
+
+/* ---------- phone (portrait, also tablets in portrait) ---------- */
+[data-layout='phone'] {
+  --cx: 50vw;
+  --bar-h: 60px;
+  --desk-h: calc(var(--bar-h) + env(safe-area-inset-bottom) + 78px);
+  --desk-k: 0.72;
+}
+[data-layout='phone'] body {
+  display: flex;
+  flex-direction: column;
+}
+[data-layout='phone'] .topbar {
+  flex: none;
+  height: calc(var(--top-h) + env(safe-area-inset-top));
+}
+[data-layout='phone'] .topbar-inner {
+  padding-top: env(safe-area-inset-top);
+}
+[data-layout='phone'] .scene-wall {
+  transform: scale(0.72);
+  top: calc(var(--top-h) + env(safe-area-inset-top));
+}
+[data-layout='phone'] .scene-desk {
+  transform: scale(0.72);
+}
+:is([data-layout='phone'], [data-layout='land']) .shelf-row {
+  display: none;
+}
+[data-layout='phone'] main {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    'view'
+    'msg'
+    'nav';
+}
+[data-layout='phone'] .brand-name {
+  font-size: 1.7rem;
+}
+[data-layout='phone'] .device {
+  --dev-h: calc(var(--vh) - var(--top-h) - env(safe-area-inset-top) - var(--desk-h) - 8px);
+  width: min(100%, 480px, calc(var(--dev-h) * 100 / 142));
+}
+[data-layout='phone'][data-view='geraet'] .play {
+  grid-area: view;
+  min-height: 0;
+}
+[data-layout='phone'][data-view='geraet'] .msgline {
+  width: min(calc(100% - 24px), 460px);
+  margin-bottom: 8px;
+}
+[data-layout='phone'][data-view='geraet'] .panel {
+  display: none;
+}
+/* short phones: less shelf and drawer, more device */
+@media (max-height: 720px) {
+  [data-layout='phone'] {
+    --top-h: 50px;
+    --bar-h: 54px;
+    --desk-h: calc(var(--bar-h) + env(safe-area-inset-bottom) + 62px);
+  }
+  [data-layout='phone'] .brand-name {
+    font-size: 1.45rem;
+  }
+  [data-layout='phone'] .topbar .right {
+    height: 34px;
+    margin-bottom: 1px;
+  }
+  [data-layout='phone'] :is(.coins, .auth-chip) {
+    height: 32px;
+  }
+  [data-layout='phone'][data-view='geraet'] .msgline {
+    height: 44px;
+    margin-bottom: 4px;
+  }
+}
+/* a section: full view with its own scrolling, the message line stays as a strip above the tab bar */
+[data-layout='phone']:not([data-view='geraet']) .topbar,
+[data-layout='phone']:not([data-view='geraet']) :is(.device, .hook, .msg-hint, .msg-action) {
+  display: none;
+}
+[data-layout='phone']:not([data-view='geraet']) body {
+  padding-top: env(safe-area-inset-top);
+}
+[data-layout='phone']:not([data-view='geraet']) .panel {
+  grid-area: view;
+}
+[data-layout='phone']:not([data-view='geraet']) .play {
+  grid-area: msg;
+}
+[data-layout='phone']:not([data-view='geraet']) .msgline {
+  width: 100%;
+  height: 36px;
+  border: 0;
+  box-shadow: none;
+}
+[data-layout='phone']:not([data-view='geraet']) .msg-body {
+  font-size: 0.95rem;
+}
+[data-layout='phone']:not([data-view='geraet']) .msg-body.two {
+  font-size: 0.8rem;
+}
+
+/* ---------- land ---------- */
+[data-layout='land'] {
+  --top-h: 0px;
+  --desk-h: -300px;
+  /* the ring may leave the screen: the egg itself stays whole, the icons reach 44 px on a 390 px high screen */
+  --dev-h: calc(var(--vh) - 8px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  --dev-w: calc(var(--dev-h) * 100 / 134.5);
+  --cx: calc(env(safe-area-inset-left) + var(--dev-w) / 2 + 12px);
+}
+[data-layout='land'] .topbar,
+[data-layout='land'] .hook {
+  display: none;
+}
+[data-layout='land'] body {
+  display: grid;
+  grid-template-columns: calc(var(--dev-w) + 24px) minmax(0, 1fr) 80px;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas:
+    'dev msg nav'
+    'dev view nav';
+  padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}
+[data-layout='land'] main,
+[data-layout='land'] .play {
+  display: contents;
+}
+[data-layout='land'] .device {
+  grid-area: dev;
+  align-self: start;
+  justify-self: center;
+  width: var(--dev-w);
+  margin: calc(3px + env(safe-area-inset-top) - var(--dev-w) * 0.075) 0 0;
+}
+[data-layout='land'] .msgline {
+  grid-area: msg;
+  height: 44px;
+  margin: 8px 10px 0 4px;
+  box-shadow: 3px 4px 0 var(--wall-shade);
+}
+[data-layout='land'] .panel {
+  grid-area: view;
+  margin: 10px 10px 0 4px;
+}

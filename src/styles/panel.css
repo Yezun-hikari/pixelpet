@@ -1,0 +1,283 @@
+/* The panel: one object per section, in the section's colour (tokens.css). */
+.panel {
+  --sheet: var(--c-optionen);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.panel[data-view='laden'] {
+  --sheet: var(--c-laden);
+}
+.panel[data-view='schrank'] {
+  --sheet: var(--c-schrank);
+}
+.panel[data-view='lexikon'] {
+  --sheet: var(--c-lexikon);
+}
+.panel[data-view='erfolge'] {
+  --sheet: var(--c-erfolge);
+}
+.panel[data-view='tagebuch'] {
+  --sheet: var(--c-tagebuch);
+}
+.panel[data-view='freunde'] {
+  --sheet: var(--c-freunde);
+}
+.panel[data-view='rangliste'] {
+  --sheet: var(--c-rangliste);
+}
+.panel[data-view='hilfe'] {
+  --sheet: var(--c-hilfe);
+}
+.panel[data-view='mehr'] {
+  --sheet: transparent;
+}
+/* quieter text that still reads on the coloured sheets */
+@media (prefers-color-scheme: light) {
+  .panel[data-view='laden'] {
+    --fg-2: #5f431b;
+  }
+  .panel[data-view='schrank'] {
+    --fg-2: #33485f;
+  }
+  .panel[data-view='lexikon'] {
+    --fg-2: #1f4a31;
+  }
+  .panel[data-view='freunde'] {
+    --fg-2: #6b2a42;
+  }
+  .panel[data-view='hilfe'] {
+    --fg-2: #4b3d6e;
+  }
+  .panel[data-view='erfolge'] {
+    --fg: #fff;
+    --fg-2: #d5dff4;
+    --btn: #fff;
+    --btn-fg: #26396a;
+    --quiet: rgb(255 255 255 / 0.16);
+    --line: rgb(255 255 255 / 0.26);
+    --focus: #ffd968;
+  }
+}
+.view-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 28px 12px;
+  background: var(--sheet);
+  color: var(--fg);
+}
+.view-title {
+  font-family: var(--font-display);
+  font-size: 2.1rem;
+  font-weight: 400;
+  line-height: 1.05;
+}
+.view-name {
+  flex: 1;
+  min-width: 0;
+}
+.view-sub {
+  margin-top: 4px;
+  font-weight: 600;
+}
+.view-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.view-money {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.view-extra .auth-chip {
+  width: 44px;
+  height: 44px;
+  justify-content: center;
+  padding: 0;
+  background: var(--quiet);
+}
+.panel-body {
+  container: panel / inline-size;
+  /* containing block for visually hidden parts: they must not stretch the page */
+  position: relative;
+  background: var(--sheet);
+  color: var(--fg);
+  padding: 6px 28px 40px;
+}
+
+[data-layout='wide'] .panel {
+  height: 100%;
+  padding-top: 26px;
+}
+[data-layout='wide'] .panel::after {
+  /* its shadow on the wall */
+  content: '';
+  position: absolute;
+  inset: 92px -9px 0 9px;
+  z-index: -1;
+  background: var(--shadow);
+}
+[data-layout='wide'] .panel-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--fg) 45%, transparent) transparent;
+}
+/* the device next to it shows the pet, the shelf the coins */
+[data-layout='wide'] :is(.view-money, .view-extra, .view-back, .view-head .mini-screen) {
+  display: none;
+}
+
+:is([data-layout='phone'], [data-layout='land']) .panel {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--sheet);
+}
+:is([data-layout='phone'], [data-layout='land']) .tabs {
+  display: none;
+}
+:is([data-layout='phone'], [data-layout='land']) .view-head {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  min-height: 62px;
+  padding: 8px 16px;
+}
+:is([data-layout='phone'], [data-layout='land']) .view-title {
+  font-size: 1.6rem;
+}
+:is([data-layout='phone'], [data-layout='land']) .panel-body {
+  flex: 1 0 auto;
+  padding: 6px 16px 28px;
+}
+.view-back {
+  width: 44px;
+  margin-left: -10px;
+  padding: 0;
+  background: none;
+}
+.view-back .ico {
+  width: 26px;
+  height: 26px;
+  stroke-width: 2.6;
+}
+.view-back-label {
+  display: none;
+}
+/* the close-up of the pet: only where something is tried on and the device is out of sight */
+.view-head .mini-screen {
+  display: none;
+}
+[data-layout='phone'] .panel:is([data-view='laden'], [data-view='schrank']) .view-head .mini-screen {
+  display: block;
+}
+[data-layout='phone'] .panel:is([data-view='laden'], [data-view='schrank']) .view-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 4px 14px;
+}
+[data-layout='phone'] .panel:is([data-view='laden'], [data-view='schrank']) :is(.mini-screen, .view-extra) {
+  grid-row: 1 / 3;
+}
+[data-layout='phone'] .panel:is([data-view='laden'], [data-view='schrank']) .view-tools {
+  display: contents;
+}
+[data-layout='phone'] .panel:is([data-view='laden'], [data-view='schrank']) .view-name {
+  align-self: end;
+}
+[data-layout='phone'] .panel:is([data-view='laden'], [data-view='schrank']) .view-money {
+  grid-area: 2 / 2;
+  align-self: start;
+}
+[data-layout='phone'] .panel:is([data-view='laden'], [data-view='schrank']) .view-extra {
+  grid-column: 3;
+  align-self: center;
+}
+[data-layout='land'] .view-extra {
+  display: none;
+}
+
+/* ---------- shared parts ---------- */
+.group {
+  margin-top: 30px;
+}
+.group > h3 {
+  margin-bottom: 12px;
+}
+.lead {
+  max-width: 60ch;
+}
+.note {
+  margin-top: 14px;
+  padding: 12px 16px;
+  background: var(--paper);
+  color: var(--paper-fg);
+}
+.count {
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+.count strong {
+  font-family: var(--font-display);
+  font-size: 1.7rem;
+  font-weight: 400;
+  line-height: 1;
+}
+.small-print {
+  max-width: 64ch;
+  margin-top: 22px;
+  font-size: 0.95rem;
+  color: var(--fg-2);
+}
+.empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+.progress {
+  height: 8px;
+  background: var(--quiet-hover);
+}
+.progress > span {
+  display: block;
+  height: 100%;
+  background: var(--bar, var(--fg));
+}
+/* one of a few: words next to each other, the chosen one underlined thickly */
+.segmented {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 22px;
+}
+.seg {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: var(--fg-2);
+  cursor: pointer;
+  box-shadow: inset 0 -2px 0 transparent;
+}
+.seg[aria-checked='true'] {
+  color: var(--fg);
+  font-weight: 700;
+  box-shadow: inset 0 -5px 0 var(--mark, var(--fg));
+}
+@media (hover: hover) {
+  .seg:not([aria-checked='true']):hover {
+    box-shadow: inset 0 -2px 0 currentColor;
+  }
+}

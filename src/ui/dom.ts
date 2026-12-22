@@ -28,19 +28,6 @@ export function button(label: string | Node, onClick: (e: MouseEvent) => void, a
   return b;
 }
 
-/**
- * Text for the pixel font (Pixelify Sans): its "ß" looks like a capital B, so each ß is set in the body font
- * (class "sz"). For headings and names in the pixel font.
- */
-export function pixelText(text: string): (string | HTMLElement)[] {
-  const out: (string | HTMLElement)[] = [];
-  text.split('ß').forEach((part, i) => {
-    if (i) out.push(h('span', { class: 'sz', text: 'ß' }));
-    if (part) out.push(part);
-  });
-  return out;
-}
-
 /** Was the last input a key (not a pointer)? Then focus moved by script shows its ring (see Panel.focusTitle). */
 let keyboard = false;
 if (typeof window !== 'undefined') {
@@ -85,7 +72,7 @@ export function setFocusFallback(fn: () => void): void {
 /** A modal dialog; resolves with the value passed to close(). */
 export function modal<T>(
   build: (close: (v: T) => void) => (Node | null | false)[],
-  opts: { label: string; onCancel: T; wide?: boolean; icon?: IconName; /** No close button, Escape or backdrop: only an explicit choice closes it. */ explicit?: boolean },
+  opts: { label: string; onCancel: T; wide?: boolean; /** No close button, Escape or backdrop: only an explicit choice closes it. */ explicit?: boolean },
 ): Promise<T> {
   return new Promise((resolve) => {
     const dlg = h('dialog', { class: opts.wide ? 'dialog wide' : 'dialog' });
@@ -111,11 +98,6 @@ export function modal<T>(
     if (title) {
       title.id ||= `dlg-title-${++dialogSeq}`;
       dlg.setAttribute('aria-labelledby', title.id);
-      if (opts.icon) {
-        const head = h('div', { class: 'dialog-head' }, h('span', { class: 'dialog-ico' }, icon(opts.icon)));
-        title.replaceWith(head);
-        head.append(title);
-      }
     } else dlg.setAttribute('aria-label', opts.label);
     const x = h('button', { type: 'button', class: 'dialog-close', 'aria-label': 'Schließen', title: 'Schließen' }, icon('close'));
     x.addEventListener('click', () => close(opts.onCancel));

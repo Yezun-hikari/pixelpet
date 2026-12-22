@@ -1,0 +1,320 @@
+/* The device: an SVG shell; the parts on its face are placed in the same coordinates (shell-geometry.ts), so the
+   whole toy scales as one unit (cqw). */
+.device {
+  position: relative;
+  container-type: inline-size;
+  flex: none;
+  aspect-ratio: 100 / 142;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+.device > * {
+  position: absolute;
+}
+.shell-svg {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.shell-svg .side {
+  fill: var(--sh-side);
+}
+.shell-svg .face {
+  fill: var(--sh);
+}
+.shell-svg .shade {
+  fill: var(--sh-shade);
+}
+.edge-light {
+  fill: var(--sh-light);
+}
+.seam {
+  fill: none;
+  stroke: var(--sh-side);
+  stroke-width: 0.35;
+  opacity: 0.5;
+}
+.chain {
+  stroke: #a9abbd;
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-dasharray: 0.01 2.5;
+}
+.chain-shine {
+  stroke: #eef0f6;
+  stroke-width: 0.8;
+  stroke-linecap: round;
+  stroke-dasharray: 0.01 2.5;
+  transform: translate(-0.35px, 0.35px);
+}
+.shell-svg .ring {
+  fill: none;
+  stroke: #a9abbd;
+  stroke-width: 1.5;
+}
+.ring-shine {
+  fill: none;
+  stroke: #eef0f6;
+  stroke-width: 0.8;
+  stroke-linecap: round;
+}
+/* falls on whatever is behind the device: wall, window, poster, desk */
+.wall-shadow {
+  opacity: 0.27;
+}
+.wall-shadow .cast {
+  fill: #1c1038;
+}
+.shell-svg .wall-shadow :is(.chain, .ring) {
+  stroke: #1c1038;
+}
+@media (prefers-color-scheme: dark) {
+  .wall-shadow {
+    opacity: 0.6;
+  }
+}
+.plate {
+  fill: var(--plate);
+}
+.plate-side {
+  fill: var(--plate-side);
+}
+.plate-shade {
+  fill: var(--plate-shade);
+}
+.bezel {
+  fill: #3b3346;
+}
+.bezel-dark {
+  fill: #251e30;
+}
+.bezel-light {
+  fill: #5d5369;
+}
+.well {
+  fill: var(--sh-side);
+}
+.well-light {
+  fill: var(--sh-light);
+}
+
+.wordmark {
+  display: grid;
+  place-items: center;
+  color: var(--print);
+  font-family: var(--font-display);
+  font-size: 5cqw;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.screen-lcd {
+  overflow: hidden;
+}
+.screen-lcd canvas.lcd {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+/* ---------- printed icons ---------- */
+.icon-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+/* the button is the whole (transparent) touch area up to the egg's edge */
+.icon {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3cqw;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--print);
+  cursor: pointer;
+}
+.icon-row.top .icon {
+  padding-top: 1cqw;
+}
+.icon-row.bottom .icon {
+  padding-top: 2.6cqw;
+}
+/* hover and selection are printed a bit inside it */
+.icon::before {
+  content: '';
+  position: absolute;
+  inset: 2cqw 1.4cqw 0.8cqw;
+  z-index: -1;
+  border-radius: 2cqw;
+}
+.icon-row.bottom .icon::before {
+  inset: 3.4cqw 1.4cqw 0.6cqw;
+}
+.icon-glyph {
+  display: grid;
+  width: 7.2cqw;
+  height: 7.2cqw;
+}
+.icon-glyph .ico {
+  width: 100%;
+  height: 100%;
+  stroke-width: 2.1;
+}
+.icon-label {
+  font-size: max(11px, 3.1cqw);
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+@container (max-width: 250px) {
+  .icon-label {
+    display: none;
+  }
+  .icon-glyph {
+    width: 8.4cqw;
+    height: 8.4cqw;
+  }
+}
+@media (hover: hover) {
+  .icon:hover::before {
+    background: var(--sh-shade);
+  }
+}
+.icon.selected {
+  color: var(--sh);
+}
+.icon.selected::before {
+  background: var(--print);
+}
+/* on small devices the label is wider than the field behind the icon */
+.icon.selected .icon-label {
+  padding: 0 0.6cqw;
+  background: var(--print);
+}
+/* the pet needs this now: a small lamp next to the icon */
+.icon.active .icon-glyph::after {
+  content: '';
+  position: absolute;
+  top: 4.6cqw;
+  right: 1.8cqw;
+  width: 2.6cqw;
+  height: 2.6cqw;
+  border-radius: 50%;
+  background: var(--key-light);
+  box-shadow: 0 0 0 0.6cqw var(--print);
+}
+.icon-row.bottom .icon.active .icon-glyph::after {
+  top: 6.4cqw;
+  right: 2.4cqw;
+}
+.icon.off {
+  opacity: 0.4;
+}
+.icon:focus-visible {
+  outline-color: var(--print);
+  outline-offset: -1cqw;
+  border-radius: 2.4cqw;
+}
+.icon[data-icon='call'].on .icon-glyph {
+  animation: call-blink 0.9s steps(2, jump-none) infinite;
+}
+@keyframes call-blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+/* ---------- keys: flat rubber caps; the button is the larger touch area ---------- */
+.keys {
+  inset: 0;
+  pointer-events: none;
+}
+.key {
+  position: absolute;
+  pointer-events: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+  touch-action: none;
+}
+.key-face {
+  position: absolute;
+  inset: var(--cap-inset, 9%);
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--key);
+  box-shadow:
+    inset 0.5cqw 0.6cqw 0 var(--key-light),
+    inset -1cqw -1.1cqw 0 var(--key-shade),
+    0 1.4cqw 0 var(--key-side);
+  transform: translateY(-0.9cqw);
+  transition:
+    transform 0.06s,
+    box-shadow 0.06s;
+}
+.key-letter {
+  color: var(--key-ink);
+  font-size: 6cqw;
+  font-weight: 700;
+  line-height: 1;
+}
+:is(.key.pressed, .key:active) .key-face {
+  transform: translateY(0.3cqw);
+  box-shadow:
+    inset 0.5cqw 0.6cqw 0 var(--key-light),
+    inset -1cqw -1.1cqw 0 var(--key-shade),
+    0 0.2cqw 0 var(--key-side);
+}
+.key:focus-visible {
+  outline: none;
+}
+.key:focus-visible .key-face {
+  outline: 3px solid var(--print);
+  outline-offset: 0.9cqw;
+}
+/* first visit: the keys take turns until the first press */
+.device.coach .key-face {
+  animation: coach 1.8s ease-in-out infinite;
+}
+.device.coach .kb .key-face {
+  animation-delay: 0.25s;
+}
+.device.coach .kc .key-face {
+  animation-delay: 0.5s;
+}
+@keyframes coach {
+  0%,
+  30%,
+  100% {
+    transform: translateY(-0.9cqw);
+  }
+  15% {
+    transform: translateY(-2.6cqw);
+  }
+}
+
+/* small LCDs: friends' pets, the own pet in the section header */
+.mini-screen {
+  flex: none;
+  align-self: start;
+  padding: 5px;
+  background: #3b3346;
+  line-height: 0;
+}
+.mini-screen canvas {
+  display: block;
+  max-width: 100%;
+}

@@ -1,0 +1,294 @@
+/* Everything that needs an account: friends, requests, proposals, leaderboard, account box. */
+.account-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  justify-self: stretch;
+}
+.account-text {
+  flex: 1 1 260px;
+  max-width: 60ch;
+}
+[data-tab='freunde'] > .account-box {
+  margin-top: 18px;
+  padding: 18px 20px;
+  background: var(--paper);
+  --fg: var(--paper-fg);
+  --fg-2: var(--paper-fg-2);
+  color: var(--fg);
+  box-shadow: 5px 5px 0 var(--shadow);
+}
+
+/* a note pinned to the board */
+.form-card {
+  display: grid;
+  gap: 8px;
+  margin-top: 18px;
+}
+.form-title {
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+.my-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.my-name strong {
+  color: var(--fg);
+}
+
+/* ---------- postcards ---------- */
+.friends,
+.proposal-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 20px;
+}
+.friends-online {
+  margin: 2px 0 14px;
+}
+.postcard {
+  --fg: var(--paper-fg);
+  --fg-2: var(--paper-fg-2);
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: start;
+  gap: 10px 14px;
+  padding: 14px;
+  background: var(--paper);
+  color: var(--fg);
+  box-shadow: 5px 5px 0 var(--shadow);
+}
+/* pinned with a drawing pin */
+.postcard::before {
+  content: '';
+  position: absolute;
+  top: -7px;
+  left: 50%;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #3f86cd;
+  box-shadow:
+    inset 3px 3px 0 #8fc0ee,
+    3px 4px 0 var(--shadow);
+}
+.friend .mini-screen {
+  width: 116px;
+}
+.friend .mini-screen canvas {
+  width: 100%;
+}
+.friend-body h4 {
+  font-size: 1.2rem;
+  line-height: 1.15;
+}
+.friend-actions,
+.visit-off {
+  grid-column: 1 / -1;
+}
+.friend > .btn {
+  grid-column: 1 / -1;
+}
+.friend-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: auto;
+}
+.friend-actions .btn.primary {
+  flex: 1;
+}
+.postcard.is-here {
+  outline: 4px solid #2f7d4a;
+}
+.presence {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 3px;
+  font-weight: 600;
+}
+.presence-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #2e9150;
+}
+.presence.off {
+  color: var(--fg-2);
+  font-weight: 400;
+}
+.presence.off .presence-dot {
+  background: none;
+  box-shadow: inset 0 0 0 2px var(--fg-2);
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+}
+.chip-s {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+.chip-s .ico {
+  width: 16px;
+  height: 16px;
+}
+.friend-lv .ico {
+  color: #d23c5a;
+  stroke-width: 2.4;
+}
+.friend-lv:is(.l1, .l2, .l3) .ico path {
+  fill: currentColor;
+}
+.chip-s.warn {
+  color: var(--err);
+}
+.chip-s:is(.okay, .here) {
+  color: var(--ok);
+}
+
+/* requests and proposals: the small card with the pet as its stamp */
+.proposal {
+  align-items: center;
+}
+.proposal-body {
+  min-width: 0;
+}
+.proposal .board-art {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  background: #a9d9ee;
+}
+.proposals .proposal .board-art {
+  background: #f5a9b8;
+}
+.proposal strong {
+  font-size: 1.12rem;
+}
+.proposal-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* ---------- Bestenliste: the high-score sheet on its clipboard ---------- */
+.panel[data-view='rangliste'] .panel-body {
+  padding-top: 0;
+}
+.board-wrap,
+.board-login {
+  --fg: var(--paper-fg);
+  --fg-2: var(--paper-fg-2);
+  --quiet: rgb(120 110 130 / 0.18);
+  margin-top: 14px;
+  padding: 6px 22px 14px;
+  color: var(--fg);
+  background-color: var(--paper);
+  box-shadow: 5px 5px 0 var(--shadow);
+}
+.board-wrap > p,
+.board-login > p {
+  padding: 14px 0;
+}
+.board-login {
+  display: grid;
+  gap: 4px;
+  padding-bottom: 22px;
+}
+.board-login-lead {
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+.board li {
+  display: grid;
+  grid-template-columns: 2.4rem 52px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--line);
+}
+.board li[role='button'] {
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .board li[role='button']:hover {
+    background: var(--quiet);
+  }
+}
+.board-art {
+  display: grid;
+  justify-items: center;
+}
+.board .rank {
+  font-size: 1.15rem;
+  font-weight: 700;
+  text-align: right;
+}
+.board .who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  min-width: 0;
+}
+.board .who strong {
+  font-size: 1.1rem;
+}
+.board .val {
+  font-size: 1.1rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.board .top {
+  min-height: 70px;
+}
+.board .top .rank {
+  font-family: var(--font-display);
+  font-size: 2rem;
+  font-weight: 400;
+  line-height: 1;
+}
+.board .top1 .rank {
+  color: #c9352c;
+}
+.board .me {
+  background: #ffe48a;
+  color: #33233a;
+  --fg-2: #5f431b;
+}
+.me-chip {
+  font-weight: 700;
+}
+.board-note {
+  margin: 18px 0 12px;
+}
+@media (prefers-color-scheme: dark) {
+  .board .top1 .rank {
+    color: #ff9c8c;
+  }
+}
+@container panel (max-width: 460px) {
+  .board-wrap,
+  .board-login {
+    padding-inline: 14px;
+  }
+  .board li {
+    grid-template-columns: 1.7rem 52px minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+}

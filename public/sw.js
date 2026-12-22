@@ -3,7 +3,7 @@
 // keep index.html for 10 minutes: an old page would load the old bundle after a deploy); offline the cached copy.
 // Other same-origin assets (hashed by Vite): cache first. Only successful responses are cached.
 // Supabase and other foreign origins are never touched.
-const CACHE = 'pixelpet-v8';
+const CACHE = 'pixelpet-v9';
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => {

@@ -1,0 +1,216 @@
+/* ---------- index tabs on top of the panel (wide) ----------
+   Three ranks: the pet's own things (tall, coloured), the others (lower), manual and options (small, plain). */
+.tabs {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 58px;
+  padding: 0 10px;
+}
+.tab {
+  --tab: var(--c-optionen);
+  position: relative;
+  flex: 1 1 auto;
+  height: 44px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 8px 8px 0 0;
+  background: color-mix(in srgb, var(--tab) 91%, var(--ink));
+  color: var(--ink);
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#tab-laden {
+  --tab: var(--c-laden);
+}
+#tab-schrank {
+  --tab: var(--c-schrank);
+}
+#tab-lexikon {
+  --tab: var(--c-lexikon);
+}
+#tab-erfolge {
+  --tab: var(--c-erfolge);
+  color: #fff;
+}
+#tab-tagebuch {
+  --tab: var(--c-tagebuch);
+}
+#tab-freunde {
+  --tab: var(--c-freunde);
+}
+#tab-rangliste {
+  --tab: var(--c-rangliste);
+}
+#tab-hilfe {
+  --tab: var(--c-hilfe);
+}
+#tab-freunde {
+  margin-left: 8px;
+}
+:is(#tab-freunde, #tab-rangliste) {
+  height: 38px;
+  font-size: 0.98rem;
+  font-weight: 600;
+}
+#tab-optionen {
+  margin-left: 8px;
+}
+:is(#tab-optionen, #tab-hilfe) {
+  flex-grow: 0;
+  height: 32px;
+  padding: 0 9px;
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+.tab[aria-selected='true'] {
+  z-index: 1;
+  height: 54px;
+  background: var(--tab);
+}
+@media (hover: hover) {
+  .tab:not([aria-selected='true']):hover {
+    background: var(--tab);
+  }
+}
+.tab:focus-visible {
+  outline-offset: -4px;
+}
+@media (max-width: 1340px) {
+  .tab {
+    padding: 0 6px;
+  }
+  :is(#tab-optionen, #tab-hilfe) {
+    padding: 0 5px;
+  }
+}
+@media (max-width: 1220px) {
+  .tabs {
+    gap: 2px;
+    padding: 0 4px;
+  }
+  .tab,
+  :is(#tab-freunde, #tab-rangliste) {
+    padding: 0 3px;
+    font-size: 0.88rem;
+  }
+  :is(#tab-optionen, #tab-hilfe) {
+    padding: 0 3px;
+    font-size: 0.82rem;
+  }
+  :is(#tab-freunde, #tab-optionen) {
+    margin-left: 4px;
+  }
+}
+@media (prefers-color-scheme: dark) {
+  .tab {
+    background: color-mix(in srgb, var(--tab) 84%, #000);
+    color: #f5eee2;
+  }
+}
+.tab-badge,
+.tabbar-badge {
+  position: absolute;
+  top: -7px;
+  right: 2px;
+  min-width: 22px;
+  padding: 0 6px;
+  border-radius: 11px;
+  background: #c9352c;
+  color: #fff;
+  font-size: 0.85rem;
+  font-weight: 700;
+  line-height: 22px;
+}
+
+/* ---------- tab bar (phones): the rail under the drawer ---------- */
+.tabbar {
+  grid-area: nav;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  height: calc(var(--bar-h) + env(safe-area-inset-bottom));
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: var(--wood-dark);
+}
+[data-layout='land'] .tabbar {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: repeat(5, minmax(48px, 1fr));
+  height: auto;
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+}
+.tabbar-item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  color: #fff6e6;
+  font-size: 0.86rem;
+  font-weight: 600;
+  line-height: 1;
+  text-decoration: none;
+}
+.tabbar-ico {
+  display: grid;
+}
+.thing {
+  width: 28px;
+  height: 28px;
+}
+.tabbar-item[aria-current] {
+  background: #fffdf6;
+  color: #33233a;
+}
+.tabbar-item:focus-visible {
+  outline-offset: -4px;
+  outline-color: #ffd968;
+}
+.tabbar-item[aria-current]:focus-visible {
+  outline-color: #1d4fd1;
+}
+.tabbar-badge {
+  top: 3px;
+  right: calc(50% - 26px);
+}
+.t1 {
+  fill: var(--t, #f9c93c);
+}
+.t1d {
+  fill: var(--td, #d99f22);
+}
+.t2 {
+  fill: #3b3346;
+}
+.t3 {
+  fill: #f3e7d2;
+}
+.tline,
+.tthin {
+  fill: none;
+  stroke: #b9a99a;
+  stroke-width: 2.2;
+}
+.tthin {
+  stroke-width: 1.4;
+}
+[data-route='geraet'] {
+  --t: var(--sh);
+  --td: var(--sh-shade);
+}
+[data-route='schrank'] {
+  --t: #7fbce8;
+  --td: #5a9ccd;
+}
+[data-route='freunde'] {
+  --t: #f28aa0;
+  --td: #d9627e;
+}
+[data-route='mehr'] {
+  --t: #7cc48a;
+  --td: #57a469;
+}

@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1400 -300 2800 700" class="scene-desk">
+  <!-- y = 0 is the rear edge of the desk top. Light: from the upper left. -->
+  <path class="wood" d="M-1400 0H1400V26H-1400z"/>
+  <path class="wood-lit" d="M-1400 0H1400V3H-1400z"/>
+  <path class="wood-edge" d="M-1400 26H1400V38H-1400z"/>
+  <path class="wood-front" d="M-1400 38H1400V400H-1400z"/>
+  <path class="wood-gap" d="M-1400 38H1400V46H-1400zM-258 38h5V400h-5zM253 38h5V400h-5zM-900 38h5V400h-5zM900 38h5V400h-5z"/>
+  <g class="desk-shadow">
+    <path d="M-232 12h40l26 12h-46zM-196 16h84l22 9h-90zM150 12h136l24 12H170zM-546 10h230l24 10h-226zM1130 12h90l24 10h-90z"/>
+  </g>
+  <!-- mug with pencils -->
+  <g>
+    <path class="pencil-a" d="M-262-96l10-4 18 60-12 4z"/><path class="pencil-tip" d="M-262-96l2-16 8 12z"/>
+    <path class="pencil-b" d="M-240-104h11v70h-11z"/><path class="pencil-tip" d="M-240-104l5.500-16 5.500 16z"/>
+    <path class="pencil-c" d="M-217-88l10 4-14 50-10-3z"/><path class="rubber" d="M-217-88l3-10 10 4-3 10z"/>
+    <path class="mug" d="M-262-48h52V12c0 4-3 6-7 6h-38c-4 0-7-2-7-6z"/>
+    <path class="mug-shade" d="M-226-48h16V12c0 4-3 6-7 6h-12c2-22 3-44 3-66z"/>
+    <path class="mug-band" d="M-262-28h52v12h-52z"/>
+    <path class="mug-hole" d="M-262-48h52v6h-52z"/>
+  </g>
+  <!-- cassette -->
+  <g>
+    <path class="tape-side" d="M-196-40h84v60h-84z"/>
+    <path class="tape-body" d="M-196-44h80v60h-80z"/>
+    <path class="tape-label" d="M-189-37h66v36h-66z"/>
+    <path class="tape-stripe" d="M-189-31h66v5h-66zM-189-23h66v3h-66z"/>
+    <path class="tape-win" d="M-176-17h40v13h-40z"/>
+    <path class="tape-label" d="M-170-14h7v7h-7zM-149-14h7v7h-7z"/>
+    <path class="tape-side" d="M-180 6h48l4 10h-56z"/>
+  </g>
+  <!-- books with a game cartridge leaning on them -->
+  <g>
+    <path class="book-a" d="M150-2h140v18H150z"/><path class="book-a-shade" d="M262-2h28v18h-28z"/><path class="book-paper" d="M154 2h100v10H154z"/>
+    <path class="book-b" d="M162-24h118v22H162z"/><path class="book-b-shade" d="M250-24h30v22h-30z"/><path class="book-line" d="M176-24h7v22h-7zM232-24h7v22h-7z"/>
+    <path class="book-c" d="M156-40h124v16H156z"/><path class="book-c-shade" d="M252-40h28v16h-28z"/>
+    <!-- cartridge on top -->
+    <path class="cart-shade" d="M184-108h66v68h-66z"/>
+    <path class="cart" d="M180-108h64v68h-64z"/>
+    <path class="cart-shade" d="M180-102h64v3h-64zM180-96h64v3h-64z"/>
+    <path class="cart-label" d="M187-88h50v38h-50z"/>
+    <path class="cart-pic" d="M206-82h12v4h4v4h4v12h-4v4h-4v4h-12v-4h-4v-4h-4v-12h4v-4h4z"/>
+    <path class="cart-label" d="M206-72h4v5h-4zM214-72h4v5h-4z"/>
+  </g>
+  <!-- radio (large screens) -->
+  <g transform="translate(-76)">
+    <path class="radio-dark" d="M-452-128h14v-22h176v22h14v-36h-204z"/>
+    <path class="radio-shade" d="M-470-124h244V12h-244z"/>
+    <path class="radio" d="M-476-124h236V12h-236z"/>
+    <path class="radio-dark" d="M-476-124h236v18h-236z"/>
+    <path class="radio-knob" d="M-464-119h26v8h-26zM-432-119h26v8h-26zM-400-119h26v8h-26z"/>
+    <circle class="radio-dark" cx="-424" cy="-42" r="38"/><circle class="radio-shade" cx="-424" cy="-42" r="27"/><circle class="radio-dark" cx="-424" cy="-42" r="11"/>
+    <circle class="radio-dark" cx="-292" cy="-42" r="38"/><circle class="radio-shade" cx="-292" cy="-42" r="27"/><circle class="radio-dark" cx="-292" cy="-42" r="11"/>
+    <path class="radio-dark" d="M-380-68h44v34h-44z"/><path class="radio-knob" d="M-374-62h32v14h-32z"/><path class="radio-red" d="M-380-24h13v9h-13zM-364-24h13v9h-13zM-348-24h12v9h-12z"/>
+  </g>
+  <!-- globe (large screens) -->
+  <g>
+    <path class="globe-foot" d="M1126 8h72v10h-72zM1156-22h12v32h-12z"/>
+    <path class="globe-arm" d="M1108-138a68 68 0 1 0 104 88"/>
+    <circle class="globe" cx="1162" cy="-84" r="56"/>
+    <path class="globe-land" d="M1122-112c16-14 38-16 46-4c6 10-10 16-10 28c0 10-16 12-24 4c-8-8-18-18-12-28zM1178-86c14-6 30 0 34 10c-4 16-14 28-26 36c-10-4-2-16-8-24c-6-8-8-18 0-22zM1142-56c8-2 14 6 10 14l-2 12c-10-4-16-10-22-18c4-4 8-8 14-8z"/>
+    <path class="globe-shade" d="M1196-129a56 56 0 0 1-80 77a64 64 0 0 0 80-77z"/>
+  </g>
+</svg>

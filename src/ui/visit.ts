@@ -332,7 +332,7 @@ abstract class Scene implements DeviceOverlay {
           h('div', { class: 'toolbar' }, button('Später', () => close(false), { class: 'btn' }), button('Annehmen', () => close(true), { class: 'btn primary' })),
         ];
       },
-      { label: 'Herausforderung', onCancel: null, icon: 'play' },
+      { label: 'Herausforderung', onCancel: null },
     ).then((yes) => {
       // withdrawn, run out or the other one is gone meanwhile (dropAsked): nothing to answer
       if (this.asked?.duel !== m.duel) return;
