@@ -48,6 +48,8 @@ export class Nav {
   layout: Layout = 'phone';
   private readonly links = new Map<Route, HTMLAnchorElement>();
   private readonly badge: HTMLElement;
+  /** New stickers and patches wait behind "Mehr". */
+  private readonly moreBadge: HTMLElement;
   private readonly wide = matchMedia(WIDE);
   private readonly land = matchMedia(LAND);
   /** history.back() is on its way (popstate pending); a route chosen meanwhile is applied afterwards. */
@@ -65,6 +67,7 @@ export class Nav {
   ) {
     this.bar = h('nav', { class: 'tabbar', 'aria-label': 'Hauptnavigation' });
     this.badge = h('span', { class: 'tabbar-badge', 'aria-hidden': 'true', hidden: true });
+    this.moreBadge = h('span', { class: 'tabbar-badge', 'aria-hidden': 'true', hidden: true });
     for (const b of BAR) {
       const a = h(
         'a',
@@ -73,6 +76,7 @@ export class Nav {
         h('span', { class: 'tabbar-label', text: b.label }),
       );
       if (b.route === 'freunde') a.append(this.badge);
+      if (b.route === 'mehr') a.append(this.moreBadge);
       a.addEventListener('click', (e) => {
         e.preventDefault();
         this.go(b.route);
@@ -82,11 +86,13 @@ export class Nav {
     }
 
     panel.onNavigate = (v: View) => this.go(v === 'geraet' ? '' : v);
+    panel.onNews = () => this.showNews();
+    this.showNews();
 
     window.addEventListener('popstate', () => this.popped());
     const relayout = () => {
       this.setLayout();
-      this.apply(this.route, false);
+      this.apply(this.route, false, false);
     };
     this.wide.addEventListener('change', relayout);
     this.land.addEventListener('change', relayout);
@@ -108,7 +114,7 @@ export class Nav {
       history.pushState({ pp: 1 }, '', url(start));
     } else if (!start && location.hash && rawHash() !== 'app') history.replaceState({ pp: 0 }, '', url(''));
     this.depthNow = depth();
-    this.apply(start, false);
+    this.apply(start, false, false);
   }
 
   /** Back / forward, or a hash typed or linked by hand (the browser adds an entry without our state). */
@@ -192,6 +198,17 @@ export class Nav {
     else a.removeAttribute('aria-description');
   }
 
+  /** New stickers and patches: they are in the sections behind "Mehr". */
+  private showNews(): void {
+    const { lexikon, erfolge } = this.panel.news;
+    const n = lexikon + erfolge;
+    this.moreBadge.hidden = n === 0;
+    this.moreBadge.textContent = n ? String(n) : '';
+    const a = this.links.get('mehr')!;
+    if (n) a.setAttribute('aria-description', newsText(lexikon, erfolge));
+    else a.removeAttribute('aria-description');
+  }
+
   private setLayout(): void {
     this.layout = this.wide.matches ? 'wide' : this.land.matches ? 'land' : 'phone';
     document.documentElement.dataset.layout = this.layout;
@@ -205,11 +222,13 @@ export class Nav {
     return cur === 'geraet' || cur === 'mehr' ? 'laden' : cur;
   }
 
-  private apply(route: Route, focus: boolean): void {
+  /** `move`: the player went there, so the sheets change visibly (not at the start or when the window is turned). */
+  private apply(route: Route, focus: boolean, move = true): void {
     this.route = route;
-    document.documentElement.dataset.view = route || 'geraet';
+    const place = () => (document.documentElement.dataset.view = route || 'geraet');
     const v = this.panelView(route);
-    if (this.panel.current !== v) this.panel.show(v);
+    if (this.panel.current !== v) this.panel.show(v, { move, place });
+    else place();
     // device shortcuts only while the device is the active view (always on wide screens)
     this.device.keysActive = this.layout !== 'phone' || route === '';
     const active: Route = MORE.some((m) => m.id === route) ? 'mehr' : route;
@@ -232,5 +251,13 @@ export function waitingText(proposals: number, requests: number): string {
   const parts: string[] = [];
   if (proposals) parts.push(`${proposals} ${proposals === 1 ? 'Heiratsantrag' : 'Heiratsanträge'}`);
   if (requests) parts.push(`${requests} ${requests === 1 ? 'Freundschaftsanfrage' : 'Freundschaftsanfragen'}`);
+  return parts.join(', ');
+}
+
+/** "2 neue Sticker, 1 neuer Aufnäher" (empty when nothing is new). */
+export function newsText(stickers: number, patches: number): string {
+  const parts: string[] = [];
+  if (stickers) parts.push(`${stickers} ${stickers === 1 ? 'neuer' : 'neue'} Sticker`);
+  if (patches) parts.push(`${patches} ${patches === 1 ? 'neuer Aufnäher' : 'neue Aufnäher'}`);
   return parts.join(', ');
 }

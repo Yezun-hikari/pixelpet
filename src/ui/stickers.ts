@@ -172,6 +172,22 @@ export function poster(id: string, scale = 2): HTMLCanvasElement {
   return toCanvas(cells, scale);
 }
 
+// ---------- drawings for places that are still empty ----------
+
+const EMPTY = {
+  hook: { art: ['......##......', '.....#..#.....', '........#.....', '.......#......', '......##......', '....##oo##....', '..##oo##oo##..', '##oo##..##oo##', '#oo########oo#', '##############'], fill: '#f3c48d', shade: '#cd8f57' },
+  poster: { art: ['++..........++', '++##########++', '.#oooooooooo#.', '.#oo++oooooo#.', '.#oo++oo+ooo#.', '.#ooooo+++oo#.', '.#ooo++++++o#.', '.#oooooooooo#.', '.############.'], fill: '#ffffff', shade: '#e0b84a' },
+  box: { art: ['..##......##..', '.#oo#....#oo#.', '#oooo####oooo#', '##############', '.#oooo++oooo#.', '.#oooo++oooo#.', '.#oooooooooo#.', '.#oooooooooo#.', '.############.'], fill: '#e0a66b', shade: '#fff2c4' },
+  pencil: { art: ['..........##..', '.........#++#.', '........#oo++#', '.......#oooo#.', '......#oooo#..', '.....#oooo#...', '....#oooo#....', '...#+ooo#.....', '..#+++o#......', '..##++#.......', '..###.........'], fill: '#f9c93c', shade: '#ee7a6a' },
+  photo: { art: ['##############', '#oooooooooooo#', '#o++++++++++o#', '#o++o++++o++o#', '#o++oooooo++o#', '#o++o#oo#o++o#', '#o++oooooo++o#', '#o+++oooo+++o#', '#oooooooooooo#', '#oooooooooooo#', '##############'], fill: '#ffffff', shade: '#a9d9ee' },
+} satisfies Record<string, { art: Sprite; fill: string; shade: string }>;
+export type EmptyMotif = keyof typeof EMPTY;
+
+export function emptyMotif(id: EmptyMotif, scale = 5): HTMLCanvasElement {
+  const { art: s, fill, shade } = EMPTY[id];
+  return toCanvas(paint(s, { fill, shade }), scale);
+}
+
 // ---------- patches ----------
 
 const BOOK: Sprite = ['.####.####.', '#oooo#oooo#', '#o++o#o++o#', '#oooo#oooo#', '#o++o#o++o#', '#oooo#oooo#', '#o++o#o++o#', '#oooo#oooo#', '#####.#####'];
@@ -238,8 +254,8 @@ const PATCH: Record<string, Patch> = {
 
 const NS = 'http://www.w3.org/2000/svg';
 
-/** An embroidered patch with its own shape and motif; not earned yet: only the seam it will be sewn to. */
-export function patch(id: string, earned: boolean): HTMLElement {
+/** An embroidered patch with its own shape and motif; not earned yet: only the seam it will be sewn to. `zoom`: size of the motif (the cloth follows in CSS). */
+export function patch(id: string, earned: boolean, zoom = 1): HTMLElement {
   const p = PATCH[id] ?? { shape: 'round', edge: '#f4b52e', field: '#8fd1c0', motif: art(HEART, '#ea4a40', '#ea4a40'), scale: 5 };
   const el = document.createElement('span');
   el.className = earned ? 'patch' : 'patch open';
@@ -259,6 +275,6 @@ export function patch(id: string, earned: boolean): HTMLElement {
     add({ class: 'patch-seam', transform: 'translate(3.500 3.500) scale(.93)' });
   } else add({ class: 'patch-open' });
   el.append(svg);
-  el.append(toCanvas(p.motif(), p.scale ?? 3));
+  el.append(toCanvas(p.motif(), (p.scale ?? 3) * zoom));
   return el;
 }

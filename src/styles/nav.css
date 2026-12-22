@@ -5,14 +5,14 @@
   display: flex;
   align-items: flex-end;
   gap: 3px;
-  height: 58px;
+  height: 60px;
   padding: 0 10px;
 }
 .tab {
   --tab: var(--c-optionen);
   position: relative;
   flex: 1 1 auto;
-  height: 44px;
+  height: 46px;
   padding: 0 11px;
   border: 0;
   border-radius: 8px 8px 0 0;
@@ -23,6 +23,19 @@
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
+  transition: transform var(--t-quick) var(--ease-back);
+}
+/* the card goes on behind the sheet, so it can be lifted without a gap */
+.tab::before {
+  content: '';
+  position: absolute;
+  inset: calc(100% - 1px) 0 auto;
+  height: 12px;
+  background: inherit;
+}
+[data-layout='wide'] .view-head {
+  position: relative;
+  z-index: 2;
 }
 #tab-laden {
   --tab: var(--c-laden);
@@ -53,7 +66,7 @@
   margin-left: 8px;
 }
 :is(#tab-freunde, #tab-rangliste) {
-  height: 38px;
+  height: 42px;
   font-size: 0.98rem;
   font-weight: 600;
 }
@@ -62,19 +75,52 @@
 }
 :is(#tab-optionen, #tab-hilfe) {
   flex-grow: 0;
-  height: 32px;
+  height: 40px;
   padding: 0 9px;
   font-size: 0.92rem;
   font-weight: 600;
 }
-.tab[aria-selected='true'] {
+/* (#tab only lifts the weight of the rule above those for single tabs) */
+:is(.tab, #tab)[aria-selected='true'] {
   z-index: 1;
-  height: 54px;
+  height: 56px;
   background: var(--tab);
 }
 @media (hover: hover) {
   .tab:not([aria-selected='true']):hover {
     background: var(--tab);
+    transform: translateY(-4px);
+  }
+}
+.tab:not([aria-selected='true']):active {
+  transform: translateY(2px);
+  transition-duration: var(--t-press);
+}
+/* chosen: pulled up out of the row */
+.tab.rise {
+  animation: tab-rise var(--t-move) var(--ease-back);
+}
+@keyframes tab-rise {
+  from {
+    transform: translateY(11px);
+  }
+}
+/* something bought lands in it */
+.tab.catch,
+.tabbar-ico.catch {
+  animation: catch var(--t-move) var(--ease);
+}
+@keyframes catch {
+  35% {
+    transform: translateY(4px);
+  }
+  70% {
+    transform: translateY(-3px);
+  }
+}
+@media (pointer: coarse) {
+  :is(#tab-freunde, #tab-rangliste, #tab-optionen, #tab-hilfe) {
+    height: 44px;
   }
 }
 .tab:focus-visible {
@@ -130,6 +176,9 @@
 /* ---------- tab bar (phones): the rail under the drawer ---------- */
 .tabbar {
   grid-area: nav;
+  /* sheets come up from behind it and sink behind it */
+  position: relative;
+  z-index: 2;
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   height: calc(var(--bar-h) + env(safe-area-inset-bottom));
@@ -157,6 +206,16 @@
 }
 .tabbar-ico {
   display: grid;
+}
+.tabbar-ico .thing {
+  transition: transform var(--t-quick) var(--ease-back);
+}
+.tabbar-item[aria-current] .thing {
+  transform: translateY(-2px) scale(1.12);
+}
+.tabbar-item:active .thing {
+  transform: translateY(2px) scale(0.94);
+  transition-duration: var(--t-press);
 }
 .thing {
   width: 28px;
@@ -213,4 +272,27 @@
 [data-route='mehr'] {
   --t: #7cc48a;
   --td: #57a469;
+}
+
+/* ---------- a new wall colour (shell picker): painted over instead of switched ---------- */
+@property --wall {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #7dc4b8;
+}
+@property --wall-lit {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #9fdaca;
+}
+@property --wall-shade {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #5ea397;
+}
+:root.repaint {
+  transition:
+    --wall 0.45s,
+    --wall-lit 0.45s,
+    --wall-shade 0.45s;
 }

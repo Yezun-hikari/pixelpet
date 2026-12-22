@@ -55,6 +55,57 @@
 .item-art.try {
   cursor: pointer;
 }
+.item:focus:not(:focus-visible) {
+  outline: none;
+}
+/* looked at: picked up a little, the tag swings along; touched: pressed onto the board */
+.item-art > * {
+  transform-origin: 50% 100%;
+  transition: transform var(--t-quick) var(--ease-back);
+}
+@media (hover: hover) {
+  .item:hover .item-art > * {
+    transform: translateY(-7px);
+  }
+  .item:hover .tag:not(.trying) {
+    transform: rotate(-4deg);
+  }
+}
+.item:focus-within .item-art > * {
+  transform: translateY(-7px);
+}
+.item:has(:is(.buy, .item-art):active:not([aria-disabled='true'])) .item-art > * {
+  transform: scale(1.06, 0.92);
+  transition-duration: var(--t-press);
+}
+/* the next one is put on the shelf */
+.item-art.restock > * {
+  animation: restock 0.3s 0.18s var(--ease-back) backwards;
+}
+@keyframes restock {
+  from {
+    transform: translateY(-26px) scale(0.8);
+    opacity: 0;
+  }
+}
+/* whatever hangs (price tags, hats, posters, devices) swings out */
+@keyframes swing {
+  15% {
+    transform: rotate(-13deg);
+  }
+  38% {
+    transform: rotate(9deg);
+  }
+  62% {
+    transform: rotate(-5deg);
+  }
+  82% {
+    transform: rotate(2deg);
+  }
+}
+.tag.swing {
+  animation: swing 0.8s ease-in-out;
+}
 /* the board runs from edge to edge: every piece reaches far past its column, the page cuts it */
 .plank {
   align-self: stretch;
@@ -86,6 +137,16 @@
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   box-shadow: 2px 3px 0 rgb(50 20 10 / 0.3);
+  transform-origin: 50% -6px;
+  transition: transform var(--t-quick) var(--ease-back);
+}
+.tag.trying {
+  left: auto;
+  right: 0;
+  padding: 0 10px;
+  background: #33233a;
+  color: #fff;
+  font-size: 0.98rem;
 }
 .tag .coin {
   width: 18px;
@@ -123,6 +184,14 @@
   font-size: 0.95rem;
   color: var(--fg-2);
 }
+.item-state.loud {
+  font-weight: 700;
+  color: var(--fg);
+}
+/* ("Kaufen" and "Gekauft" with its check have the same width) */
+.item-foot .buy {
+  min-width: 98px;
+}
 .item-foot {
   display: flex;
   flex-wrap: wrap;
@@ -142,7 +211,7 @@
   .food-fx .okay {
     color: #a4e0b0;
   }
-  .tag {
+  .tag:not(.sold, .trying) {
     background: #efe6d6;
   }
 }
@@ -233,6 +302,36 @@
 .rail.hat .peg-art canvas {
   filter: drop-shadow(5px 5px 0 var(--shadow));
 }
+.rail .peg-art > * {
+  transform-origin: 50% 0;
+  transition: transform var(--t-move) var(--ease-back);
+}
+@media (hover: hover) {
+  .rail.hat .peg:hover .peg-art > * {
+    transform: rotate(-7deg);
+  }
+  .rail.bg .peg:hover .peg-art > * {
+    transform: rotate(-1.5deg);
+  }
+}
+.rail .peg:active .peg-art > * {
+  transform: translateY(3px);
+  transition-duration: var(--t-press);
+}
+.rail.hat .peg-art.swing > * {
+  animation: swing 0.8s ease-in-out;
+}
+.rail.bg .peg-art.swing > * {
+  animation: poster-swing 0.6s ease-in-out;
+}
+@keyframes poster-swing {
+  25% {
+    transform: rotate(-3deg);
+  }
+  60% {
+    transform: rotate(1.5deg);
+  }
+}
 /* backgrounds: posters stuck to the door */
 .rail.bg {
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
@@ -319,14 +418,56 @@
   gap: 26px 20px;
   margin-top: 16px;
 }
+.slot {
+  position: relative;
+}
 .slot-art {
   position: relative;
+  width: 100%;
+  border: 0;
   display: grid;
   place-items: end center;
   height: 128px;
   margin-bottom: 9px;
-  padding-bottom: 7px;
+  padding: 0 0 7px;
   background: color-mix(in srgb, var(--sheet) 86%, #0f3a22);
+}
+button.slot-art {
+  cursor: pointer;
+}
+.slot-art canvas {
+  /* (transform is its tilt) */
+  transition: scale var(--t-quick) var(--ease-back);
+}
+@media (hover: hover) {
+  button.slot-art:hover canvas {
+    scale: 1.08;
+  }
+}
+button.slot-art:active canvas {
+  scale: 0.96;
+  transition-duration: var(--t-press);
+}
+/* a new one: held above the page, laid on from its lower edge, pressed down */
+.slot-art.stick canvas,
+.ach-look.stick .patch {
+  transform-origin: 50% 100%;
+  animation: stick-in 0.72s calc(var(--turn, 0) * 120ms) var(--ease) backwards;
+}
+@keyframes stick-in {
+  0% {
+    transform: perspective(420px) translate(16px, -44px) rotate(-14deg) scale(1.4);
+    opacity: 0;
+  }
+  28% {
+    opacity: 1;
+  }
+  52% {
+    transform: perspective(420px) translateY(-5px) rotateX(-42deg) scale(1.16);
+  }
+  78% {
+    transform: perspective(420px) rotateX(0deg) scale(0.95);
+  }
 }
 /* found: the sticker covers its place, stuck on by hand */
 .slot-art canvas:not(.silhouette) {
@@ -395,7 +536,55 @@
   gap: 26px 18px;
   margin-top: 24px;
 }
+.ach-look {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.ach-look .patch {
+  transition: transform var(--t-quick) var(--ease-back);
+}
+@media (hover: hover) {
+  .ach-look:hover .patch {
+    transform: translateY(-4px) rotate(-2deg);
+  }
+}
+.ach-look:active .patch {
+  transform: scale(0.96);
+  transition-duration: var(--t-press);
+}
+.ach .new-tag {
+  right: calc(50% - 72px);
+}
+/* large, in the dialog: on the page or the cloth it belongs to */
+.large-art {
+  display: grid;
+  place-items: center;
+  padding: 22px 10px;
+  background: var(--c-lexikon);
+}
+.large-art:has(.patch) {
+  background: var(--c-erfolge);
+}
+.large-art canvas:first-child {
+  filter: drop-shadow(3px 4px 0 var(--shadow));
+}
+.large-art .patch {
+  width: 232px;
+  height: 240px;
+  margin: 0;
+}
+.large-art .patch canvas {
+  margin-top: -8px;
+}
+.large-art > * {
+  transform-origin: 50% 100%;
+  animation: stick-in 0.5s var(--ease) backwards;
+}
 .ach {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -538,15 +727,26 @@
 }
 .tl-item {
   display: grid;
-  grid-template-columns: calc(var(--margin) - 28px) minmax(0, 1fr);
+  grid-template-columns: calc(var(--margin) - 28px + 14px) 32px minmax(0, 1fr);
   font-size: 1.08rem;
 }
-.tl-item p {
-  padding-left: 16px;
+/* a doodle in blue pen */
+.tl-ico {
+  display: grid;
+  align-items: center;
+  height: var(--rule-h);
+}
+.tl-ico .ico {
+  width: 21px;
+  height: 21px;
+  transform: rotate(-5deg);
 }
 .tl-item time {
   color: var(--fg-2);
   font-variant-numeric: tabular-nums;
+}
+[data-tab='tagebuch'] > .empty {
+  padding: 16px 0 0 calc(var(--margin) - 28px + 16px);
 }
 .diary-parents {
   padding-left: calc(var(--margin) - 28px + 16px);
@@ -600,12 +800,10 @@
     --margin: 72px;
   }
   .tl-item {
-    grid-template-columns: calc(var(--margin) - 16px) minmax(0, 1fr);
-  }
-  .tl-item p {
-    padding-left: 12px;
+    grid-template-columns: calc(var(--margin) - 16px + 10px) 29px minmax(0, 1fr);
   }
   .tl-day,
+  [data-tab='tagebuch'] > .empty,
   .diary-parents,
   [data-tab='tagebuch'] .group:last-child {
     padding-left: calc(var(--margin) - 16px + 12px);
@@ -650,20 +848,118 @@
   font-size: 0.95rem;
   cursor: pointer;
 }
-/* a small egg in the shell colour */
-.swatch-dot {
-  width: 34px;
-  height: 42px;
-  border-radius: 50% 50% 50% 50% / 60% 60% 42% 42%;
+/* the device in this colour, small (the colours come from data-shell on the button) */
+.swatch-dev {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 5px;
+  width: 46px;
+  height: 58px;
+  padding-top: 3px;
+  border-radius: 50% / 60% 60% 42% 42%;
   background: var(--sh);
   box-shadow:
     inset -5px -4px 0 var(--sh-shade),
     inset 2px 2px 0 var(--sh-light),
     2px 3px 0 var(--shadow);
+  transform-origin: 50% -8px;
+  transition: transform var(--t-quick) var(--ease-back);
 }
-.swatch[aria-checked='true'] {
+.swatch-lcd {
+  width: 28px;
+  height: 20px;
+  border: 3px solid var(--plate);
+  border-radius: 3px;
+  background: var(--lcd-bg);
+}
+.swatch-keys {
+  display: flex;
+  gap: 3px;
+}
+.swatch-keys i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--key);
+  box-shadow: 0 2px 0 var(--key-side);
+}
+.swatch-keys i:nth-child(2) {
+  margin-top: 3px;
+}
+@media (hover: hover) {
+  .swatch:hover .swatch-dev {
+    transform: rotate(-6deg);
+  }
+}
+.swatch:active .swatch-dev {
+  transform: scale(0.94);
+  transition-duration: var(--t-press);
+}
+.swatch-dev.swing {
+  animation: swing 0.8s ease-in-out;
+}
+:is(.swatch, .window)[aria-checked='true'] {
   font-weight: 700;
   box-shadow: inset 0 -4px 0 var(--fg);
+}
+/* the window of the room: by itself, always day, always night */
+.windows {
+  display: flex;
+  gap: 18px;
+}
+.window {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  min-width: 96px;
+  padding: 6px 4px 9px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.window-pane {
+  position: relative;
+  overflow: hidden;
+  width: 84px;
+  height: 56px;
+  border: 5px solid #fffaf0;
+  background: linear-gradient(#58a86c 0 0) 0 100% / 100% 12px no-repeat #8ccff0;
+  box-shadow: 3px 3px 0 var(--shadow);
+}
+.window[data-choice='night'] .window-pane {
+  background: linear-gradient(#1d4a45 0 0) 0 100% / 100% 12px no-repeat #27306a;
+}
+.window[data-choice='auto'] .window-pane {
+  background:
+    linear-gradient(90deg, #58a86c 50%, #1d4a45 50%) 0 100% / 100% 12px no-repeat,
+    linear-gradient(90deg, #8ccff0 50%, #27306a 50%);
+}
+.window-sun,
+.window-moon {
+  position: absolute;
+  top: 7px;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  /* low behind the hill until this window is chosen */
+  transform: translateY(17px);
+  transition: transform var(--t-show) var(--ease-back);
+}
+.window-sun {
+  left: 10px;
+  background: #ffd45c;
+}
+.window-moon {
+  right: 10px;
+  box-shadow: inset -5px -2px 0 #ffeeb0;
+}
+.window[data-choice='day'] .window-moon,
+.window[data-choice='night'] .window-sun {
+  display: none;
+}
+.window[aria-checked='true'] :is(.window-sun, .window-moon) {
+  transform: none;
 }
 .check {
   justify-self: stretch;
@@ -683,6 +979,37 @@
 }
 .check-label {
   font-weight: 600;
+}
+.check-switch {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.check-state {
+  min-width: 2.2em;
+  font-weight: 700;
+  text-align: right;
+}
+.check-said {
+  font-weight: 600;
+}
+.check-said:empty,
+.backup-said:empty {
+  display: none;
+}
+:is(.check-said, .backup-said).said {
+  animation: said var(--t-move) var(--ease);
+}
+@keyframes said {
+  from {
+    transform: translateX(-8px);
+    opacity: 0;
+  }
+}
+.opt-group.opt-danger {
+  margin-top: 34px;
+  border-top: 3px solid var(--err);
 }
 /* the input is the full touch area; track and knob are drawn inside it */
 .switch {
@@ -710,7 +1037,15 @@
   height: 22px;
   border-radius: 50%;
   background: #fff;
-  transition: transform 0.12s;
+  box-shadow: 0 2px 0 rgb(20 8 34 / 0.35);
+  transition: transform var(--t-quick) var(--ease-back);
+}
+/* held: the knob gives way towards the other side */
+.check:active .switch::after {
+  transform: translateX(3px) scale(1.14, 0.92);
+}
+.check:active .switch:checked::after {
+  transform: translateX(21px) scale(1.14, 0.92);
 }
 .switch:checked::before {
   background: #2f7d4a;
@@ -799,6 +1134,83 @@
     inset 2px 2px 0 var(--key-light),
     inset -3px -3px 0 var(--key-shade),
     0 3px 0 var(--key-side);
+}
+/* the keys to try out, with a small screen that answers */
+.keydemo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 22px;
+  align-items: center;
+}
+.demo-dev {
+  display: grid;
+  gap: 6px;
+  padding: 9px 12px 12px;
+  border-radius: 20px;
+  background: var(--sh);
+  color: var(--print);
+  box-shadow:
+    inset -4px -4px 0 var(--sh-shade),
+    inset 3px 3px 0 var(--sh-light),
+    3px 4px 0 var(--shadow);
+}
+.demo-icons {
+  display: flex;
+  justify-content: space-around;
+}
+.demo-ico {
+  display: grid;
+  padding: 3px 7px;
+  border-radius: 7px;
+}
+.demo-ico.on {
+  background: var(--print);
+  color: var(--sh);
+}
+.demo-ico .ico {
+  width: 24px;
+  height: 24px;
+  stroke-width: 2.2;
+}
+.demo-dev .mini-screen canvas {
+  width: 192px;
+}
+.demo-side {
+  flex: 1 1 230px;
+  display: grid;
+  gap: 10px;
+}
+.demo-keys {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+}
+.demo-key {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 48px;
+  padding: 0 8px 0 0;
+  border: 0;
+  background: none;
+  line-height: 1.25;
+  text-align: left;
+  cursor: pointer;
+}
+.demo-key .howto-key {
+  width: 42px;
+  height: 42px;
+  font-size: 1.2rem;
+  transition: transform var(--t-press) var(--ease);
+}
+.demo-key:active .howto-key {
+  transform: translateY(3px) scale(0.97);
+}
+/* (two lines are kept free: the page does not move while trying) */
+.demo-said {
+  min-height: 2.8em;
+  max-width: 34ch;
+  font-weight: 600;
 }
 .help-icons {
   display: grid;
@@ -904,6 +1316,26 @@
 .spine-lead {
   font-size: 0.95rem;
   text-align: right;
+}
+.spine-new {
+  padding: 1px 10px 2px;
+  border-radius: 12px;
+  background: #c9352c;
+  color: #fff;
+  font-weight: 700;
+}
+/* pulled a little out of the stack */
+.spine {
+  transition: transform var(--t-quick) var(--ease-back);
+}
+@media (hover: hover) {
+  .spine:hover {
+    transform: translateX(8px);
+  }
+}
+.spine:active {
+  transform: translateX(14px);
+  transition-duration: var(--t-press);
 }
 .spines li:nth-child(1) {
   margin: 0 22px 0 14px;

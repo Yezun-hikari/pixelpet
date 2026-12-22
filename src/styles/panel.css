@@ -242,7 +242,73 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 16px;
+  gap: 10px 18px;
+}
+.empty p {
+  flex: 0 1 auto;
+  max-width: 34ch;
+  line-height: 1.35;
+}
+.empty canvas {
+  transform: rotate(-3deg);
+}
+/* the coins in the header and the counts in the shop turn over like a mechanical counter */
+:is(.view-coins, .stock-now) {
+  display: inline-block;
+}
+:is(.view-coins, .stock-now).tick {
+  animation: tick var(--t-move) var(--ease);
+}
+@keyframes tick {
+  from {
+    transform: translateY(-70%);
+    opacity: 0;
+  }
+}
+/* the close-up of the pet: it got something on or off, or something lands on it */
+.view-head .mini-screen:is(.hop, .catch) {
+  animation: hop var(--t-move) var(--ease);
+}
+@keyframes hop {
+  30% {
+    transform: translateY(3px) scale(0.97);
+  }
+  65% {
+    transform: translateY(-4px);
+  }
+}
+/* new and not looked at yet: a paper label */
+.new-tag {
+  position: absolute;
+  z-index: 2;
+  top: -8px;
+  right: -4px;
+  padding: 1px 9px 2px;
+  background: #c9352c;
+  color: #fff;
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1.3;
+  box-shadow: 2px 3px 0 var(--shadow);
+  transform: rotate(4deg);
+  pointer-events: none;
+}
+[data-layout='phone']:not([data-view='geraet']) main {
+  overflow-x: clip;
+}
+/* the old sheet while sections change (panel.ts, lift) */
+.sheet-ghost {
+  position: fixed;
+  overflow: hidden;
+  pointer-events: none;
+}
+.sheet-ghost .panel {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+.sheet-ghost .panel::after {
+  display: none;
 }
 .progress {
   height: 8px;
@@ -279,5 +345,77 @@
 @media (hover: hover) {
   .seg:not([aria-checked='true']):hover {
     box-shadow: inset 0 -2px 0 currentColor;
+  }
+}
+
+/* ---------- buttons: the states all of them share ----------
+   rest, hover (base.css), pressed; .busy: the click is being worked on; .done: it worked (for a moment);
+   disabled or aria-disabled: off, the reason stands next to it. The marks of .busy and .done sit in the padding on the
+   left, so the button keeps its width: only add the class (and, for .busy, aria-busy="true"). */
+.btn {
+  position: relative;
+  transition: transform var(--t-quick) var(--ease-back);
+}
+.btn:active:not(:disabled, [aria-disabled='true'], .busy) {
+  transform: translateY(2px) scale(0.98);
+  transition-duration: var(--t-press);
+}
+.btn.busy {
+  cursor: progress;
+}
+.btn:is(.busy, .done)::before {
+  content: '';
+  position: absolute;
+  top: calc(50% - 4.5px);
+  left: 4px;
+  width: 9px;
+  height: 9px;
+}
+.btn.small:is(.busy, .done)::before {
+  left: 2px;
+}
+/* eight pixels in a ring, four of them lit; it turns in quarter steps */
+.btn.busy::before {
+  --px: linear-gradient(currentColor 0 0);
+  --dim: linear-gradient(color-mix(in srgb, currentColor 30%, transparent) 0 0);
+  background:
+    var(--px) 0 0 / 3px 3px,
+    var(--px) 3px 0 / 3px 3px,
+    var(--px) 6px 0 / 3px 3px,
+    var(--px) 6px 3px / 3px 3px,
+    var(--dim) 6px 6px / 3px 3px,
+    var(--dim) 3px 6px / 3px 3px,
+    var(--dim) 0 6px / 3px 3px,
+    var(--dim) 0 3px / 3px 3px;
+  background-repeat: no-repeat;
+  animation: busy 0.8s steps(4) infinite;
+}
+@keyframes busy {
+  to {
+    transform: rotate(1turn);
+  }
+}
+.btn.done,
+.btn.done:hover {
+  background: #2f7d4a;
+  color: #fff;
+}
+/* a check made of pixels */
+.btn.done::before {
+  background: currentColor;
+  clip-path: polygon(78% 11%, 100% 11%, 100% 33%, 89% 33%, 89% 44%, 78% 44%, 78% 56%, 67% 56%, 67% 67%, 56% 67%, 56% 78%, 44% 78%, 44% 89%, 33% 89%, 33% 78%, 22% 78%, 22% 67%, 11% 67%, 11% 56%, 0 56%, 0 33%, 22% 33%, 22% 44%, 33% 44%, 33% 56%, 44% 56%, 44% 44%, 56% 44%, 56% 33%, 67% 33%, 67% 22%, 78% 22%);
+}
+/* "no": it shakes its head */
+.btn.no {
+  animation: no 0.36s linear;
+}
+@keyframes no {
+  20%,
+  60% {
+    transform: translateX(-5px);
+  }
+  40%,
+  80% {
+    transform: translateX(5px);
   }
 }
