@@ -802,25 +802,6 @@ function nullCanvas(): HTMLCanvasElement {
 }
 
 /**
- * A portrait canvas of a pet (shop, wardrobe, ancestors, lexicon, friends, leaderboard): exactly the pet with hat and
- * cane, plus `pad` empty LCD pixels on every side, in the LCD look. The canvas is (w + 2·pad)·scale ×
- * (h + 2·pad)·scale device pixels – always a whole multiple of the LCD grid. Its size in LCD pixels is in
- * `data-w` / `data-h`, so CSS can size it to an integer multiple.
- */
-export function petPortrait(look: Look, scale = 3, frame: FrameName = 'idle0', pad = 1): HTMLCanvasElement {
-  const b = petBounds(look, frame);
-  const c = document.createElement('canvas');
-  const lcd = new Lcd(c, Math.max(1, Math.round(scale)), b.w + 2 * pad, b.h + 2 * pad);
-  lcd.clear();
-  drawPet(lcd, look, pad - b.x, pad - b.y, frame, false);
-  lcd.flushFlat();
-  c.className = 'pix portrait';
-  c.dataset.w = String(lcd.w);
-  c.dataset.h = String(lcd.h);
-  return c;
-}
-
-/**
  * The top part of a pet (head and shoulders) for places with little room: at most `maxH` rows, standing with its
  * lowest row on `bottom`, centred on `cx`.
  */

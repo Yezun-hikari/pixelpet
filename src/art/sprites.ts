@@ -812,11 +812,6 @@ export function petSprite(form: FormId, frame: FrameName = 'idle0', senior = fal
   return petFrame(form, frame, senior).sprite;
 }
 
-/** A black silhouette (lexicon: forms not discovered yet). */
-export function silhouette(s: Sprite): Sprite {
-  return s.map((r) => r.replace(/[#+o]/g, '+'));
-}
-
 /** Still image of every creature (lexicon, history, friends): the idle pose. */
 export const PETS = Object.fromEntries((Object.keys(ART) as FormId[]).map((f) => [f, petSprite(f)])) as Record<FormId, Sprite>;
 

@@ -3,7 +3,7 @@
  * A = next (icon / menu entry), B = OK, C = back. Icons and menu rows can also be clicked / tapped directly.
  * Keyboard: ←/→ or 1/2/3 = A/B/C, Enter = B, Escape/Backspace = C.
  */
-import { H, Lcd, spriteCanvas, W } from '../art/lcd.ts';
+import { H, Lcd, W } from '../art/lcd.ts';
 import { drawClock, drawMenu, drawStatus, lcdText, menuRowAt, STATUS_PAGES, type MenuEntry } from '../art/screens.ts';
 import { drawVisit, ANIM_MS, drawBackground, drawPetAt, drawRoom, GROUND, newSceneState, petBounds, petSize, type Anim, type AnimKind, type Look, type PetMood } from '../art/scene.ts';
 import { FOOD, TOY } from '../art/sprites.ts';
@@ -13,10 +13,11 @@ import { hatched } from '../game/sim.ts';
 import type { Game, Pet } from '../game/types.ts';
 import { GAMES, type MiniGame, type Result } from '../minigames/games.ts';
 import { h } from './dom.ts';
-import { icon } from './icons.ts';
+import { icon, type IconName } from './icons.ts';
 import { MessageLine, type LineState } from './msgline.ts';
 import { haptic, sfx } from './sound.ts';
-import { BEZEL, EGG_PATH, ICONS_BOTTOM, ICONS_TOP, KEY_HIT, KEYS, LCD, place, SEAM_PATH, VIEW, WORDMARK } from './shell-geometry.ts';
+import { spriteFigure, svgEl, wordmark } from './print.ts';
+import { BEZEL, EGG_PATH, ICONS_BOTTOM, ICONS_TOP, KEY_HIT, KEYS, LCD, place, PLATE_PATH, VIEW, WORDMARK } from './shell-geometry.ts';
 
 export interface DeviceHost {
   game(): Game;
@@ -76,7 +77,7 @@ const KEY_INFO: Record<Key, { cap: string; label: string }> = {
 const IDLE_MS = 125;
 const COACH_KEY = 'pixelpet-coach';
 /** First start: the short how-to in the message line once the pet has hatched and needs nothing (the keys pulse as well). */
-const COACH_LINE: LineState = { text: 'Tipp: A wählen · B OK · C zurück', icon: 'info', hint: 'oder ein Symbol antippen' };
+const COACH_LINE: LineState = { text: 'Tipp: A wählen · B OK · C zurück', icon: 'geraet', hint: 'oder ein Symbol antippen' };
 
 interface MenuItem extends MenuEntry {
   run: () => void;
@@ -202,17 +203,19 @@ export class Device {
     place(bottom, ICONS_BOTTOM);
     const screen = h('div', { class: 'screen-lcd' }, this.canvas);
     place(screen, LCD);
-    const mark = h('div', { class: 'wordmark', 'aria-hidden': 'true', text: 'Pixelpet' });
+    const mark = h('div', { class: 'wordmark', 'aria-hidden': 'true' }, wordmark());
     place(mark, WORDMARK);
     this.el = h(
       'section',
       { class: 'device', 'aria-label': 'Pixelpet-Handheld' },
+      blisterBack(),
       shellSvg(),
       mark,
       top,
       screen,
       bottom,
       h('div', { class: 'keys', role: 'group', 'aria-label': 'Tasten A, B und C' }, key('a'), key('b'), key('c')),
+      blisterFront(),
     );
 
     // first visit: the keys pulse and the message line explains them, until the first use
@@ -680,9 +683,9 @@ export class Device {
     if (hidden) return m.kind === 'game' ? { text: 'Spiel pausiert', icon: 'play', hint: 'geht beim Gerät weiter' } : this.needState(g);
     if (this.el.classList.contains('coach')) return this.coachState(g);
     if (m.kind === 'game') return m.game.paused ? { text: 'Spiel pausiert', icon: 'play', hint: 'C: Ende' } : { text: this.gameHelp || 'Minispiel', icon: 'play', hint: 'C: Ende' };
-    if (m.kind === 'menu') return { text: 'A: weiter · B: OK', icon: 'info', hint: 'C: zurück' };
+    if (m.kind === 'menu') return { text: 'A: weiter · B: OK', icon: 'geraet', hint: 'C: zurück' };
     if (m.kind === 'status') return { text: 'A oder B: blättern', icon: 'status', hint: 'C: zurück' };
-    if (m.kind === 'clock') return { text: 'Die Uhr', icon: 'info', hint: 'C: zurück' };
+    if (m.kind === 'clock') return { text: 'Die Uhr', icon: 'geraet', hint: 'C: zurück' };
     const call = calling(g);
     if (this.selected >= 0 && !call) {
       const id = ICON_ORDER[this.selected];
@@ -704,8 +707,20 @@ export class Device {
     const call = calling(g);
     const need = g.pet.stage === 'egg' && !g.daycare ? eggText(g.pet) : nextNeed(g.pet, g);
     const fine = !call && hatched(g.pet) && !g.daycare && need.endsWith('rundum zufrieden.');
-    return { text: need, icon: call ? 'call' : fine ? 'heart' : 'info', hint: fine && keys ? 'C: Uhr' : undefined };
+    return { text: need, icon: call ? 'call' : fine ? 'heart' : needIcon(g.pet, g), hint: fine && keys ? 'C: Uhr' : undefined };
   }
+}
+
+/** The symbol on the toy that helps with what the message line says (same order as nextNeed). */
+function needIcon(p: Pet, g: Game): IconName {
+  if (!hatched(p) || g.daycare) return 'geraet';
+  if (p.asleep) return 'light';
+  if (p.sick) return 'medicine';
+  if (!p.lightsOn) return 'light';
+  if (p.poop) return 'clean';
+  if (p.hunger <= HUNGRY) return 'feed';
+  if (p.happy <= 25) return 'play';
+  return 'status';
 }
 
 /** The egg: roughly when it hatches (the game counts whole minutes). */
@@ -746,7 +761,7 @@ function miniLoop(t: number): void {
 /** A small, animated LCD of another pet (visits, friends list). */
 export function miniLcd(look: Look, scale = 4, mood: PetMood = {}): { el: HTMLElement; stop: () => void } {
   const canvas = h('canvas', { class: 'lcd mini', role: 'img', 'aria-label': 'Haustier' });
-  const el = h('div', { class: 'mini-screen' }, canvas, h('div', { class: 'glass', 'aria-hidden': 'true' }));
+  const el = h('div', { class: 'mini-screen' }, canvas);
   const lcd = new Lcd(canvas, scale);
   const st = newSceneState();
   const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -769,7 +784,7 @@ export function miniLcd(look: Look, scale = 4, mood: PetMood = {}): { el: HTMLEl
  */
 export function closeUp(getLook: () => Look, targetH = 96): { el: HTMLElement; canvas: HTMLCanvasElement; refresh: () => void } {
   const canvas = h('canvas', { class: 'lcd mini', role: 'img', 'aria-label': 'Dein Haustier' });
-  const el = h('div', { class: 'mini-screen live closeup' }, canvas, h('div', { class: 'glass', 'aria-hidden': 'true' }));
+  const el = h('div', { class: 'mini-screen live closeup' }, canvas);
   const full = new Lcd(document.createElement('canvas'), 1);
   const mask = new Lcd(document.createElement('canvas'), 1);
   let out: Lcd | null = null;
@@ -844,44 +859,117 @@ function cropRows(look: Look): number {
   return rows;
 }
 
-export function itemIcon(id: string, scale = 4): HTMLCanvasElement | null {
+/** Food or a toy as a printed picture. */
+export function itemFigure(id: string): SVGElement | null {
   const s = FOOD[id] ?? TOY[id];
-  return s ? spriteCanvas(s, scale) : null;
+  return s ? spriteFigure(s) : null;
 }
 
-const NS = 'http://www.w3.org/2000/svg';
-function svgEl(tag: string, attrs: Record<string, string | number>, ...kids: SVGElement[]): SVGElement {
-  const e = document.createElementNS(NS, tag);
-  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
-  e.append(...kids);
-  return e;
-}
+let shells = 0;
 
-/** The molded shell: matte egg with a seam, key ring, recessed LCD bezel and key wells. */
+/** The moulded toy in flat print tones, lit from the top left: body, coloured face plate, bezel, key wells, ball chain. */
 function shellSvg(): SVGElement {
-  const stop = (o: number, cls: string) => svgEl('stop', { offset: o, class: cls });
-  const defs = svgEl(
-    'defs',
-    {},
-    svgEl('radialGradient', { id: 'pp-body', cx: 0.4, cy: 0.32, r: 0.78 }, stop(0, 'st-hi'), stop(0.55, 'st-a'), stop(1, 'st-b')),
-    svgEl('radialGradient', { id: 'pp-rim', cx: 0.5, cy: 0.5, r: 0.56 }, stop(0.78, 'st-rim0'), stop(1, 'st-rim1')),
-    svgEl('linearGradient', { id: 'pp-bezel', x1: 0, y1: 0, x2: 0, y2: 1 }, stop(0, 'st-bz0'), stop(1, 'st-bz1')),
-  );
-  const ks = (['a', 'b', 'c'] as const).map((k) => svgEl('circle', { cx: KEYS[k].cx, cy: KEYS[k].cy + 0.6, r: KEYS[k].r + 1.3, class: 'key-well' }));
+  const clip = `pp-egg-${++shells}`;
+  const plate = `pp-plate-${shells}`;
+  // the ball chain: from the lug over the shoulder of the egg, ending in its connector
+  const at = (t: number, a: number, b: number, c: number, d: number) => (1 - t) ** 3 * a + 3 * (1 - t) ** 2 * t * b + 3 * (1 - t) * t * t * c + t ** 3 * d;
+  const balls = Array.from({ length: 24 }, (_, i) => {
+    const t = i / 23;
+    return svgEl('circle', { cx: at(t, 54, 70, 100, 93).toFixed(2), cy: at(t, 1.5, -10, 2, 33).toFixed(2), r: 1.15 });
+  });
+  const wells = (['a', 'b', 'c'] as const).flatMap((k) => [
+    svgEl('circle', { cx: KEYS[k].cx, cy: KEYS[k].cy, r: KEYS[k].r + 1.7, class: 'well' }),
+    svgEl('path', { d: ring(KEYS[k].cx, KEYS[k].cy, KEYS[k].r + 1.7), class: 'well-lip' }),
+  ]);
   return svgEl(
     'svg',
     { class: 'shell-svg', viewBox: `${VIEW.x} ${VIEW.y} ${VIEW.w} ${VIEW.h}`, 'aria-hidden': 'true', focusable: 'false' },
-    defs,
-    // key ring lug and ring
-    svgEl('rect', { x: 43, y: 2.5, width: 14, height: 10, rx: 4, class: 'lug' }),
-    svgEl('rect', { x: 47, y: 4.5, width: 6, height: 3, rx: 1.5, class: 'lug-hole' }),
-    svgEl('circle', { cx: 50, cy: 1.2, r: 5.4, class: 'ring' }),
-    svgEl('path', { d: EGG_PATH, class: 'egg-body', id: 'pp-egg' }),
-    svgEl('path', { d: EGG_PATH, class: 'egg-rim' }),
-    svgEl('path', { d: SEAM_PATH, class: 'egg-seam' }),
-    svgEl('rect', { x: BEZEL.x - 1.2, y: BEZEL.y - 1.2, width: BEZEL.w + 2.4, height: BEZEL.h + 2.4, rx: 6.6, class: 'bezel-lip' }),
-    svgEl('rect', { x: BEZEL.x, y: BEZEL.y, width: BEZEL.w, height: BEZEL.h, rx: 5.4, class: 'bezel' }),
-    svgEl('rect', { x: LCD.x - 0.6, y: LCD.y - 0.6, width: LCD.w + 1.2, height: LCD.h + 1.2, rx: 1.6, class: 'lcd-well' }),
-    ...ks,
+    svgEl('defs', {}, svgEl('clipPath', { id: clip }, svgEl('path', { d: EGG_PATH })), svgEl('clipPath', { id: plate }, svgEl('path', { d: PLATE_PATH }))),
+    // the back half of the shell, a step darker, and the lug
+    svgEl('path', { d: EGG_PATH, class: 'sh-edge', transform: 'translate(0.9 1.7)' }),
+    svgEl('path', { d: 'M42.5 13V5.5A7.5 7.5 0 0 1 57.5 5.5V13Z', class: 'sh-edge' }),
+    svgEl('path', { d: 'M42.5 13V5.5A7.5 7.5 0 0 1 55.5 1.5C51 3 49.5 6 49.5 13Z', class: 'sh-mid' }),
+    svgEl('circle', { cx: 50.5, cy: 4.6, r: 2.7, class: 'lug-hole' }),
+    svgEl('g', { class: 'chain' }, ...balls),
+    svgEl(
+      'g',
+      { 'clip-path': `url(#${clip})` },
+      svgEl('rect', { x: 0, y: 0, width: 100, height: 140, class: 'sh-lo' }),
+      svgEl('path', { d: EGG_PATH, class: 'sh-mid', transform: 'translate(-4.5 -4)' }),
+    ),
+    // one long reflection on the left shoulder
+    svgEl('path', { d: 'M7.3 76C8.5 51 20 24 37.5 14.7C24 27 13.5 50 11 75.5C10.7 78.5 7.2 78.7 7.3 76Z', class: 'sh-hi' }),
+    svgEl('path', { d: PLATE_PATH, class: 'sh-edge', transform: 'translate(0.8 1)' }),
+    svgEl('path', { d: PLATE_PATH, class: 'plate' }),
+    svgEl('g', { 'clip-path': `url(#${plate})` }, svgEl('path', { d: 'M100 40V120H0C40 112 78 96 100 40Z', class: 'plate-lo' })),
+    svgEl('rect', { x: BEZEL.x, y: BEZEL.y, width: BEZEL.w, height: BEZEL.h, rx: 5, class: 'bezel' }),
+    svgEl('path', { d: `M${BEZEL.x + 5} ${BEZEL.y + BEZEL.h - 1.4}H${BEZEL.x + BEZEL.w - 6}A4.6 4.6 0 0 0 ${BEZEL.x + BEZEL.w - 1.4} ${BEZEL.y + BEZEL.h - 6}V${BEZEL.y + 5}`, class: 'bezel-lip' }),
+    ...wells,
   );
+}
+
+/** A lit crescent on the lower right rim of a round well. */
+function ring(cx: number, cy: number, r: number): string {
+  const x0 = cx + r * Math.cos(-0.5);
+  const y0 = cy + r * Math.sin(-0.5);
+  const x1 = cx + r * Math.cos(2.1);
+  const y1 = cy + r * Math.sin(2.1);
+  return `M${x0.toFixed(2)} ${y0.toFixed(2)}A${r} ${r} 0 0 1 ${x1.toFixed(2)} ${y1.toFixed(2)}A${r * 1.12} ${r * 1.12} 0 0 0 ${x0.toFixed(2)} ${y0.toFixed(2)}Z`;
+}
+
+const BLISTER_VIEW = '-8 -14 116 158';
+const DOME = 'M50 -11C82 -11 104 6 104 40V92C104 124 84 141 50 141S-4 124 -4 92V40C-4 6 18 -11 50 -11Z';
+/** The heat-sealed rim and the shade the clear dome throws on the card. */
+function blisterBack(): SVGElement {
+  const id = 'pp-dome';
+  return svgEl(
+    'svg',
+    { class: 'blister', viewBox: BLISTER_VIEW, 'aria-hidden': 'true', focusable: 'false' },
+    svgEl('mask', { id, maskUnits: 'userSpaceOnUse', x: -8, y: -14, width: 130, height: 170 }, svgEl('rect', { x: -8, y: -14, width: 130, height: 170, fill: '#fff' }), svgEl('path', { d: DOME, fill: '#000' })),
+    svgEl('g', { mask: `url(#${id})` }, svgEl('path', { d: DOME, class: 'dome-shade', transform: 'translate(2.8 3.6)' })),
+    svgEl('path', { d: DOME, class: 'dome-floor' }),
+  );
+}
+/** The clear dome itself: only its reflections, sharp like on moulded plastic. */
+function blisterFront(): SVGElement {
+  return svgEl(
+    'svg',
+    { class: 'blister', viewBox: BLISTER_VIEW, 'aria-hidden': 'true', focusable: 'false' },
+    svgEl('path', { d: DOME, class: 'dome-rim' }),
+    svgEl('path', { d: 'M-1.5 88V42C-1.5 14 15 -4.5 41 -8C20 -1.5 4.5 14 4.2 42L3.6 88C3.5 91 -1.5 91 -1.5 88Z', class: 'dome-hi' }),
+    svgEl('path', { d: 'M-1.3 97C-1.2 94.5 3.4 94.5 3.6 97C3.9 101 4.3 104 5.2 107C6 110 1.5 111.3 0.5 108.2C-0.7 104.5 -1.3 101 -1.3 97Z', class: 'dome-hi' }),
+    svgEl('path', { d: 'M101.5 70V92C101.5 118 86 135.5 60 138.3C83 133 98 117 98.7 92L99.5 70C99.6 68 101.5 68 101.5 70Z', class: 'dome-lo' }),
+  );
+}
+
+/** The real toy as a drawing with a real screen, for the leaflet (`press`: the key that is pushed) and the colour picker. */
+export function deviceDrawing(opts: { press?: Key; screen?: (lcd: Lcd) => void; selected?: IconId } = {}): HTMLElement {
+  const el = h('div', { class: 'drawing', 'aria-hidden': 'true' }, shellSvg());
+  const print = svgEl('svg', { class: 'drawing-print', viewBox: `${VIEW.x} ${VIEW.y} ${VIEW.w} ${VIEW.h}` });
+  const put = (ids: IconId[], box: typeof ICONS_TOP, y: number) =>
+    ids.forEach((id, i) => {
+      const cx = box.x + (box.w / 4) * (i + 0.5);
+      const on = opts.selected === id;
+      if (on) print.append(svgEl('rect', { x: cx - 6.5, y: y - 6.5, width: 13, height: 13, class: 'drawing-sel' }));
+      const g = icon(id);
+      for (const [k, v] of Object.entries({ x: cx - 4.5, y: y - 4.5, width: 9, height: 9, class: on ? 'drawing-icon on' : 'drawing-icon' })) g.setAttribute(k, String(v));
+      print.append(g);
+    });
+  put(['feed', 'light', 'play', 'medicine'], ICONS_TOP, 34);
+  put(['clean', 'status', 'discipline', 'call'], ICONS_BOTTOM, 100);
+  for (const k of ['a', 'b', 'c'] as const) {
+    const { cx, cy, r } = KEYS[k];
+    print.append(svgEl('circle', { cx, cy, r, class: 'drawing-key-lo' }), svgEl('circle', { cx: cx - 0.7, cy: cy - 0.8, r: r - 1, class: opts.press === k ? 'drawing-key on' : 'drawing-key' }));
+    const t = svgEl('text', { x: cx - 0.7, y: cy + 1.9, class: opts.press === k ? 'drawing-letter on' : 'drawing-letter' });
+    t.textContent = k.toUpperCase();
+    print.append(t);
+  }
+  const canvas = h('canvas', { class: 'lcd still' });
+  const lcd = new Lcd(canvas, 4);
+  lcd.clear();
+  opts.screen?.(lcd);
+  lcd.flushFlat();
+  place(canvas, LCD);
+  el.append(print, canvas);
+  return el;
 }

@@ -5,10 +5,11 @@ import { goneText } from './game/info.ts';
 import { accountUrl, chipLabel, getClient, loginUrl, safeConfigured } from './online/account.ts';
 import { supabaseTransport } from './online/live.ts';
 import { h, setFocusFallback, setMessageSink } from './ui/dom.ts';
-import { icon, logoMark } from './ui/icons.ts';
+import { icon } from './ui/icons.ts';
 import type { LineState } from './ui/msgline.ts';
 import { Nav } from './ui/nav.ts';
 import { Panel } from './ui/panel.ts';
+import { euroHole, petFigure, wordmark } from './ui/print.ts';
 import { initShell } from './ui/shell.ts';
 import { Visits } from './ui/visit.ts';
 
@@ -20,9 +21,22 @@ const line = app.device.line;
 // every short message (coins, purchases, errors …) goes to the message line under the device
 setMessageSink((msg, ico, error) => line.post(msg, error ? 'error' : 'event', ico));
 
+// the front of the card: euro hole, the big field and the own pet as a printed character
+const cardPet = h('div', { class: 'card-pet' });
+const cardArt = h('div', { class: 'card-art', 'aria-hidden': 'true' }, h('div', { class: 'card-field' }), cardPet, euroHole());
+let cardLook = '';
+function paintCard(): void {
+  const { pet, hat } = app.g;
+  const form = pet.stage === 'egg' || pet.stage === 'gone' ? 'egg' : pet.form;
+  const key = `${form}|${hat}|${pet.stage === 'senior'}`;
+  if (key === cardLook) return;
+  cardLook = key;
+  cardPet.replaceChildren(petFigure({ form, hat, bg: null, senior: pet.stage === 'senior' }));
+}
+
 // header: logo, coins, account chip
 const brand = document.querySelector<HTMLAnchorElement>('.topbar .brand')!;
-brand.replaceChildren(logoMark(30), h('span', { class: 'brand-name', text: 'Pixelpet' }));
+brand.replaceChildren(wordmark());
 const coinCount = h('span', { class: 'n' });
 const coins = h('span', { class: 'coins', role: 'status', 'aria-label': 'Münzen' }, h('span', { class: 'coin-ico' }, icon('coin')), coinCount);
 const chipText = h('span', { class: 'chip-text' });
@@ -37,7 +51,7 @@ panel.headTools.append(chip2);
 const homeTitle = h('h2', { class: 'sr-only', id: 'geraet-title', tabindex: -1, text: 'Gerät' });
 const play = h('section', { class: 'play', 'aria-labelledby': 'geraet-title' }, homeTitle, app.device.el, line.el);
 const root = document.querySelector<HTMLElement>('#app')!;
-root.append(play, panel.el);
+root.append(cardArt, play, panel.el);
 // live visits: friends' online status, going over to them, guests in the own room, duels
 const visits = new Visits(app, {
   // (nav exists by the time anything is visited)
@@ -59,6 +73,7 @@ let bannerKey: string | null = null;
 let lastCoins = -1;
 function renderHeader(): void {
   const g = app.g;
+  paintCard();
   if (g.coins !== lastCoins) {
     if (lastCoins >= 0 && g.coins > lastCoins) {
       coins.classList.remove('bump');

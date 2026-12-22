@@ -10,8 +10,8 @@ export const VIEW = { x: 0, y: -6, w: 100, h: 142 };
 
 /** The egg: narrow top, widest at y≈84, flat-ish bottom. */
 export const EGG_PATH = 'M50 8C80 8 97 46 97 84C97 114 76 134 50 134C24 134 3 114 3 84C3 46 20 8 50 8Z';
-/** Molded seam, a little inside the outline. */
-export const SEAM_PATH = 'M50 11.2C78 11.2 93.8 47 93.8 84C93.8 112 74.4 130.8 50 130.8C25.6 130.8 6.2 112 6.2 84C6.2 47 22 11.2 50 11.2Z';
+/** The coloured face plate: follows the egg and ends in a flat arch above the keys. */
+export const PLATE_PATH = 'M50 12.6C70 12.6 84.5 31 89.5 56C92.8 73 93.4 89 92 103.2C78 109 64 110.6 50 110.6S22 109 8 103.2C6.6 89 7.2 73 10.5 56C15.5 31 30 12.6 50 12.6Z';
 
 export interface Box {
   x: number;
@@ -27,14 +27,14 @@ const BEZEL_PAD = 4;
 export const BEZEL: Box = { x: 50 - LCD_W / 2 - BEZEL_PAD, y: 42, w: LCD_W + 2 * BEZEL_PAD, h: LCD_H + 2 * BEZEL_PAD };
 export const LCD: Box = { x: BEZEL.x + BEZEL_PAD, y: BEZEL.y + BEZEL_PAD, w: LCD_W, h: LCD_H };
 
-export const WORDMARK: Box = { x: 32, y: 19, w: 36, h: 7 };
+export const WORDMARK: Box = { x: 35.5, y: 16.8, w: 29, h: 8 };
 /**
  * Icon rows: the boxes are the touch areas (transparent, at least 17 × 17 units: ≥ 44 px from a 259 px wide device on,
  * e.g. landscape 640×360); their corners may reach past the egg's curve. The printed icons sit in the middle of their
  * columns; the extra units at the top of each row are padding (style.css), so the icons keep their height on the shell.
  */
 export const ICONS_TOP: Box = { x: 16, y: 25, w: 68, h: 17 };
-export const ICONS_BOTTOM: Box = { x: 9, y: BEZEL.y + BEZEL.h - 2.5, w: 82, h: 17 };
+export const ICONS_BOTTOM: Box = { x: 12, y: BEZEL.y + BEZEL.h - 2.5, w: 76, h: 17 };
 
 /** Keys: centre and radius. B sits a little lower (thumb arc). */
 const KEY_Y = BEZEL.y + BEZEL.h + 23.5;
