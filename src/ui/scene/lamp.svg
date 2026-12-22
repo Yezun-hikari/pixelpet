@@ -2,7 +2,7 @@
   <!-- The clip-on lamp and its light, in front of wall and desk. The joint is at -130/36; everything that swings is
        drawn around it (.on-joint). -->
   <g class="lamp">
-    <!-- night: the room is dark except where the lamp shines (.cone: the lamp is off, dark there too) -->
+    <!-- night: the room is dark except where the lamp shines (.cone: warm light, or dark, too, while the lamp is off) -->
     <g transform="translate(-130 36)">
       <g class="on-joint">
         <g class="night-only">

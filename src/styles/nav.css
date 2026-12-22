@@ -92,15 +92,6 @@
   transform: translateY(2px);
   transition-duration: var(--t-press);
 }
-/* chosen: pulled up out of the row */
-.tab.rise {
-  animation: tab-rise var(--t-move) var(--ease-back);
-}
-@keyframes tab-rise {
-  from {
-    transform: translateY(11px);
-  }
-}
 /* something bought lands in it */
 .tab.catch,
 .tabbar-ico.catch {
@@ -365,7 +356,8 @@
 }
 /* day or night spreads from the lamp (time.ts) */
 :root[data-change='lamp']::view-transition-new(root) {
-  animation: lamp-light 0.5s cubic-bezier(0.45, 0.1, 0.5, 1) both;
+  /* (starts fast: the first picture shows it already) */
+  animation: lamp-light 0.5s cubic-bezier(0.25, 0.2, 0.4, 1) both;
 }
 @keyframes lamp-light {
   from {

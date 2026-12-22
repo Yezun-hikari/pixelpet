@@ -73,6 +73,12 @@ export class Swing {
   }
 
   private readonly step = (now: number): void => {
+    // (the light changes: see holdStill in change.ts)
+    if (document.documentElement.dataset.change === 'lamp') {
+      this.last = now;
+      this.raf = requestAnimationFrame(this.step);
+      return;
+    }
     let dt = Math.min(0.05, Math.max(0, (now - this.last) / 1000));
     this.last = now;
     if (this.held !== null) {

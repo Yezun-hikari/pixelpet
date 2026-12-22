@@ -53,10 +53,15 @@ export function play(el: Element, cls: string, ms = 1200): void {
   timers.set(cls, window.setTimeout(() => el.classList.remove(cls), ms));
 }
 
-/** Things in the air. When the page is laid out anew (section, rotation), their places are wrong: they are gone at once. */
+/**
+ * Things in the air. When the page is laid out anew (section, rotation), their places are wrong: they are gone at once.
+ * (On wide screens sections change under them, where they fly to stays.)
+ */
 const flights = new Set<Animation>();
 const land = (): void => flights.forEach((a) => a.finish());
-new MutationObserver(land).observe(document.documentElement, { attributeFilter: ['data-view', 'data-layout'] });
+new MutationObserver((changes) => {
+  if (document.documentElement.dataset.layout !== 'wide' || changes.some((c) => c.attributeName === 'data-layout')) land();
+}).observe(document.documentElement, { attributeFilter: ['data-view', 'data-layout'] });
 window.addEventListener('resize', land);
 
 /**

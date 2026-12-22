@@ -27,7 +27,6 @@ const TICK = 200;
 /** How long a card stays; shorter while others wait. */
 const STAY: Record<Card['kind'], number> = { badge: 5200, form: 5600, wedding: 6500, farewell: 10_000 };
 const STAY_BUSY = 3600;
-const OUT_MS = 320;
 /** A card interrupted this early comes again. */
 const SEEN_MS = 2000;
 /** The section leaves first, then a card may come. */
@@ -64,8 +63,9 @@ export class Celebrations {
       },
       true,
     );
-    // another section or a turned screen: its place is gone at once, and so is the card
-    new MutationObserver(() => {
+    // another section or a turned screen: its place is gone at once, and so is the card (wide screens: sections change next to it)
+    new MutationObserver((changes) => {
+      if (document.documentElement.dataset.layout === 'wide' && changes.every((c) => c.attributeName === 'data-view')) return;
       this.movedAt = performance.now();
       this.close();
       this.el.replaceChildren();
@@ -145,7 +145,8 @@ export class Celebrations {
     // pulled up again from where it is now
     el.style.transform = getComputedStyle(el).transform;
     el.classList.add('out');
-    setTimeout(() => el.remove(), OUT_MS);
+    const gone = () => el.remove();
+    void Promise.all(el.getAnimations().map((a) => a.finished)).then(gone, gone);
   }
 }
 

@@ -134,6 +134,8 @@
   flex-direction: column;
   min-height: 0;
   overflow: clip;
+  /* (also between two sheets that meet in the middle of a pixel) */
+  background: var(--sheet);
 }
 [data-layout='wide'] .panel-body {
   flex: 1;
@@ -423,8 +425,8 @@
     transform: rotate(1turn);
   }
 }
-.btn.done,
-.btn.done:hover {
+/* (#btn only lifts the weight: under the pointer it is green, too) */
+:is(.btn, #btn).done {
   background: #2f7d4a;
   color: #fff;
 }
