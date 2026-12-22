@@ -5,7 +5,7 @@ import { goneText } from './game/info.ts';
 import { accountUrl, chipLabel, getClient, loginUrl, safeConfigured } from './online/account.ts';
 import { supabaseTransport } from './online/live.ts';
 import { h, setFocusFallback, setMessageSink } from './ui/dom.ts';
-import { icon, logoMark } from './ui/icons.ts';
+import { icon } from './ui/icons.ts';
 import type { LineState } from './ui/msgline.ts';
 import { Nav } from './ui/nav.ts';
 import { Panel } from './ui/panel.ts';
@@ -20,17 +20,17 @@ const line = app.device.line;
 // every short message (coins, purchases, errors …) goes to the message line under the device
 setMessageSink((msg, ico, error) => line.post(msg, error ? 'error' : 'event', ico));
 
-// header: logo, coins, account chip
+// header: wordmark, coins, account chip
 const brand = document.querySelector<HTMLAnchorElement>('.topbar .brand')!;
-brand.replaceChildren(logoMark(30), h('span', { class: 'brand-name', text: 'Pixelpet' }));
+brand.replaceChildren(h('span', { class: 'brand-name', text: 'Pixelpet' }));
 const coinCount = h('span', { class: 'n' });
 const coins = h('span', { class: 'coins', role: 'status', 'aria-label': 'Münzen' }, h('span', { class: 'coin-ico' }, icon('coin')), coinCount);
 const chipText = h('span', { class: 'chip-text' });
 const chipDot = h('span', { class: 'chip-dot', 'aria-hidden': 'true' });
-const chip = h('a', { class: 'auth-chip', id: 'auth-status' }, h('span', { class: 'chip-avatar' }, icon('user'), chipDot), chipText);
+const chip = h('a', { class: 'auth-chip', id: 'auth-status' }, chipDot, chipText);
 document.querySelector('.topbar .right')!.append(coins, chip);
 // phone subpages hide the top bar: a compact copy of the account chip sits in the view header
-const chip2 = h('a', { class: 'auth-chip compact' }, h('span', { class: 'chip-avatar' }, icon('user'), h('span', { class: 'chip-dot', 'aria-hidden': 'true' })));
+const chip2 = h('a', { class: 'auth-chip compact' }, icon('user'), h('span', { class: 'chip-dot', 'aria-hidden': 'true' }));
 panel.headTools.append(chip2);
 
 // the device view: device + message line (never on top of the LCD)

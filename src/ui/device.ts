@@ -1,12 +1,11 @@
 /**
- * The handheld: an egg-shaped shell with the LCD, eight printed icons around it and three buttons.
+ * The handheld: a moulded, pebble-shaped shell with the LCD, eight printed icons around it and three buttons.
  * A = next (icon / menu entry), B = OK, C = back. Icons and menu rows can also be clicked / tapped directly.
  * Keyboard: ←/→ or 1/2/3 = A/B/C, Enter = B, Escape/Backspace = C.
  */
-import { H, Lcd, spriteCanvas, W } from '../art/lcd.ts';
+import { H, Lcd, W } from '../art/lcd.ts';
 import { drawClock, drawMenu, drawStatus, lcdText, menuRowAt, STATUS_PAGES, type MenuEntry } from '../art/screens.ts';
 import { drawVisit, ANIM_MS, drawBackground, drawPetAt, drawRoom, GROUND, newSceneState, petBounds, petSize, type Anim, type AnimKind, type Look, type PetMood } from '../art/scene.ts';
-import { FOOD, TOY } from '../art/sprites.ts';
 import { DIRTY_POOP, HUNGRY, ITEM, ITEMS, STAGE_MIN } from '../game/rules.ts';
 import { calling, nextNeed, whimText } from '../game/info.ts';
 import { hatched } from '../game/sim.ts';
@@ -16,7 +15,7 @@ import { h } from './dom.ts';
 import { icon } from './icons.ts';
 import { MessageLine, type LineState } from './msgline.ts';
 import { haptic, sfx } from './sound.ts';
-import { BEZEL, EGG_PATH, ICONS_BOTTOM, ICONS_TOP, KEY_HIT, KEYS, LCD, place, SEAM_PATH, VIEW, WORDMARK } from './shell-geometry.ts';
+import { BEZEL, CHAIN, EGG_PATH, ICONS_BOTTOM, ICONS_TOP, KEY_HIT, KEYS, LCD, place, SEAM_PATH, VIEW, WORDMARK } from './shell-geometry.ts';
 
 export interface DeviceHost {
   game(): Game;
@@ -200,7 +199,8 @@ export class Device {
     const bottom = iconRow(['clean', 'status', 'discipline', 'call'], 'bottom');
     place(top, ICONS_TOP);
     place(bottom, ICONS_BOTTOM);
-    const screen = h('div', { class: 'screen-lcd' }, this.canvas);
+    // the lens reflection lies over the LCD (and lets taps through)
+    const screen = h('div', { class: 'screen-lcd' }, this.canvas, h('div', { class: 'lens-glare', 'aria-hidden': 'true' }));
     place(screen, LCD);
     const mark = h('div', { class: 'wordmark', 'aria-hidden': 'true', text: 'Pixelpet' });
     place(mark, WORDMARK);
@@ -844,11 +844,6 @@ function cropRows(look: Look): number {
   return rows;
 }
 
-export function itemIcon(id: string, scale = 4): HTMLCanvasElement | null {
-  const s = FOOD[id] ?? TOY[id];
-  return s ? spriteCanvas(s, scale) : null;
-}
-
 const NS = 'http://www.w3.org/2000/svg';
 function svgEl(tag: string, attrs: Record<string, string | number>, ...kids: SVGElement[]): SVGElement {
   const e = document.createElementNS(NS, tag);
@@ -857,31 +852,82 @@ function svgEl(tag: string, attrs: Record<string, string | number>, ...kids: SVG
   return e;
 }
 
-/** The molded shell: matte egg with a seam, key ring, recessed LCD bezel and key wells. */
+/**
+ * The moulded shell, lit by one lamp at the top left and lying on the page: cast shadow, ball chain and lug, satin
+ * body with a parting line, the recessed lens and the key wells. Every edge that faces the lamp is light, every edge
+ * that faces away is dark; for recesses it is the other way round.
+ */
 function shellSvg(): SVGElement {
-  const stop = (o: number, cls: string) => svgEl('stop', { offset: o, class: cls });
+  const stop = (offset: number, cls: string) => svgEl('stop', { offset, class: cls });
+  const blur = (id: string, dev: number, pad = 0.4) => svgEl('filter', { id, x: -pad, y: -pad, width: 1 + 2 * pad, height: 1 + 2 * pad }, svgEl('feGaussianBlur', { stdDeviation: dev }));
+  // everything around the outline, moved by (dx, dy) and blurred: seen only inside the outline, it shades one edge
+  const FRAME = 'M-60 -60H160V220H-60Z';
+  const edge = (dx: number, dy: number, cls: string, filter: string) => svgEl('path', { d: FRAME + EGG_PATH, transform: `translate(${dx} ${dy})`, 'fill-rule': 'evenodd', class: cls, filter: `url(#${filter})` });
+  const lens = { x: BEZEL.x, y: BEZEL.y, width: BEZEL.w, height: BEZEL.h, rx: 6 };
+  const grown = (n: number, dx = 0, dy = 0) => ({ x: lens.x - n + dx, y: lens.y - n + dy, width: lens.width + 2 * n, height: lens.height + 2 * n, rx: lens.rx + n });
+
   const defs = svgEl(
     'defs',
     {},
-    svgEl('radialGradient', { id: 'pp-body', cx: 0.4, cy: 0.32, r: 0.78 }, stop(0, 'st-hi'), stop(0.55, 'st-a'), stop(1, 'st-b')),
-    svgEl('radialGradient', { id: 'pp-rim', cx: 0.5, cy: 0.5, r: 0.56 }, stop(0.78, 'st-rim0'), stop(1, 'st-rim1')),
-    svgEl('linearGradient', { id: 'pp-bezel', x1: 0, y1: 0, x2: 0, y2: 1 }, stop(0, 'st-bz0'), stop(1, 'st-bz1')),
+    svgEl('linearGradient', { id: 'pp-body', x1: 0.18, y1: 0.02, x2: 0.8, y2: 1 }, stop(0, 'st-hi'), stop(0.42, 'st-a'), stop(1, 'st-b')),
+    svgEl('linearGradient', { id: 'pp-lens', x1: 0, y1: 0, x2: 1, y2: 1 }, stop(0, 'st-lens0'), stop(1, 'st-lens1')),
+    svgEl('radialGradient', { id: 'pp-ball', cx: 0.34, cy: 0.3, r: 0.75 }, stop(0, 'st-m0'), stop(0.35, 'st-m1'), stop(1, 'st-m2')),
+    svgEl('linearGradient', { id: 'pp-well', x1: 0.15, y1: 0.1, x2: 0.85, y2: 0.9 }, stop(0, 'st-well0'), stop(1, 'st-well1')),
+    svgEl('linearGradient', { id: 'pp-lamp', gradientUnits: 'userSpaceOnUse', x1: 16, y1: 50, x2: 47, y2: 15 }, stop(0, 'st-lamp0'), stop(0.45, 'st-lamp1'), stop(1, 'st-lamp0')),
+    svgEl('clipPath', { id: 'pp-clip' }, svgEl('path', { d: EGG_PATH })),
+    blur('pp-b1', 0.7),
+    blur('pp-b2', 2.2),
+    blur('pp-b4', 4.5, 0.6),
+    blur('pp-b8', 11, 0.9),
+    // the fine spark-eroded grain of the mould
+    svgEl('filter', { id: 'pp-grain', x: 0, y: 0, width: 1, height: 1 }, svgEl('feTurbulence', { type: 'fractalNoise', baseFrequency: 1.7, numOctaves: 2, seed: 4 }), svgEl('feColorMatrix', { type: 'saturate', values: 0 })),
   );
-  const ks = (['a', 'b', 'c'] as const).map((k) => svgEl('circle', { cx: KEYS[k].cx, cy: KEYS[k].cy + 0.6, r: KEYS[k].r + 1.3, class: 'key-well' }));
+
+  const chain = (cls: string, attrs: Record<string, string | number> = {}) =>
+    svgEl('g', { class: cls, ...attrs }, svgEl('path', { d: `M${CHAIN.map(([x, y]) => `${x.toFixed(2)} ${y.toFixed(2)}`).join('L')}`, class: 'chain-wire' }), ...CHAIN.map(([cx, cy]) => svgEl('circle', { cx: cx.toFixed(2), cy: cy.toFixed(2), r: 1.12 })));
+  const LUG = 'M42.5 12V5.4a4.5 4.5 0 0 1 4.5-4.5h6a4.5 4.5 0 0 1 4.5 4.5V12ZM50 2.9a2.1 2.1 0 1 0 0 4.2a2.1 2.1 0 1 0 0-4.2Z';
+
+  const RING = 'M50 -3.8A3.9 4.4 0 1 0 50 5A3.9 4.4 0 1 0 50 -3.8Z';
+
   return svgEl(
     'svg',
     { class: 'shell-svg', viewBox: `${VIEW.x} ${VIEW.y} ${VIEW.w} ${VIEW.h}`, 'aria-hidden': 'true', focusable: 'false' },
     defs,
-    // key ring lug and ring
-    svgEl('rect', { x: 43, y: 2.5, width: 14, height: 10, rx: 4, class: 'lug' }),
-    svgEl('rect', { x: 47, y: 4.5, width: 6, height: 3, rx: 1.5, class: 'lug-hole' }),
-    svgEl('circle', { cx: 50, cy: 1.2, r: 5.4, class: 'ring' }),
-    svgEl('path', { d: EGG_PATH, class: 'egg-body', id: 'pp-egg' }),
-    svgEl('path', { d: EGG_PATH, class: 'egg-rim' }),
-    svgEl('path', { d: SEAM_PATH, class: 'egg-seam' }),
-    svgEl('rect', { x: BEZEL.x - 1.2, y: BEZEL.y - 1.2, width: BEZEL.w + 2.4, height: BEZEL.h + 2.4, rx: 6.6, class: 'bezel-lip' }),
-    svgEl('rect', { x: BEZEL.x, y: BEZEL.y, width: BEZEL.w, height: BEZEL.h, rx: 5.4, class: 'bezel' }),
-    svgEl('rect', { x: LCD.x - 0.6, y: LCD.y - 0.6, width: LCD.w + 1.2, height: LCD.h + 1.2, rx: 1.6, class: 'lcd-well' }),
-    ...ks,
+    // shadows on the surface: wide and soft away from the lamp, tight where the shell touches
+    svgEl('path', { d: EGG_PATH, class: 'cast far', transform: 'translate(9 12)', filter: 'url(#pp-b8)' }),
+    svgEl('path', { d: EGG_PATH, class: 'cast mid', transform: 'translate(3.5 5)', filter: 'url(#pp-b4)' }),
+    svgEl('path', { d: EGG_PATH, class: 'cast near', transform: 'translate(.9 1.5)', filter: 'url(#pp-b1)' }),
+    chain('chain-shade', { transform: 'translate(1 1.3)' }),
+    chain('chain'),
+    svgEl('path', { d: RING, class: 'link' }),
+    svgEl('path', { d: LUG, class: 'lug', 'fill-rule': 'evenodd' }),
+    svgEl('path', { d: 'M43 11V5.4a4 4 0 0 1 4-4h6', class: 'lug-light' }),
+    // the ring goes through the hole: its front half lies on the lug
+    svgEl('path', { d: 'M51 4.6A3.9 4.4 0 0 0 50 -3.8', class: 'link' }),
+    svgEl('path', { d: 'M46.4 1.6A3.7 4.3 0 0 1 50 -3.9', class: 'link-light' }),
+    // the body
+    svgEl('path', { d: EGG_PATH, class: 'body' }),
+    svgEl(
+      'g',
+      { 'clip-path': 'url(#pp-clip)' },
+      edge(-7, -9, 'shade wide', 'pp-b8'),
+      edge(-1.6, -2.2, 'shade', 'pp-b2'),
+      edge(5, 6, 'light wide', 'pp-b4'),
+      edge(0.7, 0.9, 'light', 'pp-b1'),
+      // the lamp itself, mirrored in the satin shoulder
+      svgEl('path', { d: 'M16.5 50C21 27 30 17.6 47 15.2', class: 'lamp', filter: 'url(#pp-b1)' }),
+      svgEl('rect', { x: 0, y: 5, width: 100, height: 131, class: 'grain', filter: 'url(#pp-grain)' }),
+    ),
+    svgEl('path', { d: SEAM_PATH, class: 'seam-light', transform: 'translate(.3 .35)' }),
+    svgEl('path', { d: SEAM_PATH, class: 'seam' }),
+    // the lens sits in a recess: its rim is dark towards the lamp and light away from it
+    svgEl('rect', { ...grown(1, 0.35, 0.45), class: 'rim-light' }),
+    svgEl('rect', { ...grown(1), class: 'rim-dark' }),
+    svgEl('rect', { ...lens, class: 'lens' }),
+    svgEl('rect', { x: LCD.x - 0.5, y: LCD.y - 0.5, width: LCD.w + 1, height: LCD.h + 1, rx: 0.9, class: 'lcd-well' }),
+    ...(['a', 'b', 'c'] as const).flatMap((k) => [
+      svgEl('circle', { cx: KEYS[k].cx + 0.25, cy: KEYS[k].cy + 0.35, r: KEYS[k].r + 1.1, class: 'well-light' }),
+      svgEl('circle', { cx: KEYS[k].cx, cy: KEYS[k].cy, r: KEYS[k].r + 1.05, class: 'well' }),
+    ]),
   );
 }

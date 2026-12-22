@@ -46,6 +46,12 @@ export function onShell(cb: (id: string) => void): void {
 
 function apply(id: string): void {
   document.documentElement.dataset.shell = id;
+  // the browser's own bars take the colour of the page (style.css: --field-l / --field-d per shell colour)
+  const css = getComputedStyle(document.documentElement);
+  for (const m of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
+    const c = css.getPropertyValue(m.media.includes('dark') ? '--field-d' : '--field-l').trim();
+    if (c) m.content = c;
+  }
   for (const cb of listeners) cb(id);
 }
 

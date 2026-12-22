@@ -1,78 +1,54 @@
 /**
- * Pixelpet's own line icons (24×24 grid, 1.9 px stroke, round caps), drawn with currentColor.
- * Device icons (printed on the shell) and the icons of the panel tabs, header and toasts.
+ * Pixelpet's own pictograms: solid shapes on a 24×24 grid in one ink (currentColor), the way they are pad-printed
+ * on the shell. Inner details are cut out of the shape (even-odd), never drawn as a second colour.
  * Built with createElementNS – no innerHTML anywhere.
  */
 
-type Shape = [tag: 'path' | 'circle' | 'rect' | 'g', attrs: Record<string, string | number>, children?: Shape[]];
+type Shape = [tag: 'path' | 'circle' | 'g', attrs: Record<string, string | number>, children?: Shape[]];
 
-const P = (d: string, extra: Record<string, string | number> = {}): Shape => ['path', { d, ...extra }];
-const DOT = (cx: number, cy: number, r = 1.15): Shape => ['circle', { cx, cy, r, fill: 'currentColor', stroke: 'none' }];
+const P = (d: string): Shape => ['path', { d }];
+/** An open line, for the few signs that are a line by nature (question mark, cross, tick). */
+const S = (d: string, w = 2.6): Shape => ['path', { d, fill: 'none', stroke: 'currentColor', 'stroke-width': w }];
+const C = (cx: number, cy: number, r: number): Shape => ['circle', { cx, cy, r }];
 
 export const ICON = {
   // ---------- device ----------
-  feed: [P('M5.5 3v5a3 3 0 0 0 6 0V3'), P('M8.5 3v18'), P('M17.5 21V3c-2.3 1.4-3.5 4.2-3.5 7.4 0 1.6 1.2 2.6 3.5 2.6')],
-  light: [
-    P('M9.3 15.8c0-1.3-.6-2.1-1.5-3A5.9 5.9 0 1 1 16.2 12.8c-.9.9-1.5 1.7-1.5 3'),
-    P('M9.3 18.2h5.4'),
-    P('M10.5 21h3'),
-    P('M12 6.4a2.6 2.6 0 0 0-2.6 2.6', { 'stroke-width': 1.5, opacity: 0.7 }),
+  feed: [P('M4.6 2.5h1.5v6h1.2v-6h1.6v6h1.2v-6h1.5v7a3.4 3.4 0 0 1-2.2 3.2v8.8H6.8v-8.8a3.4 3.4 0 0 1-2.2-3.2z'), P('M18.8 2.5v19h-2.6v-7.7h-2.4c0-6.2 1.5-10 5-11.3z')],
+  light: [P('M12 1.8a7.2 7.2 0 0 0-4.3 13c.8.7 1.2 1.3 1.2 2.1h6.2c0-.8.4-1.4 1.2-2.1A7.2 7.2 0 0 0 12 1.8z'), P('M8.9 18.2h6.2v1.6H8.9z'), P('M10 21h4v1.4h-4z')],
+  play: [
+    P('M7.2 4.1c2.9 4.6 2.9 11.2 0 15.8a9.2 9.2 0 0 0 9.6 0c-2.9-4.6-2.9-11.2 0-15.8a9.2 9.2 0 0 0-9.6 0z'),
+    P('M5.6 5.3a9.2 9.2 0 0 0 0 13.4c2.3-3.9 2.3-9.5 0-13.4z'),
+    P('M18.4 5.3a9.2 9.2 0 0 1 0 13.4c-2.3-3.9-2.3-9.5 0-13.4z'),
   ],
-  play: [['circle', { cx: 12, cy: 12, r: 8.6 }], P('M5.6 6.3c3.2 2.4 3.2 9 0 11.4'), P('M18.4 6.3c-3.2 2.4-3.2 9 0 11.4')],
-  medicine: [
-    ['g', { transform: 'rotate(-45 12 12)' }, [['rect', { x: 3.4, y: 8.4, width: 17.2, height: 7.2, rx: 3.6 }], P('M12 8.4v7.2'), P('M6.4 10.6h2.6', { 'stroke-width': 1.4, opacity: 0.7 })]],
-  ],
-  clean: [
-    P('M20.5 3.5 13 11'),
-    P('M10.6 9.4 14.6 13.4 13 18.6 9 21 3 15l2.4-4z'),
-    P('M7 17.2l2.6-2.6M9.6 19.6l2-2', { 'stroke-width': 1.5 }),
-    P('M4.6 4.2v2.4M3.4 5.4h2.4M19 16v2.4M17.8 17.2h2.4', { 'stroke-width': 1.5 }),
-  ],
-  status: [P('M3.8 16.5a8.2 8.2 0 0 1 16.4 0'), P('M12 16.5l3.8-4.6'), DOT(12, 16.5, 1.6), P('M12 8.3v1.6M6.2 10.7l1.1 1.1M17.8 10.7l-1.1 1.1', { 'stroke-width': 1.6 }), P('M4 20.2h16')],
-  discipline: [P('M2.5 9.4 12 5l9.5 4.4L12 13.8z'), P('M6.5 11.5v4.1c0 1.6 2.5 3.1 5.5 3.1s5.5-1.5 5.5-3.1v-4.1'), P('M21.5 9.4v5.2'), DOT(21.5, 15.6, 1)],
-  call: [P('M5.2 4.4h13.6a2.2 2.2 0 0 1 2.2 2.2v8.6a2.2 2.2 0 0 1-2.2 2.2h-7.3L7 20.8v-3.4H5.2A2.2 2.2 0 0 1 3 15.2V6.6a2.2 2.2 0 0 1 2.2-2.2z'), P('M12 7.6v4.6'), DOT(12, 14.6)],
+  medicine: [['g', { transform: 'rotate(-45 12 12)' }, [P('M11.2 7.4H6.4a4.6 4.6 0 0 0 0 9.2h4.8z'), P('M12.8 7.4h4.8a4.6 4.6 0 0 1 0 9.2h-4.8zM14.6 9.2v1.5h3.2V9.2z')]]],
+  clean: [['g', { transform: 'rotate(38 12 12)' }, [P('M11 .4h2v11h-2z'), P('M7.6 12.6h8.8v2.6H7.6z'), P('M7.2 16.4h9.6l1.6 6.8h-3.2l-.7-3-.6 3h-3.8l-.6-3-.7 3H5.6z')]]],
+  status: [P('M12 4.2A10 10 0 0 0 2 14.2v4.6h20v-4.6a10 10 0 0 0-10-10zM16.6 8.6 13.5 15a1.8 1.8 0 1 1-2.6-1.7z')],
+  discipline: [P('M12 3.6.8 8.8 12 14l11.2-5.2z'), P('M5.6 12.6v4.2c0 1.9 2.8 3.4 6.4 3.4s6.4-1.5 6.4-3.4v-4.2l-6.4 3z'), P('M20.6 11.4h1.6v6h-1.6z')],
+  call: [P('M4 3h16a2.2 2.2 0 0 1 2.2 2.2v10.2a2.2 2.2 0 0 1-2.2 2.2h-8.4L6.8 22v-4.4H4a2.2 2.2 0 0 1-2.2-2.2V5.2A2.2 2.2 0 0 1 4 3zM10.9 5.8v5.8h2.2V5.8zM10.9 13v2.2h2.2V13z')],
 
   // ---------- navigation ----------
-  geraet: [P('M12 2.6c4.6 0 7.6 5 7.6 10.2 0 4.9-3.3 8.6-7.6 8.6s-7.6-3.7-7.6-8.6C4.4 7.6 7.4 2.6 12 2.6z'), ['rect', { x: 8.2, y: 8.4, width: 7.6, height: 5.6, rx: 1 }], DOT(9.6, 17.4, 0.95), DOT(12, 18, 0.95), DOT(14.4, 17.4, 0.95)],
-  mehr: [['rect', { x: 4, y: 4, width: 6.5, height: 6.5, rx: 1.4 }], ['rect', { x: 13.5, y: 4, width: 6.5, height: 6.5, rx: 1.4 }], ['rect', { x: 4, y: 13.5, width: 6.5, height: 6.5, rx: 1.4 }], ['rect', { x: 13.5, y: 13.5, width: 6.5, height: 6.5, rx: 1.4 }]],
-  back: [P('M14.5 5.5 8 12l6.5 6.5')],
-  chevron: [P('M9.5 5.5 16 12l-6.5 6.5')],
+  geraet: [P('M12 1.8c5.8 0 8.8 5.4 8.8 11.6 0 5.2-3.4 8.8-8.8 8.8s-8.8-3.6-8.8-8.8C3.2 7.2 6.2 1.8 12 1.8zM7 7.4v6.8h10V7.4zM7.8 16.4v2h2v-2zM11 17v2h2v-2zM14.2 16.4v2h2v-2z')],
+  mehr: [P('M3 5h18v2.6H3z'), P('M3 10.7h18v2.6H3z'), P('M3 16.4h18V19H3z')],
+  back: [P('M15.8 3.8 17.6 5.6 11.2 12l6.4 6.4-1.8 1.8L7.6 12z')],
+  chevron: [P('M8.2 3.8 6.4 5.6l6.4 6.4-6.4 6.4 1.8 1.8 8.2-8.2z')],
+  laden: [P('M4.4 8.4h3.4V6.6a4.2 4.2 0 0 1 8.4 0v1.8h3.4l1.2 13.2H3.2zM9.6 8.4h4.8V6.6a2.4 2.4 0 0 0-4.8 0z')],
+  schrank: [P('M8 3 1.8 6.6l2.1 5.2 2.6-1V21h11V10.8l2.6 1 2.1-5.2L16 3c-.6 1.9-2.1 2.9-4 2.9S8.6 4.9 8 3z')],
+  freunde: [C(8.8, 7.6, 4), P('M1.4 20.4c.3-4.6 3.2-7.4 7.4-7.4s7.1 2.8 7.4 7.4z'), P('M15.2 4.4a3.4 3.4 0 1 1-.6 6.4 6 6 0 0 0 .6-6.4z'), P('M18 20.4h4.8c-.2-4.1-2.5-6.6-6-6.7a9.6 9.6 0 0 1 1.2 6.7z')],
+  hilfe: [S('M7.6 8.2A4.5 4.5 0 1 1 14 12.3c-1.4.7-2 1.5-2 3v.7', 2.8), C(12, 20.2, 1.8)],
 
-  // ---------- panel tabs ----------
-  laden: [P('M5.2 8h13.6l-1 11.4a1.8 1.8 0 0 1-1.8 1.6H8a1.8 1.8 0 0 1-1.8-1.6z'), P('M8.8 10.5V7a3.2 3.2 0 0 1 6.4 0v3.5')],
-  schrank: [P('M12 7.6V7a2 2 0 1 1 2 2c-1 0-2 .7-2 1.6l8.6 6.1c.9.7.4 2.1-.7 2.1H4.1c-1.1 0-1.6-1.4-.7-2.1L12 10.6')],
-  lexikon: [P('M4 5.2c2.8-1.3 5.6-1.3 8 .6v14c-2.4-1.9-5.2-1.9-8-.6z'), P('M20 5.2c-2.8-1.3-5.6-1.3-8 .6v14c2.4-1.9 5.2-1.9 8-.6z')],
-  erfolge: [P('M7.5 4h9v5.2a4.5 4.5 0 0 1-9 0z'), P('M7.5 6H4.5v1.2A3.2 3.2 0 0 0 7.7 10.4M16.5 6h3v1.2a3.2 3.2 0 0 1-3.2 3.2'), P('M12 13.7v3.3'), P('M8.5 20.2h7l-.8-3.2H9.3z')],
-  tagebuch: [P('M6 3.5h10.5a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H6z'), P('M6 3.5v17'), P('M9.5 8h5M9.5 11.5h5', { 'stroke-width': 1.6 }), P('M3.8 7h3.4M3.8 12h3.4M3.8 17h3.4', { 'stroke-width': 1.6 })],
-  freunde: [['circle', { cx: 9, cy: 8.2, r: 3.3 }], P('M3 19.5c.5-3.4 3-5.4 6-5.4s5.5 2 6 5.4'), P('M15.4 5.3a3 3 0 0 1 0 5.8M17.4 14.4c2 .7 3.3 2.4 3.6 5.1')],
-  rangliste: [P('M9 20.5V9.5h6v11'), P('M3.5 20.5v-6.5H9M15 16.5h5.5v4'), P('M2.5 20.5h19'), P('M12 3.2l.9 1.9 2 .3-1.5 1.4.4 2-1.8-1-1.8 1 .4-2-1.5-1.4 2-.3z', { 'stroke-width': 1.3 })],
-  optionen: [
-    ['circle', { cx: 12, cy: 12, r: 3 }],
-    P(
-      'M12 2.8l1.6 2.3 2.7-.6.6 2.7 2.4 1.4-.9 2.6 1.8 2.1-2.1 1.8.2 2.8-2.8.3-1.3 2.4-2.6-1.1-2.6 1.1-1.3-2.4-2.8-.3.2-2.8L3.7 13.3l1.8-2.1-.9-2.6L7 7.2l.6-2.7 2.7.6z',
-    ),
-  ],
-  hilfe: [['circle', { cx: 12, cy: 12, r: 8.6 }], P('M9.4 9.5a2.6 2.6 0 1 1 3.7 2.4c-.7.3-1.1.9-1.1 1.6v.4'), DOT(12, 16.6)],
-
-  // ---------- misc ----------
-  coin: [['circle', { cx: 12, cy: 12, r: 8.6 }], ['circle', { cx: 12, cy: 12, r: 5.4, 'stroke-width': 1.4, opacity: 0.7 }], P('M12 9.2v5.6', { 'stroke-width': 1.7 })],
-  check: [P('M5 12.5l4.5 4.5L19 7.5')],
-  lock: [['rect', { x: 5, y: 10.5, width: 14, height: 10, rx: 2.4 }], P('M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5')],
-  star: [P('M12 3.4l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.7l-5.2 2.8 1-5.8L3.5 9.6l5.9-.8z')],
-  heart: [P('M12 20s-7.5-4.6-7.5-10.1A4.3 4.3 0 0 1 12 7.3a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z')],
-  info: [['circle', { cx: 12, cy: 12, r: 8.6 }], P('M12 11v5.2'), DOT(12, 7.9)],
-  alert: [P('M10.3 4.6 2.9 17.6A2 2 0 0 0 4.6 20.6h14.8a2 2 0 0 0 1.7-3L13.7 4.6a2 2 0 0 0-3.4 0z'), P('M12 9.4v4.4'), DOT(12, 16.8)],
-  close: [P('M6.5 6.5l11 11M17.5 6.5l-11 11')],
-  gift: [['rect', { x: 3.8, y: 8.6, width: 16.4, height: 4, rx: 1 }], P('M5.4 12.6v6.4a1.4 1.4 0 0 0 1.4 1.4h10.4a1.4 1.4 0 0 0 1.4-1.4v-6.4M12 8.6v11.8'), P('M12 8.6C10.6 5 7 4.6 7 6.8c0 1.4 2.4 1.8 5 1.8zM12 8.6c1.4-3.6 5-4 5-1.8 0 1.4-2.4 1.8-5 1.8z')],
-  user: [['circle', { cx: 12, cy: 8.5, r: 3.8 }], P('M4.5 20.2c.7-4 3.7-6.2 7.5-6.2s6.8 2.2 7.5 6.2')],
-  palette: [P('M12 3.5a8.5 8.5 0 0 0 0 17c1.3 0 1.9-.8 1.9-1.7 0-1.3-1.1-1.6-1.1-2.7 0-.9.7-1.6 1.7-1.6h2.2a3.8 3.8 0 0 0 3.8-3.8c0-4-3.8-7.2-8.5-7.2z'), DOT(7.6, 11.4), DOT(9.6, 7.6), DOT(14.2, 7.4), DOT(17, 10.6)],
-  download: [P('M12 4v11M7.5 10.8 12 15.3l4.5-4.5'), P('M4.5 19.5h15')],
-  upload: [P('M12 15.5v-11M7.5 8.7 12 4.2l4.5 4.5'), P('M4.5 19.5h15')],
-  trash: [P('M4.5 7h15M9.5 7V4.8h5V7'), P('M6.5 7l.9 12.2a1.6 1.6 0 0 0 1.6 1.5h6a1.6 1.6 0 0 0 1.6-1.5L17.5 7'), P('M10.3 10.6v6.4M13.7 10.6v6.4', { 'stroke-width': 1.5 })],
-  sun: [['circle', { cx: 12, cy: 12, r: 4 }], P('M12 2.8v2M12 19.2v2M2.8 12h2M19.2 12h2M5.5 5.5l1.4 1.4M17.1 17.1l1.4 1.4M5.5 18.5l1.4-1.4M17.1 6.9l1.4-1.4')],
-  dice: [['rect', { x: 4, y: 4, width: 16, height: 16, rx: 3.5 }], DOT(8.6, 8.6, 1.3), DOT(15.4, 8.6, 1.3), DOT(12, 12, 1.3), DOT(8.6, 15.4, 1.3), DOT(15.4, 15.4, 1.3)],
-  ring: [['circle', { cx: 12, cy: 14.6, r: 6 }], P('M9.2 4.2h5.6l1.8 2.4L12 9.4 7.4 6.6z')],
-  pause: [['circle', { cx: 12, cy: 12, r: 8.6 }], P('M10 9v6M14 9v6')],
+  // ---------- signs ----------
+  coin: [P('M12 2.4a9.6 9.6 0 1 0 0 19.2 9.6 9.6 0 0 0 0-19.2zM10.6 7.4v9.2h2.8V7.4z')],
+  check: [S('M4.4 12.8 9.8 18 19.8 6.4', 3)],
+  star: [P('M12 1.8 15 8.6l7.4.8-5.5 5 1.5 7.3-6.4-3.7-6.4 3.7 1.5-7.3-5.5-5L9 8.6z')],
+  heart: [P('M12 21.2C5.6 16.8 2 13 2 8.6A5.4 5.4 0 0 1 12 5.8a5.4 5.4 0 0 1 10 2.8c0 4.4-3.6 8.2-10 12.6z')],
+  info: [P('M12 2.4a9.6 9.6 0 1 0 0 19.2 9.6 9.6 0 0 0 0-19.2zM10.8 6.4v2.4h2.4V6.4zM10.8 10.4v7.2h2.4v-7.2z')],
+  alert: [P('M12 1.8 23 21.4H1zM10.8 8.6v6.2h2.4V8.6zM10.8 16.4v2.4h2.4v-2.4z')],
+  close: [S('M5 5l14 14M19 5 5 19', 2.4)],
+  gift: [P('M2.6 7.4h8.6v4.4H2.6z'), P('M12.8 7.4h8.6v4.4h-8.6z'), P('M4 13.2h7.2v8.4H4z'), P('M12.8 13.2H20v8.4h-7.2z'), P('M11.4 6.4C9 6.4 6.4 5.8 6.4 3.8c0-2.4 4-2.2 5.6 1 1.6-3.2 5.6-3.4 5.6-1 0 2-2.6 2.6-5 2.6z')],
+  user: [C(12, 7.4, 4.8), P('M2.8 21.6c.4-5.4 4-8.4 9.2-8.4s8.8 3 9.2 8.4z')],
+  sun: [C(12, 12, 4.6), S('M12 1.6v3M12 19.4v3M1.6 12h3M19.4 12h3M4.6 4.6l2.2 2.2M17.2 17.2l2.2 2.2M4.6 19.4l2.2-2.2M17.2 6.8l2.2-2.2', 2.2)],
+  ring: [P('M8 1.8h8l2.2 3L12 9.6 5.8 4.8z'), P('M9.2 9A7 7 0 1 0 14.8 9L13 10.5a4.6 4.6 0 1 1-2 0z')],
+  pause: [P('M5.4 3.6H10v16.8H5.4z'), P('M14 3.6h4.6v16.8H14z')],
 } satisfies Record<string, Shape[]>;
 
 export type IconName = keyof typeof ICON;
@@ -87,49 +63,14 @@ function build(shape: Shape): SVGElement {
   return el;
 }
 
-/** An inline SVG icon; decorative (aria-hidden) unless a label is given. */
-export function icon(name: IconName, opts: { size?: number; label?: string; class?: string } = {}): SVGSVGElement {
+/** An inline SVG icon; decorative (aria-hidden). */
+export function icon(name: IconName): SVGSVGElement {
   const svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('fill', 'none');
-  svg.setAttribute('stroke', 'currentColor');
-  svg.setAttribute('stroke-width', '1.9');
-  svg.setAttribute('stroke-linecap', 'round');
-  svg.setAttribute('stroke-linejoin', 'round');
-  svg.setAttribute('class', `ico${opts.class ? ` ${opts.class}` : ''}`);
-  if (opts.size) {
-    svg.setAttribute('width', String(opts.size));
-    svg.setAttribute('height', String(opts.size));
-  }
-  if (opts.label) {
-    svg.setAttribute('role', 'img');
-    svg.setAttribute('aria-label', opts.label);
-  } else svg.setAttribute('aria-hidden', 'true');
-  for (const s of ICON[name] as Shape[]) svg.append(build(s));
-  return svg;
-}
-
-/** The Pixelpet mark: a little egg-shaped handheld with a pixel face (header, dialogs). */
-export function logoMark(size = 32): SVGSVGElement {
-  const svg = document.createElementNS(NS, 'svg');
-  svg.setAttribute('viewBox', '0 0 32 32');
-  svg.setAttribute('width', String(size));
-  svg.setAttribute('height', String(size));
+  svg.setAttribute('fill', 'currentColor');
+  svg.setAttribute('fill-rule', 'evenodd');
+  svg.setAttribute('class', 'ico');
   svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('class', 'logo-mark');
-  const parts: Shape[] = [
-    ['path', { d: 'M16 2.5c6.6 0 12 6.6 12 14.6 0 7-5.2 12.4-12 12.4S4 24.1 4 17.1C4 9.1 9.4 2.5 16 2.5z', fill: 'var(--logo-shell, #ef6f5e)' }],
-    ['path', { d: 'M16 2.5c6.6 0 12 6.6 12 14.6 0 7-5.2 12.4-12 12.4S4 24.1 4 17.1C4 9.1 9.4 2.5 16 2.5z', fill: 'none', stroke: 'rgba(0,0,0,.18)', 'stroke-width': 1 }],
-    ['path', { d: 'M10 6.5c1.6-1.4 3.4-2 5-2', stroke: 'rgba(255,255,255,.65)', 'stroke-width': 1.6, 'stroke-linecap': 'round', fill: 'none' }],
-    ['rect', { x: 8.5, y: 10.5, width: 15, height: 11, rx: 2.4, fill: '#2e3a2a' }],
-    ['rect', { x: 10, y: 12, width: 12, height: 8, rx: 1, fill: '#c3d0a0' }],
-    ['rect', { x: 13, y: 14, width: 1.6, height: 1.6, fill: '#25311f' }],
-    ['rect', { x: 17.4, y: 14, width: 1.6, height: 1.6, fill: '#25311f' }],
-    ['rect', { x: 14.6, y: 17, width: 2.8, height: 1.2, fill: '#25311f' }],
-    ['circle', { cx: 11.5, cy: 25, r: 1.5, fill: 'var(--logo-key, #fff3d6)' }],
-    ['circle', { cx: 16, cy: 26, r: 1.5, fill: 'var(--logo-key, #fff3d6)' }],
-    ['circle', { cx: 20.5, cy: 25, r: 1.5, fill: 'var(--logo-key, #fff3d6)' }],
-  ];
-  for (const s of parts) svg.append(build(s));
+  for (const s of ICON[name] as Shape[]) svg.append(build(s));
   return svg;
 }

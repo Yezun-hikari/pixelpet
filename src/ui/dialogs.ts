@@ -3,7 +3,7 @@ import { FORMS, NAME_IDEAS, PET_NAME_RE, STAGE_NAME } from '../game/rules.ts';
 import type { Game } from '../game/types.ts';
 import { miniLcd } from './device.ts';
 import { ageText } from '../game/info.ts';
-import { button, h, modal, pixelText } from './dom.ts';
+import { button, h, modal } from './dom.ts';
 
 export function askName(current: string): Promise<string | null> {
   return modal<string | null>(
@@ -45,7 +45,7 @@ export function askName(current: string): Promise<string | null> {
       ];
     },
     // a real choice only: no close button / Escape, and navigating (back gesture) does not cancel it either
-    { label: 'Name', onCancel: null, icon: 'heart', explicit: true },
+    { label: 'Name', onCancel: null, explicit: true },
   );
 }
 
@@ -56,7 +56,7 @@ function petCard(g: Game, title: string): { el: HTMLElement; stop: () => void } 
   const el = h(
     'div',
     { class: 'pet-card' },
-    h('h3', { class: 'eyebrow', text: title }),
+    h('h3', { class: 'pet-card-title', text: title }),
     lcd.el,
     h('p', { class: 'pet-card-name', text: p.name }),
     h('p', { class: 'muted small', text: `${FORMS[p.form].name} · ${STAGE_NAME[p.stage]}` }),
@@ -89,17 +89,17 @@ export function choosePet(browser: Game, account: Game): Promise<'browser' | 'ac
         h('div', { class: 'toolbar' }, button('Browser-Haustier übernehmen', () => done('browser')), button('Konto-Haustier behalten', () => done('account'), { class: 'btn primary' })),
       ];
     },
-    { label: 'Haustier wählen', onCancel: 'account', wide: true, icon: 'freunde', explicit: true },
+    { label: 'Haustier wählen', onCancel: 'account', wide: true, explicit: true },
   );
 }
 
 export function confirmDialog(title: string, text: string, okLabel: string, danger = false): Promise<boolean> {
   return modal<boolean>(
     (close) => [
-      h('h2', {}, ...pixelText(title)),
+      h('h2', { text: title }),
       h('p', { class: 'muted', text }),
       h('div', { class: 'toolbar' }, button('Abbrechen', () => close(false)), button(okLabel, () => close(true), { class: danger ? 'btn danger solid' : 'btn primary' })),
     ],
-    { label: title, onCancel: false, icon: danger ? 'alert' : 'info' },
+    { label: title, onCancel: false },
   );
 }
