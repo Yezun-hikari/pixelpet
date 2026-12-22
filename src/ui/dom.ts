@@ -112,19 +112,32 @@ export function setFocusFallback(fn: () => void): void {
   focusFallback = fn;
 }
 
-/** How long a closed dialog is still seen going away. */
-const LEAVE_MS = 200;
-
 /**
- * A closed dialog goes away as a mere picture (nothing in it can be reached, no ids): the dialog itself is over,
- * nobody waits for this.
+ * A closing dialog goes away as a mere picture (nothing in it can be reached, no ids): the dialog itself is over, nobody
+ * waits for this. The picture starts exactly as the dialog looks now (also half way in, scrolled) and leaves over the
+ * lower edge of the page, in the top layer: above a dialog that stays open, below one that opens next.
+ * Called before the dialog closes; returns the second half, for afterwards.
  */
-function leave(dlg: HTMLElement): void {
-  if (calm() || document.hidden) return;
-  for (const el of dlg.querySelectorAll('[id]')) el.removeAttribute('id');
-  const out = h('div', { class: 'dialog-out', 'aria-hidden': 'true', inert: true }, dlg);
-  document.body.append(out);
-  setTimeout(() => out.remove(), LEAVE_MS);
+function leave(dlg: HTMLElement): () => void {
+  if (calm() || document.hidden) return () => dlg.remove();
+  const at = getComputedStyle(dlg).transform;
+  const shaded = getComputedStyle(dlg, '::backdrop').opacity;
+  const body = dlg.firstElementChild!;
+  const scroll = body.scrollTop;
+  return () => {
+    for (const el of dlg.querySelectorAll('[id]')) el.removeAttribute('id');
+    const shade = h('div', { class: 'dialog-shade' });
+    const out = h('div', { class: 'dialog-out', 'aria-hidden': 'true', inert: true, popover: 'manual' }, shade, dlg);
+    document.body.append(out);
+    out.showPopover?.();
+    body.scrollTop = scroll;
+    const timing: KeyframeAnimationOptions = { duration: 220, fill: 'forwards' };
+    shade.animate([{ opacity: shaded }, { opacity: 0 }], timing);
+    // far enough for the strip of tape on top
+    const way = window.innerHeight - dlg.offsetTop + 20;
+    const gone = () => out.remove();
+    dlg.animate([{ transform: at }, { transform: `translateY(${way}px)` }], { ...timing, easing: 'cubic-bezier(0.5, 0, 0.9, 0.6)' }).finished.then(gone, gone);
+  };
 }
 
 /** Phones: the on-screen keyboard covers the lower part of the page; `--kb` is how much (the dialog stays above it). */
@@ -161,6 +174,7 @@ export function modal<T>(
       done = true;
       cancels.delete(cancel);
       keyboardOff();
+      const away = leave(dlg);
       dlg.close();
       dlg.remove();
       // the opener may have been hidden or replaced meanwhile (another view, a new list): focus the current view instead of the page body
@@ -168,7 +182,7 @@ export function modal<T>(
       if (!visible) focusFallback?.();
       else if (document.activeElement === document.body || document.activeElement === null) opener.focus({ preventScroll: true });
       resolve(v);
-      leave(dlg);
+      away();
     };
     if (!opts.explicit) cancels.add(cancel);
     const body = h('div', { class: 'dialog-body' });
@@ -192,6 +206,8 @@ export function modal<T>(
     });
     document.body.append(dlg);
     dlg.showModal();
+    // a sheet with more than fits: the browser gives the focus to its scrolling inside, it belongs to the first control
+    if (document.activeElement === body) body.querySelector<HTMLElement>('input, select, button')?.focus({ preventScroll: true });
     keyboardOff = aboveKeyboard(dlg);
   });
 }

@@ -25,7 +25,8 @@ export function askName(current: string): Promise<string | null> {
         input.removeAttribute('aria-invalid');
         err.textContent = '';
       });
-      setTimeout(() => input.select(), 50);
+      // once the dialog is open
+      queueMicrotask(() => input.select());
       const ideas = h('div', { class: 'chips', role: 'group', 'aria-label': 'Namensideen' });
       const pick = () => {
         const shuffled = [...NAME_IDEAS].sort(() => Math.random() - 0.5).slice(0, 3);

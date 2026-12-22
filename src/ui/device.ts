@@ -59,6 +59,8 @@ export interface DeviceOverlay {
   line(): LineState;
   /** A duel runs (nothing may cover the device). */
   readonly dueling?: boolean;
+  /** Its line (waiting for an answer, a result) must be seen now: news wait. */
+  readonly holds?: boolean;
 }
 const ICON_ORDER: IconId[] = ['feed', 'light', 'play', 'medicine', 'clean', 'status', 'discipline'];
 const ICON_LABEL: Record<IconId, string> = {
@@ -339,9 +341,9 @@ export class Device {
     this.holdNews();
   }
 
-  /** News never cover the rules of a running minigame and never run ahead of a big scene: they show afterwards. */
+  /** News never cover the rules of a running minigame or a duel and never run ahead of a big scene: they show afterwards. */
   private holdNews(): void {
-    this.line.setHold(this.mode.kind === 'game' || this.secret);
+    this.line.setHold(this.mode.kind === 'game' || this.secret || (!!this.overlay?.holds && this.el.offsetWidth > 0));
   }
 
   private get secret(): boolean {
