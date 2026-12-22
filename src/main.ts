@@ -11,9 +11,11 @@ import { Nav } from './ui/nav.ts';
 import { Panel } from './ui/panel.ts';
 import { room, shelfThings } from './ui/scene.ts';
 import { initShell } from './ui/shell.ts';
+import { initTime } from './ui/time.ts';
 import { Visits } from './ui/visit.ts';
 
 initShell();
+initTime();
 document.body.prepend(room());
 
 const app = new App();

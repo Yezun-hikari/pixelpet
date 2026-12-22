@@ -229,7 +229,7 @@ main {
   background: #c9352c;
   color: #fff;
 }
-@media (prefers-color-scheme: dark) {
+:where(:root[data-time='night']) {
   .topbar .right .coins,
   .topbar .auth-chip,
   .msgline {

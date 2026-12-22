@@ -6,8 +6,16 @@
     <title>Pixelpet</title>
     <meta name="description" content="Dein Taschen-Haustier im Browser: füttern, spielen, erziehen – und online Freunde besuchen." />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#7dc4b8" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#2a2038" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#7dc4b8" />
+    <script>
+      /* day or night before the first paint (see src/ui/time.ts) */
+      (function () {
+        var t = null;
+        try { t = localStorage.getItem('pixelpet-time'); } catch (e) { /* storage blocked */ }
+        if (t !== 'day' && t !== 'night') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'day';
+        document.documentElement.dataset.time = t;
+      })();
+    </script>
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />

@@ -277,7 +277,7 @@
 .board-note {
   margin: 18px 0 12px;
 }
-@media (prefers-color-scheme: dark) {
+:where(:root[data-time='night']) {
   .board .top1 .rank {
     color: #ff9c8c;
   }

@@ -135,7 +135,7 @@
   text-decoration-thickness: 3px;
   text-underline-offset: 4px;
 }
-@media (prefers-color-scheme: dark) {
+:where(:root[data-time='night']) {
   .food-fx .warn {
     color: #ffb3a6;
   }
@@ -365,7 +365,7 @@
   color: var(--fg-2);
   overflow-wrap: anywhere;
 }
-@media (prefers-color-scheme: dark) {
+:where(:root[data-time='night']) {
   .slot-art {
     background: color-mix(in srgb, var(--sheet) 82%, #cfe8c8);
   }
@@ -497,13 +497,13 @@
   --rule: #b9d3ec;
   --margin-line: #ec8f8c;
 }
-@media (prefers-color-scheme: light) {
+:where(:root[data-time='day']) {
   .panel[data-view='tagebuch'] {
     --fg: #262a63;
     --fg-2: #565a86;
   }
 }
-@media (prefers-color-scheme: dark) {
+:where(:root[data-time='night']) {
   .panel[data-view='tagebuch'] {
     --rule: #43455f;
     --margin-line: #8a4a5a;

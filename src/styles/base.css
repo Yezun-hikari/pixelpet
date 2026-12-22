@@ -253,3 +253,16 @@ select {
     scroll-behavior: auto !important;
   }
 }
+
+/* a thing in flight (src/ui/motion.ts) */
+.tossed {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 90;
+  pointer-events: none;
+}
+.tossed > * {
+  width: 100%;
+  height: 100%;
+}

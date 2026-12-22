@@ -35,7 +35,7 @@
   --sheet: transparent;
 }
 /* quieter text that still reads on the coloured sheets */
-@media (prefers-color-scheme: light) {
+:where(:root[data-time='day']) {
   .panel[data-view='laden'] {
     --fg-2: #5f431b;
   }

@@ -72,7 +72,7 @@
 .shell-svg .wall-shadow :is(.chain, .ring) {
   stroke: #1c1038;
 }
-@media (prefers-color-scheme: dark) {
+:where(:root[data-time='night']) {
   .wall-shadow {
     opacity: 0.6;
   }

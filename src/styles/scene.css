@@ -353,7 +353,7 @@
 }
 
 /* night: blue hour outside, the lamp shines on the device; everything it does not reach stays dim */
-@media (prefers-color-scheme: dark) {
+:where(:root[data-time='night']) {
   .day-only,
   .patch-of-sun {
     display: none;
@@ -361,7 +361,7 @@
   .night-only {
     display: inline;
   }
-  html,
+  &,
   .scene {
     background: color-mix(in srgb, var(--wall) 58%, #2a1c3c);
   }

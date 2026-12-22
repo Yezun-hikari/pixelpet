@@ -25,7 +25,15 @@
 }
 
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
+  /* motion: things in this room have a little weight – quick start, soft stop, small overshoot */
+  --t-press: 90ms;
+  --t-quick: 160ms;
+  --t-move: 280ms;
+  --t-show: 520ms;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ease-back: cubic-bezier(0.3, 1.5, 0.5, 1);
+  --ease-in: cubic-bezier(0.6, 0, 0.9, 0.5);
   --font: Signika, 'Segoe UI', system-ui, sans-serif;
   --font-display: 'Dela Gothic One', Signika, system-ui, sans-serif;
 
@@ -78,39 +86,38 @@
   }
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --room-fg: #f5eee2;
-    --fg: #f5eee2;
-    --fg-2: #cfc3c8;
-    --paper: #2c2836;
-    --paper-2: #383343;
-    --paper-fg: #f5eee2;
-    --paper-fg-2: #c9bfcb;
-    --btn: #f5eee2;
-    --btn-fg: #2a1d31;
-    --quiet: rgb(245 238 226 / 0.13);
-    --quiet-hover: rgb(245 238 226 / 0.21);
-    --line: rgb(245 238 226 / 0.2);
-    --ok: #93dba5;
-    --err: #ffab9f;
-    --focus: #9cc0ff;
-    --shadow: rgb(8 5 24 / 0.5);
-    --wood: #7d5238;
-    --wood-lit: #96694a;
-    --wood-edge: #57351f;
-    --wood-front: #67412a;
-    --wood-dark: #2b1a18;
-    --c-laden: #644a0c;
-    --c-schrank: #223b52;
-    --c-lexikon: #23472f;
-    --c-erfolge: #223363;
-    --c-tagebuch: #2b2b3b;
-    --c-freunde: #55283a;
-    --c-rangliste: #5a3920;
-    --c-hilfe: #3a3156;
-    --c-optionen: #2b2c35;
-  }
+:root:where([data-time='night']) {
+  color-scheme: dark;
+  --room-fg: #f5eee2;
+  --fg: #f5eee2;
+  --fg-2: #cfc3c8;
+  --paper: #2c2836;
+  --paper-2: #383343;
+  --paper-fg: #f5eee2;
+  --paper-fg-2: #c9bfcb;
+  --btn: #f5eee2;
+  --btn-fg: #2a1d31;
+  --quiet: rgb(245 238 226 / 0.13);
+  --quiet-hover: rgb(245 238 226 / 0.21);
+  --line: rgb(245 238 226 / 0.2);
+  --ok: #93dba5;
+  --err: #ffab9f;
+  --focus: #9cc0ff;
+  --shadow: rgb(8 5 24 / 0.5);
+  --wood: #7d5238;
+  --wood-lit: #96694a;
+  --wood-edge: #57351f;
+  --wood-front: #67412a;
+  --wood-dark: #2b1a18;
+  --c-laden: #644a0c;
+  --c-schrank: #223b52;
+  --c-lexikon: #23472f;
+  --c-erfolge: #223363;
+  --c-tagebuch: #2b2b3b;
+  --c-freunde: #55283a;
+  --c-rangliste: #5a3920;
+  --c-hilfe: #3a3156;
+  --c-optionen: #2b2c35;
 }
 
 /* ---------- shell colours (html[data-shell]) ----------
