@@ -1,0 +1,202 @@
+.dialog {
+  width: min(460px, calc(100vw - 24px));
+  max-height: calc(var(--vh) - 24px);
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--paper-fg);
+  --fg: var(--paper-fg);
+  --fg-2: var(--paper-fg-2);
+  --field: var(--paper-2);
+  box-shadow: 10px 12px 0 rgb(20 8 34 / 0.35);
+}
+.dialog.wide {
+  width: min(620px, calc(100vw - 24px));
+}
+.dialog::backdrop {
+  background: rgb(33 20 48 / 0.6);
+}
+.dialog-body {
+  display: grid;
+  gap: 14px;
+  padding: 24px 26px 26px;
+}
+.dialog h2 {
+  padding-right: 40px;
+  font-size: 1.6rem;
+  font-weight: 700;
+  line-height: 1.12;
+}
+.dialog-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.dialog-close .ico {
+  width: 26px;
+  height: 26px;
+  stroke-width: 2.4;
+}
+.dialog > .dialog-body > .toolbar {
+  justify-content: flex-end;
+  margin-top: 6px;
+}
+.idea-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+.idea-row .chips {
+  gap: 4px;
+}
+.chip {
+  min-height: 44px;
+  padding: 0 10px;
+  border: 0;
+  background: none;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+/* two pets, one choice */
+.pet-compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+.pet-card {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+}
+.pet-card .mini-screen canvas {
+  width: 100%;
+}
+.pet-card-name {
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+.facts {
+  display: grid;
+}
+.facts div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+}
+.facts dt {
+  color: var(--fg-2);
+}
+.facts dd {
+  font-weight: 600;
+  text-align: right;
+}
+
+/* profile of a pet */
+.visit-sub {
+  margin-top: -10px;
+}
+.visit-top {
+  display: grid;
+  grid-template-columns: minmax(0, 250px) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.visit-top .mini-screen canvas {
+  width: 100%;
+}
+.visit-facts {
+  display: grid;
+  gap: 8px;
+}
+.friend-line {
+  display: grid;
+  gap: 5px;
+}
+.friend-line-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 10px;
+}
+.friend-line .progress {
+  --bar: #d23c5a;
+}
+.hearts {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.hearts-row {
+  display: flex;
+  gap: 3px;
+}
+.heart .ico {
+  display: block;
+  width: 20px;
+  height: 20px;
+  color: var(--fg-2);
+}
+.heart.on .ico {
+  color: #d23c5a;
+}
+.heart.on .ico path {
+  fill: currentColor;
+}
+.gift {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px 16px;
+  background: var(--paper-2);
+  --field: var(--paper);
+}
+.gift-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  align-items: end;
+  gap: 10px;
+}
+.gift-row .btn {
+  min-height: 44px;
+}
+.marry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.marry p {
+  flex: 1 1 200px;
+}
+.visit-msg:empty {
+  display: none;
+}
+@media (max-width: 540px) {
+  .dialog-body {
+    padding: 20px 18px;
+  }
+  .visit-top,
+  .gift-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .visit-top .mini-screen {
+    justify-self: center;
+  }
+  .pet-compare {
+    gap: 14px;
+  }
+}

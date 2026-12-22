@@ -1,0 +1,968 @@
+/* ---------- Laden: shelf boards, the goods stand on them, price tags hang from the edge ---------- */
+.shop-group {
+  margin-top: 8px;
+}
+[data-tab='laden'] {
+  --mark: #c9352c;
+  --btn: #c9352c;
+  --board-shade: color-mix(in srgb, var(--sheet) 80%, #6a2f10);
+  --btn-fg: #fff;
+  overflow-x: clip;
+}
+.shelves {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 24px;
+}
+.item {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding-bottom: 12px;
+}
+.item-art {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  align-self: stretch;
+  height: 118px;
+  margin: 0 0 -3px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+/* what stands there throws its shadow to the right, along the board */
+.item-art::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  bottom: -5px;
+  left: calc(50% - 26px);
+  width: 86px;
+  height: 7px;
+  background: var(--wood-edge);
+  clip-path: polygon(0 0, 84% 0, 100% 100%, 12% 100%);
+}
+.item-art.bg::after {
+  left: calc(50% - 58px);
+  width: 136px;
+}
+.item-art.try {
+  cursor: pointer;
+}
+/* the board runs from edge to edge: every piece reaches far past its column, the page cuts it */
+.plank {
+  align-self: stretch;
+  position: relative;
+  height: 26px;
+  margin-bottom: 20px;
+}
+.plank::before {
+  content: '';
+  position: absolute;
+  /* (behind all tags, also those of the pieces before it) */
+  z-index: -1;
+  inset: 0 0 -12px;
+  /* (the image reaches past the sheet without making it scroll) */
+  border-image: linear-gradient(var(--wood) 0 10px, var(--wood-lit) 10px 12px, var(--wood-edge) 12px 26px, var(--board-shade) 26px) 0 fill / 0 / 0 900px;
+}
+.tag {
+  position: absolute;
+  top: 9px;
+  left: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 11px 0 7px;
+  background: #fffdf6;
+  color: #33233a;
+  font-size: 1.1rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 2px 3px 0 rgb(50 20 10 / 0.3);
+}
+.tag .coin {
+  width: 18px;
+  height: 18px;
+}
+.tag.sold {
+  padding-left: 11px;
+  background: #2f7d4a;
+  color: #fff;
+  font-size: 0.98rem;
+}
+.item h3 {
+  font-size: 1.15rem;
+}
+.item-desc {
+  margin-top: 2px;
+  line-height: 1.3;
+}
+.food-fx {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  margin-top: 5px;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+.food-fx .warn {
+  color: #a3221a;
+}
+.food-fx .okay {
+  color: #1d5e33;
+}
+.item-state {
+  margin-top: 5px;
+  font-size: 0.95rem;
+  color: var(--fg-2);
+}
+.item-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: auto;
+  padding-top: 11px;
+}
+.is-trying h3 {
+  text-decoration: underline;
+  text-decoration-thickness: 3px;
+  text-underline-offset: 4px;
+}
+@media (prefers-color-scheme: dark) {
+  .food-fx .warn {
+    color: #ffb3a6;
+  }
+  .food-fx .okay {
+    color: #a4e0b0;
+  }
+  .tag {
+    background: #efe6d6;
+  }
+}
+@container panel (max-width: 460px) {
+  .shelves {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 18px;
+  }
+  .item-art {
+    height: 100px;
+  }
+  .segmented {
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    gap: 0;
+  }
+  .seg {
+    font-size: clamp(0.93rem, 4.4cqw, 1.08rem);
+  }
+}
+
+/* ---------- Schrank: a rail with hooks, posters inside the door, two boards ---------- */
+[data-tab='schrank'] {
+  overflow-x: clip;
+}
+[data-tab='schrank'] .group:first-child {
+  margin-top: 4px;
+}
+.rail {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 14px 8px;
+}
+.peg {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.peg-name {
+  position: relative;
+  margin-top: 8px;
+  padding: 3px 10px 4px;
+  font-weight: 600;
+  line-height: 1.15;
+}
+.peg[aria-pressed='true'] .peg-name {
+  background: var(--btn);
+  color: var(--btn-fg);
+}
+/* hats: wooden rail, a peg each */
+.rail.hat .peg::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 26px;
+  border-image: linear-gradient(var(--wood-lit) 0 3px, var(--wood) 3px 22px, var(--wood-edge) 22px) 0 fill / 0 / 0 900px;
+}
+.rail.hat .peg::after {
+  content: '';
+  position: absolute;
+  top: 7px;
+  left: calc(50% - 6px);
+  width: 12px;
+  height: 25px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #f6f1e6 0 7px, #b9ab9d 7px);
+  box-shadow: 4px 4px 0 var(--wood-edge);
+}
+.rail.hat .peg-art {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  height: 98px;
+  padding-top: 21px;
+}
+.rail.hat .peg-art canvas {
+  filter: drop-shadow(5px 5px 0 var(--shadow));
+}
+/* backgrounds: posters stuck to the door */
+.rail.bg {
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+}
+.rail.bg .peg {
+  align-items: flex-start;
+}
+.rail.bg .peg-art {
+  position: relative;
+  width: 128px;
+  height: 96px;
+  box-shadow: 5px 5px 0 var(--shadow);
+}
+.rail.bg .peg-art:empty {
+  box-shadow: inset 0 0 0 2px var(--line);
+}
+.rail.bg .peg-art:not(:empty)::before {
+  content: '';
+  position: absolute;
+  top: -7px;
+  left: 46px;
+  width: 36px;
+  height: 14px;
+  background: #fff2c4;
+  transform: rotate(-3deg);
+}
+.rail.bg .peg[aria-pressed='true'] .peg-art {
+  outline: 4px solid var(--btn);
+}
+/* stock and toys on a board */
+.stock {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  isolation: isolate;
+}
+.stock li {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: center;
+  justify-items: center;
+  align-items: baseline;
+  gap: 0 5px;
+  padding-bottom: 8px;
+}
+.stock-art {
+  grid-column: 1 / -1;
+  z-index: 1;
+  display: flex;
+  align-items: flex-end;
+  height: 48px;
+  margin-bottom: 19px;
+}
+.stock li::before {
+  content: '';
+  position: absolute;
+  top: 46px;
+  left: 0;
+  right: 0;
+  z-index: -1;
+  height: 14px;
+  border-image: linear-gradient(var(--wood) 0 6px, var(--wood-lit) 6px 8px, var(--wood-edge) 8px) 0 fill / 0 / 0 900px;
+}
+.stock-name {
+  font-weight: 600;
+}
+.stock-n {
+  font-weight: 700;
+}
+@container panel (max-width: 460px) {
+  .rail.bg {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rail {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* ---------- Lexikon: the sticker album ---------- */
+.album {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 26px 20px;
+  margin-top: 16px;
+}
+.slot-art {
+  position: relative;
+  display: grid;
+  place-items: end center;
+  height: 128px;
+  margin-bottom: 9px;
+  padding-bottom: 7px;
+  background: color-mix(in srgb, var(--sheet) 86%, #0f3a22);
+}
+/* found: the sticker covers its place, stuck on by hand */
+.slot-art canvas:not(.silhouette) {
+  filter: drop-shadow(2px 3px 0 var(--shadow));
+}
+.slot:nth-child(3n + 1) .slot-art canvas:not(.silhouette) {
+  transform: rotate(-3deg);
+}
+.slot:nth-child(4n + 3) .slot-art canvas:not(.silhouette) {
+  transform: rotate(2.5deg);
+}
+.slot-no {
+  position: absolute;
+  top: 5px;
+  left: 9px;
+  font-weight: 700;
+}
+.slot.unknown .slot-art {
+  background: none;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--sheet) 62%, #0f3a22);
+}
+.slot canvas.silhouette {
+  opacity: 0.2;
+}
+.slot-name {
+  display: block;
+  font-size: 1.15rem;
+  line-height: 1.15;
+}
+.slot-stage {
+  font-weight: 600;
+}
+.slot p {
+  margin-top: 3px;
+  line-height: 1.28;
+  color: var(--fg-2);
+  overflow-wrap: anywhere;
+}
+@media (prefers-color-scheme: dark) {
+  .slot-art {
+    background: color-mix(in srgb, var(--sheet) 82%, #cfe8c8);
+  }
+  .slot.unknown .slot-art {
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--sheet) 65%, #cfe8c8);
+  }
+  .slot canvas.silhouette {
+    filter: invert(1);
+    opacity: 0.16;
+  }
+}
+@container panel (max-width: 460px) {
+  .album {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 22px 16px;
+  }
+}
+
+/* ---------- Erfolge: patches sewn onto denim ---------- */
+.panel[data-view='erfolge'] .count {
+  padding-bottom: 14px;
+  border-bottom: 2px dashed #e2a24c;
+}
+.achievements {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 26px 18px;
+  margin-top: 24px;
+}
+.ach {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+.patch {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 116px;
+  height: 120px;
+  margin-bottom: 8px;
+}
+.patch svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.patch canvas {
+  position: relative;
+  margin-top: -4px;
+}
+.patch-shadow {
+  fill: rgb(10 14 44 / 0.45);
+}
+/* not earned yet: the motif is only a shape on the cloth */
+.patch.open canvas {
+  filter: brightness(0);
+  opacity: 0.22;
+}
+.patch-seam {
+  fill: none;
+  stroke: rgb(255 255 255 / 0.65);
+  stroke-width: 1.4;
+  stroke-dasharray: 3.4 2.6;
+}
+.patch-open {
+  fill: rgb(10 14 44 / 0.18);
+  stroke: #9db0dc;
+  stroke-width: 1.8;
+  stroke-dasharray: 5 4;
+}
+.ach-body {
+  align-self: stretch;
+}
+.ach strong {
+  font-size: 1.08rem;
+  line-height: 1.15;
+}
+.ach p {
+  margin-top: 2px;
+  line-height: 1.25;
+  color: var(--fg-2);
+}
+.ach-reward {
+  margin-top: 4px;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: #ffd968;
+}
+.ach .progress {
+  --bar: #ffd968;
+  width: 100px;
+  height: 7px;
+  margin: 7px auto 2px;
+}
+.stats {
+  columns: 2;
+  column-gap: 36px;
+}
+.stats div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+  break-inside: avoid;
+}
+.stats dd {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+@container panel (max-width: 460px) {
+  .achievements {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .stats {
+    columns: 1;
+  }
+}
+
+/* ---------- Tagebuch: a ruled page, times in the margin ---------- */
+.panel[data-view='tagebuch'] {
+  --rule-h: 32px;
+  --margin: 104px;
+  --rule: #b9d3ec;
+  --margin-line: #ec8f8c;
+}
+@media (prefers-color-scheme: light) {
+  .panel[data-view='tagebuch'] {
+    --fg: #262a63;
+    --fg-2: #565a86;
+  }
+}
+@media (prefers-color-scheme: dark) {
+  .panel[data-view='tagebuch'] {
+    --rule: #43455f;
+    --margin-line: #8a4a5a;
+  }
+}
+[data-tab='tagebuch'] {
+  padding-top: 0;
+  line-height: var(--rule-h);
+}
+.timeline {
+  margin: 0 -28px;
+  padding: 0 28px;
+  background: repeating-linear-gradient(transparent 0 calc(var(--rule-h) - 1px), var(--rule) calc(var(--rule-h) - 1px) var(--rule-h));
+}
+/* the red line runs down the whole page */
+[data-tab='tagebuch']::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--margin);
+  width: 2px;
+  background: var(--margin-line);
+}
+.tl-day {
+  padding-left: calc(var(--margin) - 28px + 16px);
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+.tl-day:not(:first-child) {
+  margin-top: var(--rule-h);
+}
+.tl-item {
+  display: grid;
+  grid-template-columns: calc(var(--margin) - 28px) minmax(0, 1fr);
+  font-size: 1.08rem;
+}
+.tl-item p {
+  padding-left: 16px;
+}
+.tl-item time {
+  color: var(--fg-2);
+  font-variant-numeric: tabular-nums;
+}
+.diary-parents {
+  padding-left: calc(var(--margin) - 28px + 16px);
+  font-weight: 600;
+}
+[data-tab='tagebuch'] .group:last-child {
+  padding-left: calc(var(--margin) - 28px + 16px);
+  line-height: 1.35;
+}
+/* photos stuck in with corners */
+.ancestors {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 24px;
+}
+.ancestor {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 16px;
+  align-items: center;
+}
+.ancestor strong {
+  font-size: 1.2rem;
+}
+.photo {
+  position: relative;
+  display: grid;
+  place-items: end center;
+  width: 112px;
+  height: 112px;
+  border: 6px solid #fff;
+  background: linear-gradient(#a9d9ee 0 74%, #7cc48a 74%);
+  box-shadow: 3px 4px 0 var(--shadow);
+  transform: rotate(-2deg);
+}
+.ancestor:nth-child(even) .photo {
+  background: linear-gradient(#f9d27a 0 74%, #d99a5b 74%);
+  transform: rotate(1.5deg);
+}
+.photo canvas {
+  margin-bottom: 9px;
+}
+@container panel (max-width: 460px) {
+  .timeline {
+    margin: 0 -16px;
+    padding: 0 16px;
+  }
+}
+@media (max-width: 899px) {
+  .panel[data-view='tagebuch'] {
+    --margin: 72px;
+  }
+  .tl-item {
+    grid-template-columns: calc(var(--margin) - 16px) minmax(0, 1fr);
+  }
+  .tl-item p {
+    padding-left: 12px;
+  }
+  .tl-day,
+  .diary-parents,
+  [data-tab='tagebuch'] .group:last-child {
+    padding-left: calc(var(--margin) - 16px + 12px);
+  }
+}
+
+/* ---------- Optionen: plain ---------- */
+.opt-group {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  gap: 10px 24px;
+  padding: 22px 0;
+}
+.opt-group + .opt-group {
+  border-top: 1px solid var(--line);
+}
+.opt-group:first-child {
+  padding-top: 8px;
+}
+.opt-body {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+.opt-body .field-row {
+  width: 100%;
+  max-width: 420px;
+}
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  justify-self: stretch;
+}
+.swatch {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 8px 0 6px;
+  border: 0;
+  background: none;
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+/* a small egg in the shell colour */
+.swatch-dot {
+  width: 34px;
+  height: 42px;
+  border-radius: 50% 50% 50% 50% / 60% 60% 42% 42%;
+  background: var(--sh);
+  box-shadow:
+    inset -5px -4px 0 var(--sh-shade),
+    inset 2px 2px 0 var(--sh-light),
+    2px 3px 0 var(--shadow);
+}
+.swatch[aria-checked='true'] {
+  font-weight: 700;
+  box-shadow: inset 0 -4px 0 var(--fg);
+}
+.check {
+  justify-self: stretch;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.check + .check {
+  padding-top: 8px;
+}
+.check-text {
+  display: grid;
+  max-width: 52ch;
+}
+.check-label {
+  font-weight: 600;
+}
+/* the input is the full touch area; track and knob are drawn inside it */
+.switch {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 54px;
+  height: 44px;
+  margin: 0;
+  cursor: pointer;
+}
+.switch::before {
+  content: '';
+  position: absolute;
+  inset: 8px 1px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--fg) 45%, transparent);
+}
+.switch::after {
+  content: '';
+  position: absolute;
+  top: 11px;
+  left: 4px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.12s;
+}
+.switch:checked::before {
+  background: #2f7d4a;
+}
+.switch:checked::after {
+  transform: translateX(24px);
+}
+@container panel (max-width: 540px) {
+  .opt-group {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .swatches {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* ---------- So geht's: the fold-out leaflet ---------- */
+.help-lead {
+  max-width: 60ch;
+}
+.help-toc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 18px;
+  margin: 6px 0 18px;
+}
+.toc-link {
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+:is([data-layout='phone'], [data-layout='land']) .toc-link {
+  min-height: 44px;
+}
+.leaflet {
+  --fg: var(--paper-fg);
+  --fg-2: var(--paper-fg-2);
+  color: var(--fg);
+  box-shadow: 6px 6px 0 var(--shadow);
+}
+/* one panel of the leaflet per topic; folded, so every other one lies in the shade */
+.help-sec {
+  display: grid;
+  gap: 10px;
+  padding: 22px 26px 26px;
+  background: var(--paper);
+}
+.help-sec:nth-child(even) {
+  background: var(--paper-2);
+}
+.help-sec h3 {
+  font-size: 1.35rem;
+  scroll-margin-top: 78px;
+}
+.help-list {
+  display: grid;
+  gap: 7px;
+  max-width: 66ch;
+}
+.howto {
+  display: grid;
+  gap: 8px;
+}
+.howto li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.howto-key {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--key);
+  color: var(--key-ink);
+  font-weight: 700;
+  box-shadow:
+    inset 2px 2px 0 var(--key-light),
+    inset -3px -3px 0 var(--key-shade),
+    0 3px 0 var(--key-side);
+}
+.help-icons {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 24px;
+}
+.help-icons li {
+  display: flex;
+  gap: 12px;
+}
+.help-icons strong,
+.help-icons .small {
+  display: block;
+}
+.help-ico .ico {
+  width: 30px;
+  height: 30px;
+  stroke-width: 2.1;
+}
+.help-times,
+.help-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 28px;
+}
+.help-times li,
+.help-steps li {
+  display: grid;
+  padding-top: 7px;
+  border-top: 4px solid var(--key-shade);
+}
+@container panel (max-width: 460px) {
+  .help-icons {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .leaflet {
+    margin: 0 -16px;
+    box-shadow: none;
+  }
+  .help-sec {
+    padding: 20px 16px 24px;
+  }
+}
+
+/* ---------- Mehr (phones): the pet on a stack of books, in front of the room ---------- */
+.panel[data-view='mehr'] {
+  --sheet: transparent;
+}
+[data-view='mehr'] .view-head {
+  color: var(--room-fg, var(--ink));
+  background: none;
+}
+[data-view='mehr'] .panel-body {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 6px 0 0;
+}
+.more-card {
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+  padding: 0 26px;
+}
+.more-card-art {
+  position: relative;
+  z-index: 1;
+  margin-bottom: -5px;
+}
+.more-card-text {
+  align-self: center;
+  display: grid;
+  max-width: 13rem;
+  padding: 10px 14px 12px;
+  background: #fffdf6;
+  color: #33233a;
+  box-shadow: 4px 4px 0 var(--shadow);
+}
+.more-card-name {
+  font-size: 1.3rem;
+  line-height: 1.15;
+}
+.spine {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 56px;
+  padding: 0 30px 2px 24px;
+  background: var(--tab);
+  color: var(--fg);
+  text-decoration: none;
+  /* light on the upper edge, the lower edge in the shade */
+  box-shadow:
+    inset 0 3px 0 rgb(255 255 255 / 0.35),
+    inset 0 -5px 0 rgb(40 10 40 / 0.2);
+}
+.spine-name {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+.spine-lead {
+  font-size: 0.95rem;
+  text-align: right;
+}
+.spines li:nth-child(1) {
+  margin: 0 22px 0 14px;
+}
+.spines li:nth-child(2) {
+  margin: 0 8px 0 24px;
+}
+.spines li:nth-child(3) {
+  margin: 0 30px 0 6px;
+}
+.spines li:nth-child(4) {
+  margin: 0 14px 0 18px;
+}
+.spines li:nth-child(5) {
+  margin: 0 24px 0 10px;
+}
+.spines li:nth-child(6) {
+  margin: 0 6px 0 16px;
+}
+.s-lexikon {
+  --tab: var(--c-lexikon);
+}
+.s-erfolge {
+  --tab: var(--c-erfolge);
+  color: #fff;
+}
+.s-tagebuch {
+  --tab: var(--c-tagebuch);
+}
+.s-rangliste {
+  --tab: var(--c-rangliste);
+}
+.s-hilfe {
+  --tab: var(--c-hilfe);
+}
+.s-optionen {
+  --tab: var(--c-optionen);
+}
+.spine:focus-visible {
+  outline-offset: -5px;
+}
+[data-view='mehr'] .note {
+  order: -1;
+  margin: 0 16px 14px;
+}
+
+/* ---------- landscape: how to play, next to the device ---------- */
+.panel[data-view='geraet'] {
+  --sheet: var(--paper);
+  --fg: var(--paper-fg);
+  --fg-2: var(--paper-fg-2);
+}
+.panel[data-view='geraet'] .view-head {
+  display: none;
+}
+.panel[data-view='geraet'] .panel-body {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 12px;
+  padding-top: 16px;
+}

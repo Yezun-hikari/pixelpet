@@ -6,18 +6,18 @@
  */
 import type { Device } from './device.ts';
 import { closeDialogs, h } from './dom.ts';
-import { icon, type IconName } from './icons.ts';
+import { thing } from './icons.ts';
 import { MORE, TABS, type Panel, type Tab, type View } from './panel.ts';
 
 export type Route = '' | Tab | 'mehr';
 type Layout = 'wide' | 'phone' | 'land';
 
-/** Same breakpoints as in style.css ([data-layout]). */
+/** Sets html[data-layout], which the styles build on. */
 const WIDE = '(min-width: 900px) and (min-height: 600px)';
 const LAND = '(orientation: landscape) and (max-height: 560px)';
 
 const ROUTES = new Set<string>(['mehr', ...TABS.map(([id]) => id)]);
-const BAR: { route: Route; label: string; icon: IconName }[] = [
+const BAR: { route: Route; label: string; icon: 'geraet' | 'laden' | 'schrank' | 'freunde' | 'mehr' }[] = [
   { route: '', label: 'Gerät', icon: 'geraet' },
   { route: 'laden', label: 'Laden', icon: 'laden' },
   { route: 'schrank', label: 'Schrank', icon: 'schrank' },
@@ -69,7 +69,7 @@ export class Nav {
       const a = h(
         'a',
         { class: 'tabbar-item', href: b.route ? `#${b.route}` : '#geraet', 'data-route': b.route || 'geraet' },
-        h('span', { class: 'tabbar-ico' }, icon(b.icon)),
+        h('span', { class: 'tabbar-ico' }, thing(b.icon)),
         h('span', { class: 'tabbar-label', text: b.label }),
       );
       if (b.route === 'freunde') a.append(this.badge);

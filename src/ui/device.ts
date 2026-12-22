@@ -3,10 +3,9 @@
  * A = next (icon / menu entry), B = OK, C = back. Icons and menu rows can also be clicked / tapped directly.
  * Keyboard: ←/→ or 1/2/3 = A/B/C, Enter = B, Escape/Backspace = C.
  */
-import { H, Lcd, spriteCanvas, W } from '../art/lcd.ts';
+import { H, Lcd, W } from '../art/lcd.ts';
 import { drawClock, drawMenu, drawStatus, lcdText, menuRowAt, STATUS_PAGES, type MenuEntry } from '../art/screens.ts';
 import { drawVisit, ANIM_MS, drawBackground, drawPetAt, drawRoom, GROUND, newSceneState, petBounds, petSize, type Anim, type AnimKind, type Look, type PetMood } from '../art/scene.ts';
-import { FOOD, TOY } from '../art/sprites.ts';
 import { DIRTY_POOP, HUNGRY, ITEM, ITEMS, STAGE_MIN } from '../game/rules.ts';
 import { calling, nextNeed, whimText } from '../game/info.ts';
 import { hatched } from '../game/sim.ts';
@@ -16,7 +15,7 @@ import { h } from './dom.ts';
 import { icon } from './icons.ts';
 import { MessageLine, type LineState } from './msgline.ts';
 import { haptic, sfx } from './sound.ts';
-import { BEZEL, EGG_PATH, ICONS_BOTTOM, ICONS_TOP, KEY_HIT, KEYS, LCD, place, SEAM_PATH, VIEW, WORDMARK } from './shell-geometry.ts';
+import { BEZEL, type Box, EGG_PATH, ICONS_BOTTOM, ICONS_TOP, KEY_HIT, KEYS, LCD, place, SEAM_PATH, VIEW, WORDMARK } from './shell-geometry.ts';
 
 export interface DeviceHost {
   game(): Game;
@@ -746,7 +745,7 @@ function miniLoop(t: number): void {
 /** A small, animated LCD of another pet (visits, friends list). */
 export function miniLcd(look: Look, scale = 4, mood: PetMood = {}): { el: HTMLElement; stop: () => void } {
   const canvas = h('canvas', { class: 'lcd mini', role: 'img', 'aria-label': 'Haustier' });
-  const el = h('div', { class: 'mini-screen' }, canvas, h('div', { class: 'glass', 'aria-hidden': 'true' }));
+  const el = h('div', { class: 'mini-screen' }, canvas);
   const lcd = new Lcd(canvas, scale);
   const st = newSceneState();
   const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -769,7 +768,7 @@ export function miniLcd(look: Look, scale = 4, mood: PetMood = {}): { el: HTMLEl
  */
 export function closeUp(getLook: () => Look, targetH = 96): { el: HTMLElement; canvas: HTMLCanvasElement; refresh: () => void } {
   const canvas = h('canvas', { class: 'lcd mini', role: 'img', 'aria-label': 'Dein Haustier' });
-  const el = h('div', { class: 'mini-screen live closeup' }, canvas, h('div', { class: 'glass', 'aria-hidden': 'true' }));
+  const el = h('div', { class: 'mini-screen live closeup' }, canvas);
   const full = new Lcd(document.createElement('canvas'), 1);
   const mask = new Lcd(document.createElement('canvas'), 1);
   let out: Lcd | null = null;
@@ -844,11 +843,6 @@ function cropRows(look: Look): number {
   return rows;
 }
 
-export function itemIcon(id: string, scale = 4): HTMLCanvasElement | null {
-  const s = FOOD[id] ?? TOY[id];
-  return s ? spriteCanvas(s, scale) : null;
-}
-
 const NS = 'http://www.w3.org/2000/svg';
 function svgEl(tag: string, attrs: Record<string, string | number>, ...kids: SVGElement[]): SVGElement {
   const e = document.createElementNS(NS, tag);
@@ -857,31 +851,54 @@ function svgEl(tag: string, attrs: Record<string, string | number>, ...kids: SVG
   return e;
 }
 
-/** The molded shell: matte egg with a seam, key ring, recessed LCD bezel and key wells. */
+/**
+ * The shell, flat-shaded with the room's light (upper left): side wall, face, light edge, shadow plane; the
+ * two-coloured plate with the LCD, the key wells, and the ball chain it hangs from. Its shadow lies on the wall
+ * behind it. Colours: src/styles/device.css.
+ */
 function shellSvg(): SVGElement {
-  const stop = (o: number, cls: string) => svgEl('stop', { offset: o, class: cls });
-  const defs = svgEl(
-    'defs',
-    {},
-    svgEl('radialGradient', { id: 'pp-body', cx: 0.4, cy: 0.32, r: 0.78 }, stop(0, 'st-hi'), stop(0.55, 'st-a'), stop(1, 'st-b')),
-    svgEl('radialGradient', { id: 'pp-rim', cx: 0.5, cy: 0.5, r: 0.56 }, stop(0.78, 'st-rim0'), stop(1, 'st-rim1')),
-    svgEl('linearGradient', { id: 'pp-bezel', x1: 0, y1: 0, x2: 0, y2: 1 }, stop(0, 'st-bz0'), stop(1, 'st-bz1')),
-  );
-  const ks = (['a', 'b', 'c'] as const).map((k) => svgEl('circle', { cx: KEYS[k].cx, cy: KEYS[k].cy + 0.6, r: KEYS[k].r + 1.3, class: 'key-well' }));
+  const path = (d: string, cls: string, extra: Record<string, string | number> = {}) => svgEl('path', { d, class: cls, ...extra });
+  const box = (b: Box, grow: number, rx: number, cls: string, extra: Record<string, string | number> = {}) =>
+    svgEl('rect', { x: b.x - grow, y: b.y - grow, width: b.w + 2 * grow, height: b.h + 2 * grow, rx, class: cls, ...extra });
+  const clip = (id: string, ...kids: SVGElement[]) => svgEl('clipPath', { id }, ...kids);
+  // everything but the shifted outline: clipped to the outline this leaves a clean shadow plane on one side
+  const around = 'M-60 -60H160V200H-60Z';
+  const chain = (cls: string) => svgEl('line', { x1: 50, y1: -5.5, x2: 50, y2: -400, class: cls });
+  const ks = (['a', 'b', 'c'] as const).flatMap((k) => {
+    const { cx, cy, r } = KEYS[k];
+    return [svgEl('circle', { cx: cx + 0.5, cy: cy + 1.3, r: r + 1.5, class: 'well-light' }), svgEl('circle', { cx, cy: cy + 0.7, r: r + 1.5, class: 'well' })];
+  });
   return svgEl(
     'svg',
     { class: 'shell-svg', viewBox: `${VIEW.x} ${VIEW.y} ${VIEW.w} ${VIEW.h}`, 'aria-hidden': 'true', focusable: 'false' },
-    defs,
-    // key ring lug and ring
-    svgEl('rect', { x: 43, y: 2.5, width: 14, height: 10, rx: 4, class: 'lug' }),
-    svgEl('rect', { x: 47, y: 4.5, width: 6, height: 3, rx: 1.5, class: 'lug-hole' }),
-    svgEl('circle', { cx: 50, cy: 1.2, r: 5.4, class: 'ring' }),
-    svgEl('path', { d: EGG_PATH, class: 'egg-body', id: 'pp-egg' }),
-    svgEl('path', { d: EGG_PATH, class: 'egg-rim' }),
-    svgEl('path', { d: SEAM_PATH, class: 'egg-seam' }),
-    svgEl('rect', { x: BEZEL.x - 1.2, y: BEZEL.y - 1.2, width: BEZEL.w + 2.4, height: BEZEL.h + 2.4, rx: 6.6, class: 'bezel-lip' }),
-    svgEl('rect', { x: BEZEL.x, y: BEZEL.y, width: BEZEL.w, height: BEZEL.h, rx: 5.4, class: 'bezel' }),
-    svgEl('rect', { x: LCD.x - 0.6, y: LCD.y - 0.6, width: LCD.w + 1.2, height: LCD.h + 1.2, rx: 1.6, class: 'lcd-well' }),
+    svgEl('defs', {}, clip('pp-egg', svgEl('path', { d: EGG_PATH })), clip('pp-plate', box(BEZEL, 2, 8, ''))),
+    // on the wall
+    svgEl('g', { class: 'wall-shadow', transform: 'translate(7 8)' }, chain('chain'), svgEl('circle', { cx: 50, cy: 0, r: 5, class: 'ring' }), path(EGG_PATH, 'cast')),
+    // chain, ring, lug
+    chain('chain'),
+    chain('chain-shine'),
+    svgEl('circle', { cx: 50, cy: 0, r: 5, class: 'ring' }),
+    path('M46.2 -3.2A5 5 0 0 1 51.5 -4.8', 'ring-shine'),
+    path('M43 12V6.5A4 4 0 0 1 47 2.500H53A4 4 0 0 1 57 6.500V12Z', 'side'),
+    path('M43 12V6.5A4 4 0 0 1 47 2.500H52A4 4 0 0 1 55.600 6.500V12Z', 'face'),
+    svgEl('circle', { cx: 50, cy: 0, r: 5, class: 'ring', 'stroke-dasharray': '9 40', 'stroke-dashoffset': -3.4 }),
+    // body
+    path(EGG_PATH, 'side', { transform: 'translate(.7 1.900)' }),
+    path(EGG_PATH, 'face'),
+    svgEl(
+      'g',
+      { 'clip-path': 'url(#pp-egg)' },
+      path(`${around}${EGG_PATH}`, 'shade', { transform: 'translate(-5.500 -4.500)', 'fill-rule': 'evenodd' }),
+      path(`${around}${EGG_PATH}`, 'edge-light', { transform: 'translate(1.100 1.300)', 'fill-rule': 'evenodd' }),
+    ),
+    path(SEAM_PATH, 'seam'),
+    // plate and LCD
+    box(BEZEL, 2, 8, 'plate-side', { transform: 'translate(.5 1.100)' }),
+    box(BEZEL, 2, 8, 'plate'),
+    svgEl('g', { 'clip-path': 'url(#pp-plate)' }, path(`M${BEZEL.x + BEZEL.w - 6} 20H120V120H${BEZEL.x + 34}Z`, 'plate-shade')),
+    box(BEZEL, 0, 5, 'bezel'),
+    path(`M${LCD.x - 1.2} ${LCD.y + LCD.h + 1.2}V${LCD.y - 1.2}H${LCD.x + LCD.w + 1.2}L${LCD.x + LCD.w} ${LCD.y}H${LCD.x}V${LCD.y + LCD.h}Z`, 'bezel-dark'),
+    path(`M${LCD.x - 1.2} ${LCD.y + LCD.h + 1.2}H${LCD.x + LCD.w + 1.2}V${LCD.y - 1.2}L${LCD.x + LCD.w} ${LCD.y}V${LCD.y + LCD.h}H${LCD.x}Z`, 'bezel-light'),
     ...ks,
   );
 }
