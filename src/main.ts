@@ -2,6 +2,7 @@ import './style.css';
 import { App } from './app.ts';
 import * as A from './game/actions.ts';
 import { goneText } from './game/info.ts';
+import { hatched } from './game/sim.ts';
 import { accountUrl, chipLabel, getClient, loginUrl, safeConfigured } from './online/account.ts';
 import { supabaseTransport } from './online/live.ts';
 import { h, setFocusFallback, setMessageSink } from './ui/dom.ts';
@@ -9,7 +10,8 @@ import { coinMark, icon } from './ui/icons.ts';
 import type { LineState } from './ui/msgline.ts';
 import { Nav } from './ui/nav.ts';
 import { Panel } from './ui/panel.ts';
-import { room, shelfThings } from './ui/scene.ts';
+import { lampSwitch, room, shelfThings } from './ui/scene.ts';
+import { roomLights, wakeRoom } from './ui/scene/life.ts';
 import { initShell } from './ui/shell.ts';
 import { initTime } from './ui/time.ts';
 import { Visits } from './ui/visit.ts';
@@ -28,6 +30,8 @@ setMessageSink((msg, ico, error) => line.post(msg, error ? 'error' : 'event', ic
 const brand = document.querySelector<HTMLAnchorElement>('.topbar .brand')!;
 brand.replaceChildren(h('span', { class: 'brand-name', text: 'Pixelpet' }));
 brand.after(shelfThings());
+document.querySelector('.topbar')!.after(lampSwitch());
+wakeRoom(() => app.device.playing);
 const coinCount = h('span', { class: 'n' });
 const coins = h('span', { class: 'coins', role: 'status', 'aria-label': 'Münzen' }, coinMark(), coinCount);
 const chipText = h('span', { class: 'chip-text' });
@@ -114,8 +118,12 @@ function renderHeader(): void {
 }
 
 app.onChange(() => renderHeader());
+// the pet's light switch is the room's, too (an egg, a farewell and the daycare are never dark)
+const petLight = () => roomLights(app.g.pet.lightsOn || app.g.daycare || !hatched(app.g.pet));
+app.onChange(petLight);
 app.start();
 renderHeader();
+petLight();
 
 if (import.meta.env.DEV) (window as unknown as { __pixelpet: unknown }).__pixelpet = { app, panel, nav, visits };
 

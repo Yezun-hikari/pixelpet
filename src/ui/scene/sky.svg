@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-640 58 486 366" class="view-layer">
+  <path class="sky" d="M-640 58H-154V424H-640z"/>
+  <path class="sky-low" d="M-640 250H-154V424H-640z"/>
+  <g class="night-only">
+    <path class="moon" d="M-212 92a30 30 0 1 0 25 43a25 25 0 0 1-25-43z"/>
+    <path class="star" d="M-262 88h4v4h-4z"/><path class="star" d="M-286 150h5v5h-5z"/><path class="star" d="M-190 196h4v4h-4z"/><path class="star" d="M-244 214h4v4h-4z"/><path class="star" d="M-318 104h4v4h-4z"/><path class="star" d="M-390 180h5v5h-5z"/><path class="star" d="M-440 90h5v5h-5z"/><path class="star" d="M-520 150h4v4h-4z"/><path class="star" d="M-590 96h5v5h-5z"/><path class="star" d="M-470 220h4v4h-4z"/>
+  </g>
+</svg>

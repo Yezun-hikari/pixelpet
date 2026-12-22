@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1400 0 2800 1600" class="room-layer front">
+  <!-- frame -->
+  <path class="frame" d="M-660 40H-142V436H-660zM-644 54V236H-408V54zM-394 54V236H-158V54zM-644 250V422H-408V250zM-394 250V422H-158V250z" fill-rule="evenodd"/>
+  <path class="frame-shade" d="M-644 54H-408V60H-638V236H-644zM-394 54H-158V60H-388V236H-394zM-644 250H-408V256H-638V422H-644zM-394 250H-158V256H-388V422H-394z"/>
+  <path class="cast" d="M-676 452H-118L-106 470H-664z"/>
+  <path class="frame" d="M-680 434H-124V444H-680z"/>
+  <path class="frame-shade" d="M-680 444H-124V454H-680z"/>
+  <!-- cactus on the sill -->
+  <g data-thing="cactus">
+    <path class="leaf" d="M-262 392v-52c0-24 34-24 34 0v52z"/>
+    <path class="leaf-shade" d="M-240 392v-68c8 3 12 8 12 16v52z"/>
+    <path class="leaf" d="M-262 372h-8c-14 0-18-8-18-18v-12c0-10 14-10 14 0v10c0 4 2 5 6 5h6zM-228 360h6c5 0 6-2 6-6v-14c0-9 13-9 13 0v18c0 10-6 17-17 17h-8z"/>
+    <path class="bloom" d="M-253 320c-5-9 1-14 8-9c7-5 13 0 8 9z"/>
+    <path class="pot" d="M-272 390h54l-7 44h-40z"/>
+    <path class="pot-shade" d="M-236 390h18l-7 44h-15zM-272 390h54v9h-54z"/>
+  </g>
+  <!-- curtain, far left -->
+  <g class="curtain">
+    <path class="cloth" d="M-740 24H-560C-566 180-590 330-640 470H-740z"/>
+    <path class="cloth-shade" d="M-700 24h34c-2 160-14 310-34 446h-26c18-150 26-300 26-446zM-624 24h30c-6 150-28 300-68 446h-22c36-150 56-300 60-446z"/>
+  </g>
+  <path class="rail" d="M-760 22H-120V30H-760z"/>
+
+  <!-- night: the room is dark except where the clip-on lamp shines (.cone: the lamp is off, dark there too) -->
+  <g class="night-only">
+    <path class="dark" fill-rule="evenodd" d="M-4000-100H4000V1600H-4000zM-92 96 960 1600H-420z"/>
+    <path class="dark" fill-rule="evenodd" d="M-4000-100H4000V1600H-4000zM-92 96 640 1600H-220z"/>
+    <path class="cone" d="M-92 96 960 1600H-420z"/>
+    <path class="cone" d="M-92 96 640 1600H-220z"/>
+  </g>
+  <path class="glow" d="M-92 96 960 1600H-420z"/>
+
+  <!-- clip-on lamp -->
+  <g>
+    <g class="cast" transform="translate(26 22)">
+      <path d="M-142 4c4 26 6 34 22 44l5-6c-13-9-16-18-20-39z"/>
+      <path transform="translate(-124 48) rotate(-38)" d="M-12-16h24l5 14c18 8 25 21 26 38h2v7h-12c-6 11-18 15-33 15s-27-4-33-15h-12v-7h2c1-17 8-30 26-38z"/>
+    </g>
+    <path class="lamp-arm" d="M-142 8c4 26 6 34 22 44"/>
+    <path class="lamp-clamp" d="M-156-6h28v22h-28z"/>
+    <path class="lamp-clamp-shade" d="M-136-6h8v22h-8z"/>
+    <g class="lamp-head"><g transform="translate(-124 48) rotate(-38)">
+        <path class="lamp-shade" d="M-12-16h24l5 14c18 8 26 24 26 42h-86c0-18 8-34 26-42z"/>
+        <path class="lamp-dark" d="M4-16h8l5 14c18 8 26 24 26 42H20C20 20 14 4 4-2z"/>
+        <path class="lamp-lit" d="M-33 40h66c-6 13-18 18-33 18s-27-5-33-18z"/>
+        <path class="lamp-rim" d="M-45 36h90v7h-90z"/>
+    </g></g>
+  </g>
+</svg>
