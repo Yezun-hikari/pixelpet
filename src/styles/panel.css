@@ -313,6 +313,10 @@
   overflow-x: clip;
 }
 /* the old sheet while sections change next to the device (panel.ts, leaveBehind) */
+/* (meanwhile the new paper is only where its head and body are: "Mehr" lets the room show through) */
+:is([data-layout='phone'], [data-layout='land']) .panel:has(+ .sheet-ghost) {
+  background: none;
+}
 .sheet-ghost {
   position: fixed;
   z-index: 1;

@@ -73,8 +73,9 @@ export class Swing {
   }
 
   private readonly step = (now: number): void => {
-    // (the light changes: see holdStill in change.ts)
+    // while day and night meet at the edge of the lamp's circle the device waits: half of it is a picture there
     if (document.documentElement.dataset.change === 'lamp') {
+      this.shakeAt += now - this.last;
       this.last = now;
       this.raf = requestAnimationFrame(this.step);
       return;

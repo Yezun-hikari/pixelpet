@@ -44,6 +44,8 @@
 
 :root {
   color-scheme: light;
+  /* the browser's blue flash on every tapped thing would also be in the picture of the old state (change.ts); each thing has its own :active */
+  -webkit-tap-highlight-color: transparent;
   /* motion: things in this room have a little weight – quick start, soft stop, small overshoot */
   --t-press: 90ms;
   --t-quick: 160ms;

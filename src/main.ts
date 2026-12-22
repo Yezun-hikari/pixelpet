@@ -19,7 +19,7 @@ import { Visits } from './ui/visit.ts';
 
 initShell();
 // (asked later, when the lamp is tapped)
-initTime(() => app.device.playing || !!app.device.overlaid?.dueling);
+initTime();
 // everything is measured and painted for the first time in its own letters; a slow network does not hold it up for long
 const FONTS = ['400 1em Signika', '600 1em Signika', '700 1em Signika', "1em 'Dela Gothic One'"];
 await Promise.race([Promise.all(FONTS.map((f) => document.fonts.load(f))).catch(() => undefined), new Promise((r) => setTimeout(r, 1200))]);
@@ -107,7 +107,7 @@ onMoment((m, i) => {
 
 function renderHeader(): void {
   const g = app.g;
-  if (g.coins !== coinsGoal) {
+  if (g.coins !== coinsGoal && app.device.told(renderHeader)) {
     countTo(g.coins, g.coins > coinsGoal && Date.now() - coinsFlying < 200 ? COIN_FLIGHT : 0);
     coinsGoal = g.coins;
     coins.title = `${g.coins} Münzen`;

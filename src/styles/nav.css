@@ -304,12 +304,12 @@
   .msgline {
     view-transition-name: msgline;
   }
-  .fete {
-    view-transition-name: fete;
-  }
 }
-/* (a running game goes on: its screen does not depend on the time of day) */
-:root[data-change='lamp'][data-game] .screen-lcd {
+:root:is([data-change='next'], [data-change='prev'], [data-change='lamp']) .fete {
+  view-transition-name: fete;
+}
+/* (the pet and a running game go on: the LCD does not depend on the time of day) */
+:root[data-change='lamp'] .screen-lcd {
   view-transition-name: lcd;
 }
 ::view-transition-old(lcd),
@@ -357,7 +357,7 @@
 /* day or night spreads from the lamp (time.ts) */
 :root[data-change='lamp']::view-transition-new(root) {
   /* (starts fast: the first picture shows it already) */
-  animation: lamp-light 0.5s cubic-bezier(0.25, 0.2, 0.4, 1) both;
+  animation: lamp-light 0.45s cubic-bezier(0.25, 0.2, 0.4, 1) both;
 }
 @keyframes lamp-light {
   from {

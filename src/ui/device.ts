@@ -347,8 +347,22 @@ export class Device {
   }
 
   private get secret(): boolean {
+    return this.untilReveal > 0;
+  }
+  private get untilReveal(): number {
     const a = this.anim;
-    return a !== null && clock() - a.start < (REVEAL[a.kind] ?? 0);
+    return a ? (REVEAL[a.kind] ?? 0) - (clock() - a.start) : 0;
+  }
+
+  /**
+   * Whatever would tell the end of a big scene (its coins, a number at "Mehr") waits for it. True if nothing has to wait;
+   * else `run` is called when the scene has shown who it is (which starts later if a game has to end first).
+   */
+  told(run: () => void): boolean {
+    const ms = this.untilReveal;
+    if (ms <= 0) return true;
+    setTimeout(() => this.told(run) && run(), ms);
+    return false;
   }
 
   /** A game, a duel or a big scene is on the LCD: nothing else should ask for attention now. */
@@ -1098,8 +1112,9 @@ function shellSvg(): SVGElement {
     box(BEZEL, 2, 8, 'plate'),
     svgEl('g', { 'clip-path': 'url(#pp-plate)' }, path(`M${BEZEL.x + BEZEL.w - 6} 20H120V120H${BEZEL.x + 34}Z`, 'plate-shade')),
     box(BEZEL, 0, 5, 'bezel'),
-    path(`M${LCD.x - 1.2} ${LCD.y + LCD.h + 1.2}V${LCD.y - 1.2}H${LCD.x + LCD.w + 1.2}L${LCD.x + LCD.w} ${LCD.y}H${LCD.x}V${LCD.y + LCD.h}Z`, 'bezel-dark'),
-    path(`M${LCD.x - 1.2} ${LCD.y + LCD.h + 1.2}H${LCD.x + LCD.w + 1.2}V${LCD.y - 1.2}L${LCD.x + LCD.w} ${LCD.y}V${LCD.y + LCD.h}H${LCD.x}Z`, 'bezel-light'),
+    // (both reach a little under the LCD, or a hairline of the bezel shines through between them)
+    path(`M${LCD.x - 1.2} ${LCD.y + LCD.h + 1.2}V${LCD.y - 1.2}H${LCD.x + LCD.w + 1.2}l-1.7 1.7H${LCD.x + 0.5}V${LCD.y + LCD.h - 0.5}Z`, 'bezel-dark'),
+    path(`M${LCD.x - 1.2} ${LCD.y + LCD.h + 1.2}H${LCD.x + LCD.w + 1.2}V${LCD.y - 1.2}l-1.7 1.7V${LCD.y + LCD.h - 0.5}H${LCD.x + 0.5}Z`, 'bezel-light'),
     ...ks,
   );
 }

@@ -515,7 +515,11 @@ export function drawRoom(lcd: Lcd, g: Game, st: SceneState, anim: Anim | null, n
           // the pet bounces on a trampoline: the mat dips when it lands (three times; then it is folded up)
           const t = at - 300;
           const hop = t > 0 && t < 215 * Math.PI * 3 ? Math.abs(Math.sin(t / 215)) : 0;
-          const up = Math.round(hop * 12);
+          // (the hat, too, stays below the edge of the screen)
+          const hat = look.hat ? HATS[look.hat] : undefined;
+          const over = hat ? Math.max(0, hat.length - 1 - petFrame(look.form, 'happy', look.senior, true).hat[1]) : 0;
+          const top = Math.min(12, GROUND - h - over - 3);
+          const up = Math.round(hop * top);
           const dip = up < 2 && inOut === 1 ? 1 : 0;
           const sunk = Math.round((1 - inOut) * 4);
           const mx0 = Math.round(cx - half - 1);
@@ -526,7 +530,7 @@ export function drawRoom(lcd: Lcd, g: Game, st: SceneState, anim: Anim | null, n
           for (const lx of [mx0 + 1, mx1 - 1]) for (let y = my + 1; y <= GROUND + 1; y++) lcd.px(lx, y, 1);
           lift = Math.max(0, 4 - sunk + up - dip);
           frame = up > 6 ? 'happy' : 'idle1';
-          if (up > 10 && st.fx.length < 3 && every(at, dt, 260)) addFx(st, now, cx - Math.random() * half, GROUND - h - lift, NOTE, 0, -8, 700, 2);
+          if (up > top - 2 && st.fx.length < 3 && every(at, dt, 260)) addFx(st, now, cx - Math.random() * half, GROUND - h - lift, NOTE, 0, -8, 700, 2);
         } else {
           // the ball bounces, the pet jumps after it
           const by = GROUND - TOY.ball.length + 1 - Math.abs(Math.round(Math.sin(at / 180) * 10));
