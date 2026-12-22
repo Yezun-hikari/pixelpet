@@ -10,6 +10,7 @@ import comet from './scene/comet.svg?raw';
 import desk from './scene/desk.svg?raw';
 import front from './scene/room.svg?raw';
 import hills from './scene/hills.svg?raw';
+import lamp from './scene/lamp.svg?raw';
 import moth from './scene/moth.svg?raw';
 import shelf from './scene/shelf.svg?raw';
 import sky from './scene/sky.svg?raw';
@@ -40,6 +41,7 @@ export function room(): HTMLElement {
     { class: 'scene', 'aria-hidden': 'true', 'data-time': getTime() },
     h('div', { class: 'scene-wall' }, drawing(sun), drawing(wall), outside, drawing(front)),
     drawing(desk),
+    h('div', { class: 'scene-wall scene-lamp' }, drawing(lamp)),
     h('div', { class: 'dim' }),
   );
   onTime((t) => {

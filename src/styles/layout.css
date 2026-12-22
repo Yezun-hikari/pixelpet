@@ -450,11 +450,7 @@ main {
   padding-top: env(safe-area-inset-top);
 }
 [data-layout='phone'] .scene-wall {
-  transform: scale(0.72);
   top: calc(var(--top-h) + env(safe-area-inset-top));
-}
-[data-layout='phone'] .scene-desk {
-  transform: scale(0.72);
 }
 :is([data-layout='phone'], [data-layout='land']) .shelf-row {
   display: none;
@@ -581,7 +577,7 @@ main {
   grid-area: msg;
   height: 44px;
   margin: 8px 10px 0 4px;
-  box-shadow: 3px 4px 0 var(--wall-shade);
+  box-shadow: 3px 4px 0 var(--shadow);
 }
 [data-layout='land'] .panel {
   grid-area: view;

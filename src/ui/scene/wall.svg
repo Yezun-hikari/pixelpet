@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="-1400 0 2800 1600" class="room-layer">
   <!-- x = 0 is the middle of the device, y = 0 the underside of the shelf. Light: from the upper left.
-       From back to front: sun.svg, wall.svg, the window (sky.svg, clouds, hills.svg), room.svg -->
-  <path class="shelf-shadow" d="M-4000 0H4000V15H-4000z"/>
+       From back to front: sun.svg, wall.svg, the window (sky.svg, clouds, hills.svg), room.svg, desk.svg, lamp.svg -->
+  <path class="shelf-shadow" d="M-4000-6H4000V15H-4000z"/>
   <!-- behind the window -->
   <path class="cast" d="M-138 62H-122V452H-640V440H-138z"/>
   <path class="frame-shade" d="M-656 44H-138V440H-656z"/>
@@ -25,10 +25,10 @@
   </g>
 
   <!-- right of the panel (large screens) -->
-  <g data-thing="map">
+  <g class="far-right"><g data-thing="map">
     <path class="cast" d="M1090 80H1330V262H1090z"/>
     <path class="poster-2" d="M1078 68H1318V250H1078z"/>
     <path class="map" d="M1096 86H1300V232H1096z"/>
     <path class="map-land" d="M1118 112c22-12 48-8 58 8c10 14-8 20-14 34c-6 16-14 34-24 26c-12-10-4-28-18-36c-14-8-18-24-2-32zM1204 104c30-10 74-4 82 14c6 16-16 18-26 24c-12 6 0 24-12 40c-10 14-22 10-24-6c-2-18-22-16-28-34c-6-16-8-32 8-38zM1262 188c14-8 28 0 26 12c-2 10-26 12-32 4c-4-6 0-12 6-16z"/>
-  </g>
+  </g></g>
 </svg>
