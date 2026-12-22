@@ -3,7 +3,7 @@ import { FORMS, NAME_IDEAS, PET_NAME_RE, STAGE_NAME } from '../game/rules.ts';
 import type { Game } from '../game/types.ts';
 import { miniLcd } from './device.ts';
 import { ageText } from '../game/info.ts';
-import { button, h, modal, pixelText } from './dom.ts';
+import { button, h, modal } from './dom.ts';
 
 export function askName(current: string): Promise<string | null> {
   return modal<string | null>(
@@ -13,16 +13,23 @@ export function askName(current: string): Promise<string | null> {
       const ok = () => {
         const v = input.value.trim().replace(/\s+/g, ' ');
         if (!PET_NAME_RE.test(v)) {
+          input.setAttribute('aria-invalid', 'true');
           err.textContent = '3 bis 16 Zeichen: Buchstaben, Ziffern, Leerzeichen, _ oder -.';
+          input.focus();
           return;
         }
         close(v);
       };
       input.addEventListener('keydown', (e) => e.key === 'Enter' && ok());
-      setTimeout(() => input.select(), 50);
+      input.addEventListener('input', () => {
+        input.removeAttribute('aria-invalid');
+        err.textContent = '';
+      });
+      // once the dialog is open
+      queueMicrotask(() => input.select());
       const ideas = h('div', { class: 'chips', role: 'group', 'aria-label': 'Namensideen' });
       const pick = () => {
-        const shuffled = [...NAME_IDEAS].sort(() => Math.random() - 0.5).slice(0, 4);
+        const shuffled = [...NAME_IDEAS].sort(() => Math.random() - 0.5).slice(0, 3);
         ideas.replaceChildren(
           ...shuffled.map((n) =>
             button(n, () => {
@@ -35,17 +42,16 @@ export function askName(current: string): Promise<string | null> {
       pick();
       return [
         h('h2', { text: 'Wie nennst du dein Haustier?' }),
-        h('p', { class: 'muted', text: 'Gib ihm einen Namen – du kannst ihn später in den Optionen ändern.' }),
-        h('label', { for: 'pet-name', text: 'Name' }),
+        h('label', { for: 'pet-name', class: 'sr-only', text: 'Name' }),
         input,
-        h('p', { id: 'name-help', class: 'muted small', text: '3 bis 16 Zeichen. Freunde sehen den Namen, wenn du online spielst.' }),
+        h('p', { id: 'name-help', class: 'muted small', text: '3 bis 16 Zeichen, später in den Optionen änderbar. Freunde sehen ihn, wenn du online spielst.' }),
         err,
         h('div', { class: 'idea-row' }, h('span', { class: 'small muted', text: 'Ideen:' }), ideas, button('Andere', pick, { class: 'btn ghost small', 'aria-label': 'Andere Namensideen' })),
         h('div', { class: 'toolbar' }, button('Los geht’s', ok, { class: 'btn primary' })),
       ];
     },
     // a real choice only: no close button / Escape, and navigating (back gesture) does not cancel it either
-    { label: 'Name', onCancel: null, icon: 'heart', explicit: true },
+    { label: 'Name', onCancel: null, explicit: true },
   );
 }
 
@@ -56,7 +62,7 @@ function petCard(g: Game, title: string): { el: HTMLElement; stop: () => void } 
   const el = h(
     'div',
     { class: 'pet-card' },
-    h('h3', { class: 'eyebrow', text: title }),
+    h('h3', { text: title }),
     lcd.el,
     h('p', { class: 'pet-card-name', text: p.name }),
     h('p', { class: 'muted small', text: `${FORMS[p.form].name} · ${STAGE_NAME[p.stage]}` }),
@@ -89,17 +95,17 @@ export function choosePet(browser: Game, account: Game): Promise<'browser' | 'ac
         h('div', { class: 'toolbar' }, button('Browser-Haustier übernehmen', () => done('browser')), button('Konto-Haustier behalten', () => done('account'), { class: 'btn primary' })),
       ];
     },
-    { label: 'Haustier wählen', onCancel: 'account', wide: true, icon: 'freunde', explicit: true },
+    { label: 'Haustier wählen', onCancel: 'account', wide: true, explicit: true },
   );
 }
 
 export function confirmDialog(title: string, text: string, okLabel: string, danger = false): Promise<boolean> {
   return modal<boolean>(
     (close) => [
-      h('h2', {}, ...pixelText(title)),
+      h('h2', { text: title }),
       h('p', { class: 'muted', text }),
       h('div', { class: 'toolbar' }, button('Abbrechen', () => close(false)), button(okLabel, () => close(true), { class: danger ? 'btn danger solid' : 'btn primary' })),
     ],
-    { label: title, onCancel: false, icon: danger ? 'alert' : 'info' },
+    { label: title, onCancel: false },
   );
 }

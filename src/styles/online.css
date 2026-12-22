@@ -1,0 +1,456 @@
+/* Everything that needs an account: friends, requests, proposals, leaderboard, account box. */
+.account-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  justify-self: stretch;
+}
+.account-text {
+  flex: 1 1 260px;
+  max-width: 60ch;
+}
+[data-tab='freunde'] > .account-box {
+  margin-top: 30px;
+  padding: 18px 20px;
+  background: var(--paper);
+  --fg: var(--paper-fg);
+  --fg-2: var(--paper-fg-2);
+  color: var(--fg);
+  box-shadow: 5px 5px 0 var(--shadow);
+}
+
+/* a note pinned to the board */
+.form-card {
+  display: grid;
+  gap: 8px;
+  margin-top: 30px;
+}
+.form-title {
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+.my-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.my-name .btn {
+  color: var(--fg);
+}
+.my-name strong {
+  color: var(--fg);
+}
+
+/* ---------- postcards ---------- */
+.friends,
+.proposal-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 20px;
+}
+.friends-online {
+  min-height: 1.4em;
+  margin: 2px 0 14px;
+}
+/* none at all, or not loaded: nothing to count */
+.friends-online:empty {
+  min-height: 0;
+  margin: 0 0 8px;
+}
+/* a new card is stuck to the board and swings a little under its pin
+   (--at: how far it had got when the view was painted again, src/ui/panel.ts) */
+.postcard.pinned {
+  transform-origin: 50% 0;
+  animation: pin-on var(--t-show) var(--at, 0ms) var(--ease);
+}
+.postcard.pinned::before {
+  animation: pin-in 260ms var(--at, 0ms) var(--ease-back);
+}
+@keyframes pin-on {
+  from {
+    transform: rotate(-2.4deg);
+  }
+  45% {
+    transform: rotate(1.4deg);
+  }
+  75% {
+    transform: rotate(-0.6deg);
+  }
+}
+@keyframes pin-in {
+  from {
+    transform: translateY(-9px) scale(1.3);
+  }
+}
+/* a friend just came online: the card stirs, its green light blinks */
+.postcard.came {
+  transform-origin: 50% 0;
+  animation: stir 620ms var(--at, 0ms) var(--ease);
+}
+.postcard.came .presence-dot {
+  animation: lamp 520ms var(--at, 0ms) steps(2, jump-none) 3;
+}
+@keyframes stir {
+  30% {
+    transform: rotate(-1.6deg);
+  }
+  65% {
+    transform: rotate(0.9deg);
+  }
+}
+@keyframes lamp {
+  from {
+    transform: scale(1.7);
+  }
+}
+
+/* ---------- on its way: the empty places of what is loading ---------- */
+.blank .blank-line,
+.blank-btn,
+.blank-pet {
+  display: block;
+  background: var(--quiet);
+}
+.blank-line {
+  height: 0.8em;
+  margin: 0.32em 0;
+}
+.blank-btn {
+  flex: 1;
+  height: 40px;
+  border-radius: 7px;
+}
+.blank-pet {
+  width: 40px;
+  height: 36px;
+  justify-self: center;
+}
+.friend.blank .mini-screen {
+  aspect-ratio: 4 / 3;
+  background: #b4c194;
+}
+.friend.blank .friend-actions {
+  margin-top: 10px;
+}
+.board .blank-line.val {
+  width: 60px;
+}
+.blank :is(.blank-line, .blank-btn, .blank-pet) {
+  animation: wait 1.5s ease-in-out infinite alternate;
+}
+@keyframes wait {
+  to {
+    opacity: 0.45;
+  }
+}
+.load-failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.board-wrap > .load-failed {
+  padding: 14px 0;
+}
+/* on the pink board: a slip of paper */
+[data-tab='freunde'] .load-failed {
+  padding: 12px 16px;
+  background: var(--paper);
+  color: var(--paper-fg);
+}
+:where(:root[data-time='day']) .form-card {
+  --err: #8a1710;
+}
+.postcard {
+  --fg: var(--paper-fg);
+  --fg-2: var(--paper-fg-2);
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: start;
+  gap: 10px 14px;
+  padding: 14px;
+  background: var(--paper);
+  color: var(--fg);
+  box-shadow: 5px 5px 0 var(--shadow);
+}
+/* pinned with a drawing pin */
+.postcard::before {
+  content: '';
+  position: absolute;
+  top: -7px;
+  left: 50%;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #3f86cd;
+  box-shadow:
+    inset 3px 3px 0 #8fc0ee,
+    3px 4px 0 var(--shadow);
+}
+.friend .mini-screen {
+  width: 116px;
+}
+.friend .mini-screen canvas {
+  width: 100%;
+}
+.friend-body h4 {
+  font-size: 1.2rem;
+  line-height: 1.15;
+}
+.friend-actions,
+.visit-off {
+  grid-column: 1 / -1;
+}
+.friend > .btn {
+  grid-column: 1 / -1;
+}
+.friend-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: auto;
+}
+.friend-actions .btn.primary {
+  flex: 1;
+}
+.postcard.is-here {
+  outline: 4px solid #2f7d4a;
+}
+.presence {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 3px;
+  font-weight: 600;
+}
+.presence-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #2e9150;
+}
+.presence.off {
+  color: var(--fg-2);
+  font-weight: 400;
+}
+.presence.off .presence-dot {
+  background: none;
+  box-shadow: inset 0 0 0 2px var(--fg-2);
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+}
+.chip-s {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+.chip-s .ico {
+  width: 16px;
+  height: 16px;
+}
+.friend-lv .ico {
+  color: #d23c5a;
+  stroke-width: 2.4;
+}
+.friend-lv:is(.l1, .l2, .l3) .ico path {
+  fill: currentColor;
+}
+.chip-s.warn {
+  color: var(--err);
+}
+.chip-s:is(.okay, .here) {
+  color: var(--ok);
+}
+
+/* requests and proposals: the small card with the pet as its stamp */
+.proposal {
+  align-items: center;
+}
+.proposal-body {
+  min-width: 0;
+}
+.proposal .board-art {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  background: #a9d9ee;
+}
+.proposals .proposal .board-art {
+  background: #f5a9b8;
+}
+.proposal strong {
+  font-size: 1.12rem;
+}
+.proposal-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* ---------- Bestenliste: the high-score sheet on its clipboard ---------- */
+.panel[data-view='rangliste'] .panel-body {
+  padding-top: 0;
+}
+.board-wrap,
+.board-login {
+  --fg: var(--paper-fg);
+  --fg-2: var(--paper-fg-2);
+  --quiet: rgb(120 110 130 / 0.18);
+  margin-top: 14px;
+  padding: 6px 22px 14px;
+  color: var(--fg);
+  background-color: var(--paper);
+  box-shadow: 5px 5px 0 var(--shadow);
+}
+.board-wrap > p,
+.board-login > p {
+  padding: 14px 0;
+}
+.board-login {
+  display: grid;
+  gap: 4px;
+  padding-bottom: 22px;
+}
+.board-login-lead {
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+.board li {
+  display: grid;
+  grid-template-columns: 2.4rem 52px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--line);
+}
+.board li[role='button'] {
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .board li[role='button']:hover {
+    background: var(--quiet);
+  }
+}
+.board-art {
+  display: grid;
+  justify-items: center;
+}
+.board .rank {
+  font-size: 1.15rem;
+  font-weight: 700;
+  text-align: right;
+}
+:is(.board, .board-own) .who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  min-width: 0;
+}
+:is(.board, .board-own) .who strong {
+  font-size: 1.1rem;
+}
+:is(.board, .board-own) .val {
+  font-size: 1.1rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.board .top {
+  min-height: 70px;
+}
+/* the first three: gold, silver, bronze */
+.board .top .rank {
+  display: grid;
+  place-items: center;
+  justify-self: end;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--medal);
+  box-shadow:
+    inset 3px 3px 0 rgb(255 255 255 / 0.45),
+    inset -3px -3px 0 rgb(60 30 20 / 0.16);
+  color: #33233a;
+  font-family: var(--font-display);
+  font-size: 1.3rem;
+  font-weight: 400;
+  line-height: 1;
+}
+.board .top1 {
+  --medal: #f6c343;
+}
+.board .top2 {
+  --medal: #c9d0dc;
+}
+.board .top3 {
+  --medal: #dc9a63;
+}
+/* the own row: marked, and at the edge of the page while its place is out of sight */
+.board .me,
+.board-own {
+  background: #ffe48a;
+  color: #33233a;
+  --fg-2: #5f431b;
+}
+.board .me {
+  position: sticky;
+  top: 0;
+  bottom: 0;
+  z-index: 1;
+  margin-inline: -22px;
+  padding-inline: 26px;
+}
+:is([data-layout='phone'], [data-layout='land']) .board .me {
+  top: 62px;
+}
+/* down to the very edge: past the page's own padding (panel.css) */
+[data-layout='wide'] :is(.board .me, .board-own) {
+  bottom: -40px;
+}
+.board-own {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  margin: 14px -22px -14px;
+  padding: 8px 26px;
+  position: sticky;
+  bottom: 0;
+}
+.me-chip {
+  font-weight: 700;
+}
+.board-note {
+  margin: 18px 0 12px;
+}
+@container panel (max-width: 460px) {
+  .board-wrap,
+  .board-login {
+    padding-inline: 14px;
+  }
+  .board li {
+    grid-template-columns: 38px 48px minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+  .board .me {
+    margin-inline: -14px;
+    padding-inline: 18px;
+  }
+  .board-own {
+    margin-inline: -14px;
+    padding-inline: 18px;
+  }
+}

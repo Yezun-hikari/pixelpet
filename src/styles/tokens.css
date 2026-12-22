@@ -1,0 +1,276 @@
+/* Self-hosted fonts (SIL Open Font License, see /fonts/OFL-*.txt) */
+@font-face {
+  font-family: Signika;
+  font-weight: 400;
+  font-display: fallback;
+  src: url('/fonts/signika-latin-400-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: Signika;
+  font-weight: 600;
+  font-display: fallback;
+  src: url('/fonts/signika-latin-600-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: Signika;
+  font-weight: 700;
+  font-display: fallback;
+  src: url('/fonts/signika-latin-700-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Dela Gothic One';
+  font-weight: 400;
+  font-display: fallback;
+  src: url('/fonts/dela-gothic-one-latin-400-normal.woff2') format('woff2');
+}
+
+/* the same widths and lines from what every system has, should our own ones be late */
+@font-face {
+  font-family: 'Signika Ersatz';
+  src: local('Arial'), local('Liberation Sans'), local('Roboto');
+  size-adjust: 93%;
+  ascent-override: 101%;
+  descent-override: 31%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Dela Ersatz';
+  src: local('Arial Bold'), local('Arial-BoldMT'), local('Liberation Sans Bold'), local('Roboto Bold');
+  size-adjust: 121%;
+  ascent-override: 96%;
+  descent-override: 24%;
+  line-gap-override: 0%;
+}
+
+:root {
+  color-scheme: light;
+  /* the browser's blue flash on every tapped thing would also be in the picture of the old state (change.ts); each thing has its own :active */
+  -webkit-tap-highlight-color: transparent;
+  /* motion: things in this room have a little weight – quick start, soft stop, small overshoot */
+  --t-press: 90ms;
+  --t-quick: 160ms;
+  --t-move: 280ms;
+  --t-show: 520ms;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ease-back: cubic-bezier(0.3, 1.5, 0.5, 1);
+  --ease-in: cubic-bezier(0.6, 0, 0.9, 0.5);
+  --font: Signika, 'Signika Ersatz', 'Segoe UI', system-ui, sans-serif;
+  --font-display: 'Dela Gothic One', 'Dela Ersatz', system-ui, sans-serif;
+
+  /* ink and paper */
+  --ink: #33233a;
+  --fg: var(--ink);
+  --fg-2: #5f5369;
+  --paper: #fffdf6;
+  --paper-2: #efeae0;
+  --paper-fg: #33233a;
+  --paper-fg-2: #64586e;
+  --btn: #33233a;
+  --btn-fg: #ffffff;
+  --quiet: rgb(51 35 58 / 0.11);
+  --quiet-hover: rgb(51 35 58 / 0.18);
+  --line: rgb(51 35 58 / 0.2);
+  --red: #c9352c;
+  --ok: #1f6b3a;
+  --err: #a82318;
+  --focus: #1d4fd1;
+  --shadow: rgb(30 16 48 / 0.24);
+
+  /* wood of shelf and desk */
+  --wood: #e0a66b;
+  --wood-lit: #f3c48d;
+  --wood-edge: #bd7d48;
+  --wood-front: #cd8f57;
+  --wood-dark: #6a3d28;
+
+  /* the objects behind the tabs */
+  --c-laden: #fbd45c;
+  --c-schrank: #a8d0ea;
+  --c-lexikon: #9dd3a2;
+  --c-erfolge: #35508a;
+  --c-tagebuch: #fbfbf6;
+  --c-freunde: #f5a9b8;
+  --c-rangliste: #e29a5e;
+  --c-hilfe: #cbbfe8;
+  --c-optionen: #e6e8ee;
+
+  --lcd-bg: #b9c79c;
+
+  --top-h: 64px;
+  --gutter: max(16px, env(safe-area-inset-left), env(safe-area-inset-right));
+  --vh: 100vh;
+}
+@supports (height: 100dvh) {
+  :root {
+    --vh: 100dvh;
+  }
+}
+
+/* (Only where there are fields and scroll bars: on the root it would make the browser paint every layer of the page
+   anew at the moment the lamp is tapped.) */
+:where([data-time='night']) :is(.panel, dialog) {
+  color-scheme: dark;
+}
+:root:where([data-time='night']) {
+  --room-fg: #f5eee2;
+  --fg: #f5eee2;
+  --fg-2: #cfc3c8;
+  --paper: #2c2836;
+  --paper-2: #383343;
+  --paper-fg: #f5eee2;
+  --paper-fg-2: #c9bfcb;
+  --btn: #f5eee2;
+  --btn-fg: #2a1d31;
+  --quiet: rgb(245 238 226 / 0.13);
+  --quiet-hover: rgb(245 238 226 / 0.21);
+  --line: rgb(245 238 226 / 0.2);
+  --ok: #93dba5;
+  --err: #ffab9f;
+  --focus: #9cc0ff;
+  --shadow: rgb(8 5 24 / 0.5);
+  --wood: #7d5238;
+  --wood-lit: #96694a;
+  --wood-edge: #57351f;
+  --wood-front: #67412a;
+  --wood-dark: #2b1a18;
+  --c-laden: #6b3f14;
+  --c-schrank: #223b52;
+  --c-lexikon: #23472f;
+  --c-erfolge: #223363;
+  --c-tagebuch: #2b2b3b;
+  --c-freunde: #55283a;
+  --c-rangliste: #5a3920;
+  --c-hilfe: #3a3156;
+  --c-optionen: #2b2c35;
+}
+
+/* ---------- shell colours (html[data-shell]) ----------
+   sh: face, sh-light: light edge, sh-shade: shadow plane, sh-side: side wall; print: ink on the shell; plate: around
+   the LCD; key-*: rubber keys. wall-*: the room's wall, chosen so that the shell stands out from it. */
+:root,
+[data-shell='koralle'] {
+  --sh-light: #ff9f86;
+  --sh: #f0705a;
+  --sh-shade: #da5444;
+  --sh-side: #a33530;
+  --print: #2f0810;
+  --plate: #ffd968;
+  --plate-shade: #f0bf45;
+  --plate-side: #b98324;
+  --key: #ffd968;
+  --key-light: #fff0b8;
+  --key-shade: #efb93d;
+  --key-side: #a96f17;
+  --key-ink: #5a3208;
+  --wall: #7dc4b8;
+  --wall-lit: #9fdaca;
+  --wall-shade: #5ea397;
+}
+[data-shell='minze'] {
+  --sh-light: #c4f3dd;
+  --sh: #85d8b7;
+  --sh-shade: #62bf9b;
+  --sh-side: #32806a;
+  --print: #0e3b30;
+  --plate: #fff3dc;
+  --plate-shade: #ecd9b8;
+  --plate-side: #a98f66;
+  --key: #f7836c;
+  --key-light: #ffb7a4;
+  --key-shade: #e2624f;
+  --key-side: #96342b;
+  --key-ink: #4d110d;
+  --wall: #e58d93;
+  --wall-lit: #f5aeab;
+  --wall-shade: #c66e78;
+}
+[data-shell='himmel'] {
+  --sh-light: #b5dbff;
+  --sh: #6fb0ee;
+  --sh-shade: #4f93d8;
+  --sh-side: #27599a;
+  --print: #0c2450;
+  --plate: #ffffff;
+  --plate-shade: #dce6f2;
+  --plate-side: #8497b3;
+  --key: #ffd64f;
+  --key-light: #fff0ae;
+  --key-shade: #efb62c;
+  --key-side: #a67113;
+  --key-ink: #503006;
+  --wall: #a3c983;
+  --wall-lit: #bfdd9f;
+  --wall-shade: #82aa66;
+}
+[data-shell='lavendel'] {
+  --sh-light: #dacdfb;
+  --sh: #b29ee8;
+  --sh-shade: #9580d3;
+  --sh-side: #594493;
+  --print: #25164f;
+  --plate: #d8f3a8;
+  --plate-shade: #bcdc85;
+  --plate-side: #789443;
+  --key: #d8f3a8;
+  --key-light: #f1ffd2;
+  --key-shade: #b8da80;
+  --key-side: #6d8a38;
+  --key-ink: #2f4210;
+  --wall: #f0a978;
+  --wall-lit: #ffc598;
+  --wall-shade: #d08a5b;
+}
+[data-shell='sonne'] {
+  --sh-light: #ffeb9a;
+  --sh: #fbcf42;
+  --sh-shade: #ebb224;
+  --sh-side: #a4700f;
+  --print: #47290a;
+  --plate: #ef6a55;
+  --plate-shade: #d44f41;
+  --plate-side: #8d2c2a;
+  --key: #ef6a55;
+  --key-light: #ff9f8a;
+  --key-shade: #d34e41;
+  --key-side: #88292a;
+  --key-ink: #400b10;
+  --wall: #74a9dc;
+  --wall-lit: #97c5ef;
+  --wall-shade: #558abf;
+}
+[data-shell='perle'] {
+  --sh-light: #ffffff;
+  --sh: #f1ebe0;
+  --sh-shade: #dcd3c5;
+  --sh-side: #93877b;
+  --print: #37302f;
+  --plate: #73b9e8;
+  --plate-shade: #549dd2;
+  --plate-side: #27598a;
+  --key: #f0705a;
+  --key-light: #ffa28d;
+  --key-shade: #d75344;
+  --key-side: #8d2d2b;
+  --key-ink: #400c10;
+  --wall: #d9837a;
+  --wall-lit: #eda398;
+  --wall-shade: #b9665f;
+}
+[data-shell='nacht'] {
+  --sh-light: #6f76a0;
+  --sh: #494f73;
+  --sh-shade: #3a3f60;
+  --sh-side: #1e2038;
+  --print: #f3ead8;
+  --plate: #f59a52;
+  --plate-shade: #dc7d38;
+  --plate-side: #8f4417;
+  --key: #f59a52;
+  --key-light: #ffc695;
+  --key-shade: #dc7d38;
+  --key-side: #8a4014;
+  --key-ink: #431904;
+  --wall: #b5a3de;
+  --wall-lit: #cebff0;
+  --wall-shade: #9583c2;
+}

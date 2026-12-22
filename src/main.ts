@@ -2,17 +2,28 @@ import './style.css';
 import { App } from './app.ts';
 import * as A from './game/actions.ts';
 import { goneText } from './game/info.ts';
+import { hatched } from './game/sim.ts';
 import { accountUrl, chipLabel, getClient, loginUrl, safeConfigured } from './online/account.ts';
 import { supabaseTransport } from './online/live.ts';
 import { h, setFocusFallback, setMessageSink } from './ui/dom.ts';
-import { icon, logoMark } from './ui/icons.ts';
+import { coinMark, icon } from './ui/icons.ts';
+import { calm, onMoment, play as playOnce, toss } from './ui/motion.ts';
 import type { LineState } from './ui/msgline.ts';
 import { Nav } from './ui/nav.ts';
 import { Panel } from './ui/panel.ts';
+import { lampSwitch, room, shelfThings } from './ui/scene.ts';
+import { roomLights, wakeRoom } from './ui/scene/life.ts';
 import { initShell } from './ui/shell.ts';
+import { initTime } from './ui/time.ts';
 import { Visits } from './ui/visit.ts';
 
 initShell();
+// (asked later, when the lamp is tapped)
+initTime();
+// everything is measured and painted for the first time in its own letters; a slow network does not hold it up for long
+const FONTS = ['400 1em Signika', '600 1em Signika', '700 1em Signika', "1em 'Dela Gothic One'"];
+await Promise.race([Promise.all(FONTS.map((f) => document.fonts.load(f))).catch(() => undefined), new Promise((r) => setTimeout(r, 1200))]);
+document.body.prepend(room());
 
 const app = new App();
 const panel = new Panel(app);
@@ -20,11 +31,15 @@ const line = app.device.line;
 // every short message (coins, purchases, errors …) goes to the message line under the device
 setMessageSink((msg, ico, error) => line.post(msg, error ? 'error' : 'event', ico));
 
-// header: logo, coins, account chip
+// header = the shelf: the name in wooden letters, a few things, coins, account chip
 const brand = document.querySelector<HTMLAnchorElement>('.topbar .brand')!;
-brand.replaceChildren(logoMark(30), h('span', { class: 'brand-name', text: 'Pixelpet' }));
-const coinCount = h('span', { class: 'n' });
-const coins = h('span', { class: 'coins', role: 'status', 'aria-label': 'Münzen' }, h('span', { class: 'coin-ico' }, icon('coin')), coinCount);
+brand.replaceChildren(h('span', { class: 'brand-name', text: 'Pixelpet' }));
+brand.after(shelfThings());
+document.querySelector('.topbar')!.after(lampSwitch());
+wakeRoom(() => app.device.playing);
+// (the running digits are for the eye; assistive tech gets the final number)
+const coinCount = h('span', { class: 'n', 'aria-hidden': 'true' });
+const coins = h('span', { class: 'coins', role: 'status', 'aria-label': 'Münzen' }, coinMark(), coinCount);
 const chipText = h('span', { class: 'chip-text' });
 const chipDot = h('span', { class: 'chip-dot', 'aria-hidden': 'true' });
 const chip = h('a', { class: 'auth-chip', id: 'auth-status' }, h('span', { class: 'chip-avatar' }, icon('user'), chipDot), chipText);
@@ -35,9 +50,10 @@ panel.headTools.append(chip2);
 
 // the device view: device + message line (never on top of the LCD)
 const homeTitle = h('h2', { class: 'sr-only', id: 'geraet-title', tabindex: -1, text: 'Gerät' });
-const play = h('section', { class: 'play', 'aria-labelledby': 'geraet-title' }, homeTitle, app.device.el, line.el);
+const play = h('section', { class: 'play', 'aria-labelledby': 'geraet-title' }, homeTitle, h('span', { class: 'hook', 'aria-hidden': 'true' }), app.device.el, line.el);
 const root = document.querySelector<HTMLElement>('#app')!;
 root.append(play, panel.el);
+root.before(app.fete.el);
 // live visits: friends' online status, going over to them, guests in the own room, duels
 const visits = new Visits(app, {
   // (nav exists by the time anything is visited)
@@ -56,17 +72,44 @@ line.onActionDone = () => {
 };
 let bannerKey: string | null = null;
 
-let lastCoins = -1;
+// earned coins fly from the LCD to the counter, which counts along as they land
+let coinsShown = -1;
+let coinsGoal = -1;
+let coinsRaf = 0;
+let coinsFlying = 0;
+const COIN_FLIGHT = 620;
+function showCoins(n: number): void {
+  coinsShown = n;
+  coinCount.textContent = n.toLocaleString('de-DE');
+}
+function countTo(goal: number, delay: number): void {
+  cancelAnimationFrame(coinsRaf);
+  if (coinsShown < 0 || calm() || document.hidden || coins.offsetWidth === 0) return showCoins(goal);
+  const from = coinsShown;
+  const ms = Math.min(700, 180 + Math.abs(goal - from) * 14);
+  const t0 = performance.now() + delay;
+  const step = (now: number) => {
+    const k = Math.min(1, Math.max(0, (now - t0) / ms));
+    const n = Math.round(from + (goal - from) * (1 - (1 - k) ** 2));
+    if (n !== coinsShown) showCoins(n);
+    if (k < 1) coinsRaf = requestAnimationFrame(step);
+  };
+  coinsRaf = requestAnimationFrame(step);
+  if (goal < from) playOnce(coins, 'spend', 400);
+}
+onMoment((m, i) => {
+  if (m !== 'coins' || calm()) return;
+  const lcd = app.device.el.querySelector('.screen-lcd')!;
+  const n = Math.min(6, Math.ceil((i.amount ?? 1) / 4));
+  coinsFlying = Date.now();
+  for (let c = 0; c < n; c++) void toss(coinMark(), lcd, coins.querySelector('.coin')!, { size: 24, ms: COIN_FLIGHT, delay: c * 75, steep: true }).then(() => coins.classList.contains('bump') || playOnce(coins, 'bump', 260));
+});
+
 function renderHeader(): void {
   const g = app.g;
-  if (g.coins !== lastCoins) {
-    if (lastCoins >= 0 && g.coins > lastCoins) {
-      coins.classList.remove('bump');
-      void coins.offsetWidth;
-      coins.classList.add('bump');
-    }
-    lastCoins = g.coins;
-    coinCount.textContent = g.coins.toLocaleString('de-DE');
+  if (g.coins !== coinsGoal && app.device.told(renderHeader)) {
+    countTo(g.coins, g.coins > coinsGoal && Date.now() - coinsFlying < 200 ? COIN_FLIGHT : 0);
+    coinsGoal = g.coins;
     coins.title = `${g.coins} Münzen`;
     coins.setAttribute('aria-label', `${g.coins} Münzen`);
   }
@@ -109,8 +152,13 @@ function renderHeader(): void {
 }
 
 app.onChange(() => renderHeader());
+// the pet's light switch is the room's, too (an egg, a farewell and the daycare are never dark)
+const petLight = () => roomLights(app.g.pet.lightsOn || app.g.daycare || !hatched(app.g.pet));
+app.onChange(petLight);
 app.start();
 renderHeader();
+petLight();
+document.documentElement.classList.remove('boot');
 
 if (import.meta.env.DEV) (window as unknown as { __pixelpet: unknown }).__pixelpet = { app, panel, nav, visits };
 

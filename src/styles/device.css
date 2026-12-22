@@ -1,0 +1,366 @@
+/* The device: an SVG shell; the parts on its face are placed in the same coordinates (shell-geometry.ts), so the
+   whole toy scales as one unit (cqw). */
+.device {
+  position: relative;
+  /* it swings (src/ui/swing.ts); a layer of its own all the time, so that nothing on it shifts when it starts or stops */
+  will-change: transform;
+  container-type: inline-size;
+  flex: none;
+  aspect-ratio: 100 / 142;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+.device > * {
+  position: absolute;
+}
+.shell-svg {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  /* the body can be pushed and pulled */
+  touch-action: none;
+  cursor: grab;
+}
+.shell-svg:active {
+  cursor: grabbing;
+}
+.wall-shadow {
+  pointer-events: none;
+}
+.shell-svg .side {
+  fill: var(--sh-side);
+}
+.shell-svg .face {
+  fill: var(--sh);
+}
+.shell-svg .shade {
+  fill: var(--sh-shade);
+}
+.edge-light {
+  fill: var(--sh-light);
+}
+.seam {
+  fill: none;
+  stroke: var(--sh-side);
+  stroke-width: 0.35;
+  opacity: 0.5;
+}
+.chain {
+  stroke: #a9abbd;
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-dasharray: 0.01 2.5;
+}
+.chain-shine {
+  stroke: #eef0f6;
+  stroke-width: 0.8;
+  stroke-linecap: round;
+  stroke-dasharray: 0.01 2.5;
+  transform: translate(-0.35px, 0.35px);
+}
+.shell-svg .ring {
+  fill: none;
+  stroke: #a9abbd;
+  stroke-width: 1.5;
+}
+.ring-shine {
+  fill: none;
+  stroke: #eef0f6;
+  stroke-width: 0.8;
+  stroke-linecap: round;
+}
+/* falls on whatever is behind the device: wall, window, poster, desk */
+.wall-shadow {
+  opacity: 0.27;
+}
+.wall-shadow .cast {
+  fill: #1c1038;
+}
+.shell-svg .wall-shadow :is(.chain, .ring) {
+  stroke: #1c1038;
+}
+:where(:root[data-time='night']) {
+  .wall-shadow {
+    opacity: 0.6;
+  }
+}
+.plate {
+  fill: var(--plate);
+}
+.plate-side {
+  fill: var(--plate-side);
+}
+.plate-shade {
+  fill: var(--plate-shade);
+}
+.bezel {
+  fill: #3b3346;
+}
+.bezel-dark {
+  fill: #251e30;
+}
+.bezel-light {
+  fill: #5d5369;
+}
+.well {
+  fill: var(--sh-side);
+}
+.well-light {
+  fill: var(--sh-light);
+}
+
+.wordmark {
+  display: grid;
+  place-items: center;
+  color: var(--print);
+  font-family: var(--font-display);
+  font-size: 5cqw;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.screen-lcd {
+  overflow: hidden;
+}
+.screen-lcd canvas.lcd {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+/* ---------- printed icons ---------- */
+.icon-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+/* the button is the whole (transparent) touch area up to the egg's edge */
+.icon {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3cqw;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--print);
+  cursor: pointer;
+}
+.icon-row.top .icon {
+  padding-top: 1cqw;
+}
+.icon-row.bottom .icon {
+  padding-top: 2.6cqw;
+}
+/* hover and selection are printed a bit inside it */
+.icon::before {
+  content: '';
+  position: absolute;
+  inset: 2cqw 1.4cqw 0.8cqw;
+  z-index: -1;
+  border-radius: 2cqw;
+}
+.icon-row.bottom .icon::before {
+  inset: 3.4cqw 1.4cqw 0.6cqw;
+}
+.icon-glyph {
+  position: relative;
+  display: grid;
+  width: 7.2cqw;
+  height: 7.2cqw;
+}
+.icon-glyph,
+.icon::before {
+  transition: transform var(--t-quick) var(--ease-back);
+}
+.icon-glyph .ico {
+  width: 100%;
+  height: 100%;
+  stroke-width: 2.1;
+}
+.icon-label {
+  font-size: max(11px, 3.1cqw);
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+@container (max-width: 250px) {
+  .icon-label {
+    display: none;
+  }
+  .icon-glyph {
+    width: 8.4cqw;
+    height: 8.4cqw;
+  }
+}
+@media (hover: hover) {
+  .icon:hover::before {
+    background: var(--sh-shade);
+  }
+}
+/* pressed: the print gives way under the finger */
+.icon:active::before {
+  background: var(--sh-shade);
+  transform: scale(0.94);
+  transition-duration: 0s;
+}
+.icon:active .icon-glyph {
+  transform: translateY(0.5cqw) scale(0.92);
+  transition-duration: 0s;
+}
+.icon.selected {
+  color: var(--sh);
+}
+.icon.selected::before {
+  background: var(--print);
+}
+/* on small devices the label is wider than the field behind the icon */
+.icon.selected .icon-label {
+  padding: 0 0.6cqw;
+  background: var(--print);
+}
+/* the pet needs this now: a small lamp next to the icon */
+.icon.active .icon-glyph::after {
+  content: '';
+  position: absolute;
+  top: 0.9cqw;
+  right: -3.1cqw;
+  width: 2.6cqw;
+  height: 2.6cqw;
+  border-radius: 50%;
+  background: var(--key-light);
+  box-shadow: 0 0 0 0.6cqw var(--print);
+}
+/* nothing to do there now: only the picture steps back, the word stays readable */
+.icon.idle:not(.selected) .icon-glyph {
+  opacity: 0.45;
+}
+.icon.off {
+  opacity: 0.4;
+}
+.icon:focus-visible {
+  outline-color: var(--print);
+  outline-offset: -1cqw;
+  border-radius: 2.4cqw;
+}
+.icon[data-icon='call'].on .icon-glyph {
+  animation: call-blink 0.9s steps(2, jump-none) infinite;
+}
+@keyframes call-blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+/* ---------- keys: flat rubber caps; the button is the larger touch area ---------- */
+.keys {
+  inset: 0;
+  pointer-events: none;
+}
+.key {
+  position: absolute;
+  pointer-events: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+  touch-action: none;
+}
+/* the skirt of the cap stays where it is, the cap travels down into it */
+.key::before,
+.key-face {
+  position: absolute;
+  inset: var(--cap-inset, 9%);
+  border-radius: 50%;
+}
+.key::before {
+  content: '';
+  background: var(--key-side);
+  transform: translateY(0.6cqw);
+}
+.key-face {
+  display: grid;
+  place-items: center;
+  background: var(--key);
+  box-shadow:
+    inset 0.5cqw 0.6cqw 0 var(--key-light),
+    inset -1cqw -1.1cqw 0 var(--key-shade);
+  transform: translateY(-1.1cqw);
+  transition: transform var(--t-quick) var(--ease-back);
+}
+.key-letter {
+  color: var(--key-ink);
+  font-size: 6cqw;
+  font-weight: 700;
+  line-height: 1;
+}
+:is(.key.pressed, .key:active) .key-face {
+  transform: translateY(0.5cqw) scale(0.985);
+  transition: transform 45ms linear;
+}
+.key:focus-visible {
+  outline: none;
+}
+.key:focus-visible .key-face {
+  outline: 3px solid var(--print);
+  outline-offset: 0.9cqw;
+}
+/* the first minute: what is meant next moves (src/ui/device.ts, coachStep) */
+[data-coach='keys'] .key:not(.pressed, :active) .key-face,
+[data-coach='menu'] :is(.ka, .kb):not(.pressed, :active) .key-face {
+  animation: coach-key 1.8s ease-in-out infinite;
+}
+[data-coach] .kb .key-face {
+  animation-delay: 0.25s;
+}
+[data-coach] .kc .key-face {
+  animation-delay: 0.5s;
+}
+[data-coach='feed'] [data-icon='feed'] .icon-glyph,
+[data-coach='play'] [data-icon='play'] .icon-glyph {
+  animation: coach-icon 1.5s var(--ease) infinite;
+}
+@keyframes coach-key {
+  0%,
+  30%,
+  100% {
+    transform: translateY(-1.1cqw);
+  }
+  15% {
+    transform: translateY(-2.6cqw);
+  }
+}
+@keyframes coach-icon {
+  0%,
+  45%,
+  100% {
+    transform: none;
+  }
+  12% {
+    transform: translateY(-1.3cqw) rotate(-9deg) scale(1.14);
+  }
+  26% {
+    transform: translateY(-0.6cqw) rotate(7deg) scale(1.1);
+  }
+}
+
+/* small LCDs: friends' pets, the own pet in the section header */
+.mini-screen {
+  flex: none;
+  align-self: start;
+  padding: 5px;
+  background: #3b3346;
+  line-height: 0;
+}
+.mini-screen canvas {
+  display: block;
+  max-width: 100%;
+}

@@ -1,0 +1,276 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html {
+  background: var(--wall);
+  font-family: var(--font);
+  line-height: 1.4;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+html.boot[data-time='night'] {
+  /* until the room is there: as dark as its wall is where the lamp does not reach */
+  background: color-mix(in srgb, var(--wall) 34%, #150f2c);
+}
+/* the page is not built yet (index.html) */
+.boot body {
+  visibility: hidden;
+}
+body {
+  margin: 0;
+  height: var(--vh);
+  overflow: hidden;
+  color: var(--fg);
+}
+h1,
+h2,
+h3,
+h4,
+p,
+ul,
+ol,
+dl,
+dd {
+  margin: 0;
+  padding: 0;
+}
+ul,
+ol {
+  list-style: none;
+}
+h3 {
+  font-size: 1.2rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+a {
+  color: inherit;
+}
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+button {
+  touch-action: manipulation;
+}
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.no-ring:focus,
+main:focus,
+.panel-body:focus {
+  outline: none;
+}
+[hidden] {
+  display: none !important;
+}
+.sr-only {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.skip-link {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  z-index: 50;
+  padding: 10px 14px;
+  background: var(--paper);
+  color: var(--paper-fg);
+  font-weight: 700;
+  transform: translateY(-80px);
+}
+.skip-link:focus {
+  transform: none;
+}
+.noscript {
+  padding: 24px;
+  text-align: center;
+}
+.small {
+  font-size: 0.92rem;
+}
+.muted {
+  color: var(--fg-2);
+}
+.ok {
+  color: var(--ok);
+}
+.error {
+  color: var(--err);
+}
+.error:empty {
+  display: none;
+}
+svg.ico {
+  width: 1.25em;
+  height: 1.25em;
+  flex: none;
+}
+canvas.pix,
+canvas.lcd {
+  image-rendering: pixelated;
+}
+canvas.pix {
+  display: block;
+  flex: none;
+}
+
+/* ---------- buttons ---------- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 6px 16px 7px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--quiet);
+  color: inherit;
+  font-weight: 600;
+  line-height: 1.15;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+.btn.small {
+  padding-inline: 13px;
+}
+.btn.primary {
+  background: var(--btn);
+  color: var(--btn-fg);
+}
+.btn.quiet {
+  padding-inline: 8px;
+  background: none;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.btn.danger {
+  background: none;
+  box-shadow: inset 0 0 0 2px currentColor;
+  color: var(--err);
+}
+.btn.danger.solid {
+  box-shadow: none;
+  background: var(--red);
+  color: #fff;
+}
+@media (hover: hover) {
+  .btn:hover {
+    background: var(--quiet-hover);
+  }
+  .btn.primary:not(:disabled, [aria-disabled='true']):hover {
+    background: color-mix(in srgb, var(--btn) 86%, var(--btn-fg));
+  }
+  .btn.quiet:hover,
+  .btn.danger:hover {
+    background: var(--quiet);
+  }
+  .btn.danger.solid:not(:disabled, [aria-disabled='true']):hover {
+    background: color-mix(in srgb, var(--red) 86%, #000);
+  }
+}
+.btn:active {
+  transform: translateY(1px);
+}
+.btn:is(:disabled, [aria-disabled='true']) {
+  background: var(--quiet);
+  color: var(--fg-2);
+  cursor: default;
+  transform: none;
+}
+
+/* ---------- fields ---------- */
+input[type='text'],
+select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 0;
+  border-bottom: 2px solid var(--fg);
+  border-radius: 5px 5px 0 0;
+  background: var(--field, var(--paper));
+  color: var(--paper-fg);
+  /* no zoom on focus on phones */
+  font-size: 1rem;
+}
+::placeholder {
+  color: var(--paper-fg-2);
+  opacity: 1;
+}
+.field-row {
+  display: flex;
+  gap: 8px;
+}
+.field-row .btn {
+  flex: none;
+  min-height: 44px;
+}
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+:is([data-layout='phone'], [data-layout='land']) .btn {
+  min-height: 44px;
+}
+@media (pointer: coarse) {
+  .btn {
+    min-height: 44px;
+  }
+}
+
+.coin {
+  width: 22px;
+  height: 22px;
+  flex: none;
+}
+.coin-side {
+  fill: #a96d12;
+}
+.coin-face {
+  fill: #ffd45c;
+}
+.coin-dark {
+  fill: #f0b332;
+}
+.coin-print {
+  fill: #a96d12;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* a thing in flight (src/ui/motion.ts) */
+.tossed {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 90;
+  pointer-events: none;
+}
+.tossed > * {
+  width: 100%;
+  height: 100%;
+}

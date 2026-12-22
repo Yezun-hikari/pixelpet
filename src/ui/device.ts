@@ -3,10 +3,9 @@
  * A = next (icon / menu entry), B = OK, C = back. Icons and menu rows can also be clicked / tapped directly.
  * Keyboard: ←/→ or 1/2/3 = A/B/C, Enter = B, Escape/Backspace = C.
  */
-import { H, Lcd, spriteCanvas, W } from '../art/lcd.ts';
+import { H, Lcd, W } from '../art/lcd.ts';
 import { drawClock, drawMenu, drawStatus, lcdText, menuRowAt, STATUS_PAGES, type MenuEntry } from '../art/screens.ts';
-import { drawVisit, ANIM_MS, drawBackground, drawPetAt, drawRoom, GROUND, newSceneState, petBounds, petSize, type Anim, type AnimKind, type Look, type PetMood } from '../art/scene.ts';
-import { FOOD, TOY } from '../art/sprites.ts';
+import { drawVisit, ANIM_MS, drawBackground, drawPetAt, drawRoom, GROUND, newSceneState, petBounds, petSize, touchEgg, type Anim, type AnimKind, type Look, type PetMood } from '../art/scene.ts';
 import { DIRTY_POOP, HUNGRY, ITEM, ITEMS, STAGE_MIN } from '../game/rules.ts';
 import { calling, nextNeed, whimText } from '../game/info.ts';
 import { hatched } from '../game/sim.ts';
@@ -14,9 +13,11 @@ import type { Game, Pet } from '../game/types.ts';
 import { GAMES, type MiniGame, type Result } from '../minigames/games.ts';
 import { h } from './dom.ts';
 import { icon } from './icons.ts';
+import { calm, moment } from './motion.ts';
 import { MessageLine, type LineState } from './msgline.ts';
 import { haptic, sfx } from './sound.ts';
-import { BEZEL, EGG_PATH, ICONS_BOTTOM, ICONS_TOP, KEY_HIT, KEYS, LCD, place, SEAM_PATH, VIEW, WORDMARK } from './shell-geometry.ts';
+import { Swing } from './swing.ts';
+import { BEZEL, type Box, EGG_PATH, ICONS_BOTTOM, ICONS_TOP, KEY_HIT, KEYS, LCD, place, SEAM_PATH, VIEW, WORDMARK } from './shell-geometry.ts';
 
 export interface DeviceHost {
   game(): Game;
@@ -56,6 +57,10 @@ export interface DeviceOverlay {
   off(id: IconId): boolean;
   /** The default of the message line. */
   line(): LineState;
+  /** A duel runs (nothing may cover the device). */
+  readonly dueling?: boolean;
+  /** Its line (waiting for an answer, a result) must be seen now: news wait. */
+  readonly holds?: boolean;
 }
 const ICON_ORDER: IconId[] = ['feed', 'light', 'play', 'medicine', 'clean', 'status', 'discipline'];
 const ICON_LABEL: Record<IconId, string> = {
@@ -75,8 +80,22 @@ const KEY_INFO: Record<Key, { cap: string; label: string }> = {
 };
 const IDLE_MS = 125;
 const COACH_KEY = 'pixelpet-coach';
-/** First start: the short how-to in the message line once the pet has hatched and needs nothing (the keys pulse as well). */
-const COACH_LINE: LineState = { text: 'Tipp: A wählen · B OK · C zurück', icon: 'info', hint: 'oder ein Symbol antippen' };
+/**
+ * The first minute: warm the egg, feed the newborn, play with it, and at last the keys. The step follows from the game;
+ * `data-coach` on the device makes the part that is meant move.
+ */
+type CoachStep = 'egg' | 'feed' | 'menu' | 'play' | 'keys';
+const COACH_KEYS: LineState = { text: 'Tipp: A wählen · B OK · C zurück', icon: 'info', hint: 'oder ein Symbol antippen' };
+/** The hint to play goes by itself after a while. */
+const COACH_PLAY_MS = 90_000;
+/** Answers of the egg (every third touch says something). */
+const EGG_SAYS = ['Klopf, klopf – da bewegt sich etwas!', 'Dein Ei wird schön warm.', 'Von innen klopft es zurück!', 'Es wackelt vor Vorfreude.'];
+/** While the pet calls, the device rattles again after this long. */
+const CALL_AGAIN_MS = 24_000;
+/** Scenes on the LCD that nothing should cover. */
+const BIG: AnimKind[] = ['hatch', 'evolve', 'marry'];
+/** From here on (ms) the scene shows who it is: news, gauges and icons do not tell before. */
+const REVEAL: Partial<Record<AnimKind, number>> = { hatch: 1600, evolve: 2250 };
 
 interface MenuItem extends MenuEntry {
   run: () => void;
@@ -102,6 +121,9 @@ export class Device {
   private readonly icons = new Map<IconId, HTMLButtonElement>();
   private readonly keys = new Map<Key, HTMLButtonElement>();
   private readonly keyDownAt = new Map<Key, number>();
+  private readonly keyUp = new Map<Key, number>();
+  /** Keyboard keys that are down (their key-up counts wherever the focus is by then). */
+  private readonly held = new Map<string, Key>();
   /** The message line; placed by the page (under the device, or next to it in landscape). */
   readonly line = new MessageLine();
   /**
@@ -123,6 +145,12 @@ export class Device {
   private iconState = '';
   private dirty = true;
   private overlay: DeviceOverlay | null = null;
+  private readonly swing: Swing;
+  private rattledAt = 0;
+  private eggTouches = 0;
+  /** First start: guidance is on until the player got around once. */
+  private coaching = false;
+  private coachPlaySince = 0;
 
   constructor(private readonly host: DeviceHost) {
     this.canvas = h('canvas', { class: 'lcd', role: 'img', 'aria-label': 'Bildschirm des Haustiers' });
@@ -135,9 +163,8 @@ export class Device {
         b.append(h('span', { class: 'icon-glyph' }, icon(id)), h('span', { class: 'icon-label', text: ICON_LABEL[id] }));
         b.addEventListener('click', () => {
           this.touch();
-          this.coachDone();
-          sfx.click();
-          haptic();
+          this.coachInput(id);
+          sfx.key();
           if (this.overlay && this.overlay.icon(id) !== false) return;
           if (id === 'call') {
             this.explainCall();
@@ -204,10 +231,11 @@ export class Device {
     place(screen, LCD);
     const mark = h('div', { class: 'wordmark', 'aria-hidden': 'true', text: 'Pixelpet' });
     place(mark, WORDMARK);
+    const shell = shellSvg();
     this.el = h(
       'section',
       { class: 'device', 'aria-label': 'Pixelpet-Handheld' },
-      shellSvg(),
+      shell,
       mark,
       top,
       screen,
@@ -215,9 +243,11 @@ export class Device {
       h('div', { class: 'keys', role: 'group', 'aria-label': 'Tasten A, B und C' }, key('a'), key('b'), key('c')),
     );
 
-    // first visit: the keys pulse and the message line explains them, until the first use
+    this.swing = new Swing(this.el);
+    this.pushable(shell);
+
     try {
-      if (!localStorage.getItem(COACH_KEY)) this.el.classList.add('coach');
+      this.coaching = !localStorage.getItem(COACH_KEY);
     } catch {
       /* storage blocked */
     }
@@ -232,16 +262,25 @@ export class Device {
       const k = map[e.key];
       if (!k) return;
       e.preventDefault();
-      if (!e.repeat) this.press(k, true);
+      if (e.repeat || this.held.has(e.key)) return;
+      this.held.set(e.key, k);
+      this.press(k, true);
     });
-    window.addEventListener('keyup', (e) => {
-      if (!this.keysActive || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
-      const map: Record<string, Key> = { ArrowLeft: 'a', ArrowRight: 'b', '1': 'a', '2': 'b', '3': 'c', Escape: 'c', Backspace: 'c', Enter: 'b' };
-      const k = map[e.key];
-      if (!k) return;
+    const letGo = (key: string) => {
+      const k = this.held.get(key);
+      if (!k || !this.held.delete(key)) return;
       this.press(k, false);
-    });
+    };
+    window.addEventListener('keyup', (e) => letGo(e.key));
+    window.addEventListener('blur', () => [...this.held.keys()].forEach(letGo));
+
+    // in sight again (back from a section) or another size: painted before the browser shows it, never the old picture
+    new ResizeObserver(() => {
+      if (!this.raf || this.el.offsetWidth === 0) return;
+      this.swing.settle();
+      // (games and visits are drawn every frame anyway, by the clock of the frames)
+      if (!this.playing && !this.overlay) this.draw(clock());
+    }).observe(screen);
   }
 
   /**
@@ -295,8 +334,61 @@ export class Device {
     this.line.post(text, 'say');
   }
 
-  animate(kind: AnimKind, item?: string, extra: Pick<Anim, 'look' | 'partner'> = {}): void {
-    this.anim = { kind, start: Date.now(), item, ...extra };
+  animate(kind: AnimKind, item?: string, extra: Pick<Anim, 'look' | 'partner' | 'gain' | 'learned' | 'poop' | 'from'> = {}): void {
+    this.anim = { kind, start: clock(), item, ...extra };
+    // the big scenes are seen: nothing else on the LCD (a running game ends first, see draw)
+    if (BIG.includes(kind) && !this.playing) this.mode = { kind: 'room' };
+    this.holdNews();
+  }
+
+  /** News never cover the rules of a running minigame or a duel and never run ahead of a big scene: they show afterwards. */
+  private holdNews(): void {
+    this.line.setHold(this.mode.kind === 'game' || this.secret || (!!this.overlay?.holds && this.el.offsetWidth > 0));
+  }
+
+  private get secret(): boolean {
+    return this.untilReveal > 0;
+  }
+  private get untilReveal(): number {
+    const a = this.anim;
+    return a ? (REVEAL[a.kind] ?? 0) - (clock() - a.start) : 0;
+  }
+
+  /**
+   * Whatever would tell the end of a big scene (its coins, a number at "Mehr") waits for it. True if nothing has to wait;
+   * else `run` is called when the scene has shown who it is (which starts later if a game has to end first).
+   */
+  told(run: () => void): boolean {
+    const ms = this.untilReveal;
+    if (ms <= 0) return true;
+    setTimeout(() => this.told(run) && run(), ms);
+    return false;
+  }
+
+  /** A game, a duel or a big scene is on the LCD: nothing else should ask for attention now. */
+  get busy(): boolean {
+    return this.playing || !!this.overlay?.dueling || this.bigScene;
+  }
+
+  private get bigScene(): boolean {
+    return this.anim !== null && BIG.includes(this.anim.kind);
+  }
+
+  /** The first minute's guidance waits for the player to feed the newborn. */
+  get guiding(): boolean {
+    const step = this.coachStep(this.host.game());
+    return step === 'feed' || step === 'menu';
+  }
+
+  /** Something gives the whole device a push (degrees per second). */
+  push(v: number): void {
+    this.swing.push(v);
+  }
+
+  /** The pet calls: the device rattles on its chain. */
+  call(): void {
+    this.rattledAt = clock();
+    this.swing.shake();
   }
 
   /** Show a hat / background on the LCD without wearing it (null: the real look again). */
@@ -313,6 +405,7 @@ export class Device {
   reset(): void {
     this.touch();
     this.mode = { kind: 'room' };
+    this.anim = null;
   }
 
   /** Hands the LCD, keys and icons to `o` (null: the device is the pet's own again). */
@@ -344,7 +437,7 @@ export class Device {
     const s = this.scene;
     s.x = s.from = s.to = x;
     s.t0 = s.t1 = 0;
-    s.nextMove = Date.now() + 1500;
+    s.nextMove = clock() + 1500;
   }
 
   // ---------- input ----------
@@ -353,18 +446,97 @@ export class Device {
   private showKey(k: Key, down: boolean): void {
     const b = this.keys.get(k);
     if (!b) return;
+    clearTimeout(this.keyUp.get(k));
     if (down) {
       this.keyDownAt.set(k, performance.now());
       b.classList.add('pressed');
       return;
     }
     const wait = Math.max(0, 110 - (performance.now() - (this.keyDownAt.get(k) ?? 0)));
-    setTimeout(() => b.classList.remove('pressed'), wait);
+    this.keyUp.set(k, window.setTimeout(() => b.classList.remove('pressed'), wait));
+  }
+
+  /** The plastic body can be pushed with a tap or pulled aside; keys, icons and the LCD do their own thing. */
+  private pushable(shell: SVGElement): void {
+    let id: number | null = null;
+    let x0 = 0;
+    let far = 1;
+    let pulled = false;
+    shell.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || id !== null) return;
+      id = e.pointerId;
+      x0 = e.clientX;
+      far = Math.max(120, e.clientY - this.el.parentElement!.getBoundingClientRect().top);
+      pulled = false;
+      shell.setPointerCapture(id);
+    });
+    shell.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== id) return;
+      const dx = e.clientX - x0;
+      if (!pulled && Math.abs(dx) < 5) return;
+      pulled = true;
+      this.swing.hold((-Math.atan(dx / far) * 180) / Math.PI);
+    });
+    const up = (e: PointerEvent) => {
+      if (e.pointerId !== id) return;
+      id = null;
+      if (pulled) this.swing.hold(null);
+      else {
+        // a tap on the left pushes it to the right, and the other way round
+        const r = this.el.getBoundingClientRect();
+        const side = (x0 - (r.left + r.width / 2)) / (r.width / 2);
+        this.swing.push(side < 0 ? -10 + side * 4 : 10 + side * 4);
+      }
+      haptic(12);
+      moment('nudge');
+      this.nudged();
+    };
+    shell.addEventListener('pointerup', up);
+    shell.addEventListener('pointercancel', up);
+    // (also when the device goes out of sight in the middle of it)
+    shell.addEventListener('lostpointercapture', up);
+  }
+
+  /** Whoever is inside feels it: the egg wobbles, the pet hops. No effect on its values. */
+  private nudged(): void {
+    if (this.overlay || this.mode.kind !== 'room' || this.anim) return;
+    const g = this.host.game();
+    const p = g.pet;
+    this.touch();
+    if (g.daycare) return;
+    if (p.stage === 'egg') {
+      touchEgg(this.scene, clock());
+      const n = this.eggTouches++;
+      if (n % 3 === 0) this.say(EGG_SAYS[(n / 3) % EGG_SAYS.length]);
+    } else if (hatched(p) && p.lightsOn && !p.asleep && !p.sick) this.animate('poke');
+  }
+
+  /** The first minute: using what is meant (or, at its end, anything) finishes the guidance. */
+  private coachInput(id: IconId | null): void {
+    if (!this.coaching) return;
+    const step = this.coachStep(this.host.game());
+    if (step === 'keys' || (step === 'play' && id === 'play')) this.coachDone();
+  }
+
+  private coachStep(g: Game): CoachStep | null {
+    if (!this.coaching) return null;
+    const p = g.pet;
+    if (g.daycare || p.stage === 'gone') return null;
+    if (p.stage === 'egg') return 'egg';
+    if (this.bigScene) return null;
+    if (this.mode.kind === 'menu') return 'menu';
+    if (this.mode.kind !== 'room' || this.overlay) return null;
+    if (!p.asleep && p.hunger <= HUNGRY) return 'feed';
+    if (calling(g)) return null;
+    if (p.stage === 'baby' && !g.stats.gamesPlayed) {
+      this.coachPlaySince ||= Date.now();
+      if (Date.now() - this.coachPlaySince < COACH_PLAY_MS) return 'play';
+    }
+    return 'keys';
   }
 
   private coachDone(): void {
-    if (!this.el.classList.contains('coach')) return;
-    this.el.classList.remove('coach');
+    this.coaching = false;
     try {
       localStorage.setItem(COACH_KEY, '1');
     } catch {
@@ -374,15 +546,16 @@ export class Device {
 
   private press(k: Key, down: boolean): void {
     this.touch();
-    if (down) this.coachDone();
+    if (down) this.coachInput(null);
     this.showKey(k, down);
-    if (down) haptic();
+    sfx.key(down);
+    // the thumb gives the toy a tiny push (not in games, where keys are hammered)
+    if (down && !this.playing && !this.overlay) this.swing.push({ a: -2.2, b: 1.2, c: 2.2 }[k]);
     if (this.overlay) {
       if (!down) {
         this.overlay.release?.(k);
         return;
       }
-      sfx.click();
       this.overlay.press(k);
       return;
     }
@@ -405,7 +578,6 @@ export class Device {
       return;
     }
     if (!down) return;
-    sfx.click();
     if (m.kind === 'menu') {
       if (k === 'a') m.index = (m.index + 1) % m.items.length;
       else if (k === 'b') {
@@ -434,6 +606,7 @@ export class Device {
       this.line.dropSay();
     } else if (k === 'b') {
       if (this.selected >= 0) this.activate(ICON_ORDER[this.selected]);
+      else if (this.host.game().pet.stage === 'egg') this.nudged(); // the hand on the egg, for the keyboard
       else {
         // nothing chosen yet: start with the first icon
         this.selected = 0;
@@ -448,9 +621,9 @@ export class Device {
 
   private tap(e: PointerEvent): void {
     this.touch();
-    const r = this.canvas.getBoundingClientRect();
-    const x = ((e.clientX - r.left) / r.width) * W;
-    const y = ((e.clientY - r.top) / r.height) * H;
+    // (offsetX / Y: right also while the device swings)
+    const x = (e.offsetX / this.canvas.clientWidth) * W;
+    const y = (e.offsetY / this.canvas.clientHeight) * H;
     if (this.overlay) {
       const o = this.overlay;
       const k = o.tap(x, y);
@@ -482,14 +655,18 @@ export class Device {
     } else if (m.kind === 'menu') {
       const row = menuRowAt(y, m.index, m.items.length);
       if (row >= 0) {
-        sfx.click();
+        sfx.key();
         this.mode = { kind: 'room' };
         m.items[row].run();
       }
     } else if (m.kind === 'status') {
-      sfx.click();
+      sfx.key();
       m.page = (m.page + 1) % STATUS_PAGES;
     } else if (m.kind === 'clock') this.mode = { kind: 'room' };
+    else {
+      haptic();
+      this.nudged();
+    }
   }
 
   private checkGame(): void {
@@ -497,12 +674,16 @@ export class Device {
     if (m.kind === 'game' && m.game.result) {
       const r = m.game.result;
       this.mode = { kind: 'room' };
+      // the result's own messages may show at once, in their order
+      this.holdNews();
       this.host.gameOver(r);
     }
   }
 
   private activate(id: IconId): void {
     const g = this.host.game();
+    // (what was said before does not belong to what opens now)
+    this.line.dropSay();
     switch (id) {
       case 'feed': {
         const items: MenuItem[] = [
@@ -594,7 +775,7 @@ export class Device {
       this.iconState = key;
       for (const [id, b] of this.icons) {
         const off = offs.includes(id);
-        b.classList.remove('active', 'on');
+        b.classList.remove('active', 'on', 'idle');
         b.classList.toggle('off', off);
         b.setAttribute('aria-label', off ? `${ICON_LABEL[id]} (geht gerade nicht)` : ICON_LABEL[id]);
       }
@@ -612,15 +793,25 @@ export class Device {
       discipline: awake && !!p.whim,
       call: calling(g),
     };
-    const key = Object.entries(on)
-      .map(([k, v]) => (v ? k : ''))
-      .join();
+    // nothing to do there right now: the picture steps back (the button still says why)
+    const idle: Partial<Record<IconId, boolean>> = {
+      feed: !awake || p.hunger >= 100,
+      light: !live,
+      play: !awake || p.sick > 0,
+      medicine: !live || !p.sick,
+      clean: !live || !p.poop,
+      discipline: !awake,
+      call: !on.call,
+    };
+    const key = [...this.icons.keys()].map((id) => (on[id] ? '!' : idle[id] ? '-' : '.')).join('');
     if (key === this.iconState) return;
     this.iconState = key;
-    for (const [id, b] of this.icons) b.classList.toggle('active', !!on[id]);
-    const call = this.icons.get('call')!;
-    call.classList.toggle('on', !!on.call);
-    call.setAttribute('aria-label', on.call ? 'Ruf: dein Haustier braucht etwas' : 'Ruf');
+    for (const [id, b] of this.icons) {
+      b.classList.toggle('active', !!on[id]);
+      b.classList.toggle('idle', !!idle[id] && !on[id]);
+      b.setAttribute('aria-label', on[id] ? (id === 'call' ? 'Ruf: dein Haustier braucht etwas' : `${ICON_LABEL[id]} (braucht dein Haustier jetzt)`) : idle[id] && id !== 'call' ? `${ICON_LABEL[id]} (gerade nicht nötig)` : ICON_LABEL[id]);
+    }
+    this.icons.get('call')!.classList.toggle('on', !!on.call);
   }
 
   // ---------- drawing ----------
@@ -630,13 +821,25 @@ export class Device {
   }
 
   private draw(now: number): void {
-    // news never cover the rules of a running minigame (they show once it is over)
-    this.line.setHold(this.mode.kind === 'game');
+    this.holdNews();
     this.settleTap();
     const g = this.host.game();
     const lcd = this.lcd;
     const m = this.mode;
     let dark = false;
+    const inEgg = this.secret && this.anim?.kind === 'hatch';
+    if (!inEgg) this.line.meters.update(g);
+    if (this.anim) {
+      // a big scene waits for the end of a game
+      if (m.kind === 'game' && this.bigScene) this.anim.start = now;
+      else if (now - this.anim.start > ANIM_MS[this.anim.kind]) this.anim = null;
+    }
+    const coach = this.coachStep(g) ?? undefined;
+    if (this.el.dataset.coach !== coach) {
+      if (coach) this.el.dataset.coach = coach;
+      else delete this.el.dataset.coach;
+    }
+    if (m.kind === 'room' && !this.overlay && !calm() && now - this.rattledAt > CALL_AGAIN_MS && calling(g)) this.call();
     // hidden behind a subpage (phones): only the message line and the icons keep up (a running game is paused)
     // (update may hand the device back: its walk home is over)
     this.overlay?.update(now);
@@ -649,7 +852,6 @@ export class Device {
       return;
     }
     if (this.el.offsetWidth === 0) {
-      if (this.anim && now - this.anim.start > ANIM_MS[this.anim.kind]) this.anim = null;
       this.paintState(g);
       this.line.setDevice(this.lineState(g, true));
       return;
@@ -666,11 +868,13 @@ export class Device {
       this.checkGame();
     } else {
       dark = drawRoom(lcd, this.preview ? { ...g, ...this.preview } : g, this.scene, this.anim, now).dark;
-      if (this.anim && now - this.anim.start > ANIM_MS[this.anim.kind]) this.anim = null;
     }
     lcd.flush(dark);
-    this.paintState(g);
-    this.line.setDevice(this.lineState(g));
+    if (inEgg) this.line.setDevice({ text: 'Dein Ei schlüpft!', icon: 'heart' });
+    else {
+      this.paintState(g);
+      this.line.setDevice(this.lineState(g));
+    }
   }
 
   /** The default of the message line: first-start tip, controls of the current screen, or what the pet needs. */
@@ -678,7 +882,8 @@ export class Device {
     const m = this.mode;
     // behind a subpage the keys are out of sight: only what the pet needs
     if (hidden) return m.kind === 'game' ? { text: 'Spiel pausiert', icon: 'play', hint: 'geht beim Gerät weiter' } : this.needState(g);
-    if (this.el.classList.contains('coach')) return this.coachState(g);
+    const coach = this.coachState(g);
+    if (coach) return coach;
     if (m.kind === 'game') return m.game.paused ? { text: 'Spiel pausiert', icon: 'play', hint: 'C: Ende' } : { text: this.gameHelp || 'Minispiel', icon: 'play', hint: 'C: Ende' };
     if (m.kind === 'menu') return { text: 'A: weiter · B: OK', icon: 'info', hint: 'C: zurück' };
     if (m.kind === 'status') return { text: 'A oder B: blättern', icon: 'status', hint: 'C: zurück' };
@@ -691,18 +896,27 @@ export class Device {
     return this.needState(g, true);
   }
 
-  /** First start: the egg first, then the hungry newborn (which icon to tap), otherwise the key tip. */
-  private coachState(g: Game): LineState {
-    const p = g.pet;
-    if (!hatched(p) || g.daycare) return this.needState(g);
-    if (!p.asleep && p.hunger <= HUNGRY) return { text: `${p.name} hat Hunger – tippe auf „Füttern“.`, icon: 'feed' };
-    if (calling(g)) return this.needState(g);
-    return COACH_LINE;
+  /** What the guidance says now (null: nothing, the usual line). */
+  private coachState(g: Game): LineState | null {
+    const name = g.pet.name;
+    switch (this.coachStep(g)) {
+      case 'feed':
+        return { text: `${name} hat Hunger – tippe auf „Füttern“.`, icon: 'feed' };
+      case 'menu':
+        return { text: 'A wählt aus, B nimmt es.', icon: 'info', hint: 'oder antippen' };
+      case 'play':
+        return { text: `${name} will spielen – tippe auf „Spielen“.`, icon: 'play', hint: 'bringt Münzen' };
+      case 'keys':
+        return this.selected < 0 ? COACH_KEYS : null;
+      default:
+        return null;
+    }
   }
 
   private needState(g: Game, keys = false): LineState {
     const call = calling(g);
     const need = g.pet.stage === 'egg' && !g.daycare ? eggText(g.pet) : nextNeed(g.pet, g);
+    if (g.pet.stage === 'egg' && !g.daycare && keys) return { text: need, icon: 'heart', hint: 'Antippen wärmt es' };
     const fine = !call && hatched(g.pet) && !g.daycare && need.endsWith('rundum zufrieden.');
     return { text: need, icon: call ? 'call' : fine ? 'heart' : 'info', hint: fine && keys ? 'C: Uhr' : undefined };
   }
@@ -712,7 +926,7 @@ export class Device {
 function eggText(p: Pet): string {
   const min = Math.max(0, (STAGE_MIN.egg ?? 0) - p.stageMin);
   if (min <= 0) return 'Dein Ei schlüpft gleich!';
-  return `Dein Ei schlüpft in etwa ${min === 1 ? 'einer Minute' : `${min} Minuten`} – schau gleich wieder rein.`;
+  return `Dein Ei schlüpft in etwa ${min === 1 ? 'einer Minute' : `${min} Minuten`}.`;
 }
 
 interface MiniEntry {
@@ -746,7 +960,7 @@ function miniLoop(t: number): void {
 /** A small, animated LCD of another pet (visits, friends list). */
 export function miniLcd(look: Look, scale = 4, mood: PetMood = {}): { el: HTMLElement; stop: () => void } {
   const canvas = h('canvas', { class: 'lcd mini', role: 'img', 'aria-label': 'Haustier' });
-  const el = h('div', { class: 'mini-screen' }, canvas, h('div', { class: 'glass', 'aria-hidden': 'true' }));
+  const el = h('div', { class: 'mini-screen' }, canvas);
   const lcd = new Lcd(canvas, scale);
   const st = newSceneState();
   const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -769,7 +983,7 @@ export function miniLcd(look: Look, scale = 4, mood: PetMood = {}): { el: HTMLEl
  */
 export function closeUp(getLook: () => Look, targetH = 96): { el: HTMLElement; canvas: HTMLCanvasElement; refresh: () => void } {
   const canvas = h('canvas', { class: 'lcd mini', role: 'img', 'aria-label': 'Dein Haustier' });
-  const el = h('div', { class: 'mini-screen live closeup' }, canvas, h('div', { class: 'glass', 'aria-hidden': 'true' }));
+  const el = h('div', { class: 'mini-screen live closeup' }, canvas);
   const full = new Lcd(document.createElement('canvas'), 1);
   const mask = new Lcd(document.createElement('canvas'), 1);
   let out: Lcd | null = null;
@@ -844,11 +1058,6 @@ function cropRows(look: Look): number {
   return rows;
 }
 
-export function itemIcon(id: string, scale = 4): HTMLCanvasElement | null {
-  const s = FOOD[id] ?? TOY[id];
-  return s ? spriteCanvas(s, scale) : null;
-}
-
 const NS = 'http://www.w3.org/2000/svg';
 function svgEl(tag: string, attrs: Record<string, string | number>, ...kids: SVGElement[]): SVGElement {
   const e = document.createElementNS(NS, tag);
@@ -857,31 +1066,55 @@ function svgEl(tag: string, attrs: Record<string, string | number>, ...kids: SVG
   return e;
 }
 
-/** The molded shell: matte egg with a seam, key ring, recessed LCD bezel and key wells. */
+/**
+ * The shell, flat-shaded with the room's light (upper left): side wall, face, light edge, shadow plane; the
+ * two-coloured plate with the LCD, the key wells, and the ball chain it hangs from. Its shadow lies on the wall
+ * behind it. Colours: src/styles/device.css.
+ */
 function shellSvg(): SVGElement {
-  const stop = (o: number, cls: string) => svgEl('stop', { offset: o, class: cls });
-  const defs = svgEl(
-    'defs',
-    {},
-    svgEl('radialGradient', { id: 'pp-body', cx: 0.4, cy: 0.32, r: 0.78 }, stop(0, 'st-hi'), stop(0.55, 'st-a'), stop(1, 'st-b')),
-    svgEl('radialGradient', { id: 'pp-rim', cx: 0.5, cy: 0.5, r: 0.56 }, stop(0.78, 'st-rim0'), stop(1, 'st-rim1')),
-    svgEl('linearGradient', { id: 'pp-bezel', x1: 0, y1: 0, x2: 0, y2: 1 }, stop(0, 'st-bz0'), stop(1, 'st-bz1')),
-  );
-  const ks = (['a', 'b', 'c'] as const).map((k) => svgEl('circle', { cx: KEYS[k].cx, cy: KEYS[k].cy + 0.6, r: KEYS[k].r + 1.3, class: 'key-well' }));
+  const path = (d: string, cls: string, extra: Record<string, string | number> = {}) => svgEl('path', { d, class: cls, ...extra });
+  const box = (b: Box, grow: number, rx: number, cls: string, extra: Record<string, string | number> = {}) =>
+    svgEl('rect', { x: b.x - grow, y: b.y - grow, width: b.w + 2 * grow, height: b.h + 2 * grow, rx, class: cls, ...extra });
+  const clip = (id: string, ...kids: SVGElement[]) => svgEl('clipPath', { id }, ...kids);
+  // everything but the shifted outline: clipped to the outline this leaves a clean shadow plane on one side
+  const around = 'M-60 -60H160V200H-60Z';
+  const chain = (cls: string) => svgEl('line', { x1: 50, y1: -5.5, x2: 50, y2: -400, class: cls });
+  const ks = (['a', 'b', 'c'] as const).flatMap((k) => {
+    const { cx, cy, r } = KEYS[k];
+    return [svgEl('circle', { cx: cx + 0.5, cy: cy + 1.3, r: r + 1.5, class: 'well-light' }), svgEl('circle', { cx, cy: cy + 0.7, r: r + 1.5, class: 'well' })];
+  });
   return svgEl(
     'svg',
     { class: 'shell-svg', viewBox: `${VIEW.x} ${VIEW.y} ${VIEW.w} ${VIEW.h}`, 'aria-hidden': 'true', focusable: 'false' },
-    defs,
-    // key ring lug and ring
-    svgEl('rect', { x: 43, y: 2.5, width: 14, height: 10, rx: 4, class: 'lug' }),
-    svgEl('rect', { x: 47, y: 4.5, width: 6, height: 3, rx: 1.5, class: 'lug-hole' }),
-    svgEl('circle', { cx: 50, cy: 1.2, r: 5.4, class: 'ring' }),
-    svgEl('path', { d: EGG_PATH, class: 'egg-body', id: 'pp-egg' }),
-    svgEl('path', { d: EGG_PATH, class: 'egg-rim' }),
-    svgEl('path', { d: SEAM_PATH, class: 'egg-seam' }),
-    svgEl('rect', { x: BEZEL.x - 1.2, y: BEZEL.y - 1.2, width: BEZEL.w + 2.4, height: BEZEL.h + 2.4, rx: 6.6, class: 'bezel-lip' }),
-    svgEl('rect', { x: BEZEL.x, y: BEZEL.y, width: BEZEL.w, height: BEZEL.h, rx: 5.4, class: 'bezel' }),
-    svgEl('rect', { x: LCD.x - 0.6, y: LCD.y - 0.6, width: LCD.w + 1.2, height: LCD.h + 1.2, rx: 1.6, class: 'lcd-well' }),
+    svgEl('defs', {}, clip('pp-egg', svgEl('path', { d: EGG_PATH })), clip('pp-plate', box(BEZEL, 2, 8, ''))),
+    // on the wall
+    svgEl('g', { class: 'wall-shadow', transform: 'translate(7 8)' }, chain('chain'), svgEl('circle', { cx: 50, cy: 0, r: 5, class: 'ring' }), path(EGG_PATH, 'cast')),
+    // chain, ring, lug
+    chain('chain'),
+    chain('chain-shine'),
+    svgEl('circle', { cx: 50, cy: 0, r: 5, class: 'ring' }),
+    path('M46.2 -3.2A5 5 0 0 1 51.5 -4.8', 'ring-shine'),
+    path('M43 12V6.5A4 4 0 0 1 47 2.500H53A4 4 0 0 1 57 6.500V12Z', 'side'),
+    path('M43 12V6.5A4 4 0 0 1 47 2.500H52A4 4 0 0 1 55.600 6.500V12Z', 'face'),
+    svgEl('circle', { cx: 50, cy: 0, r: 5, class: 'ring', 'stroke-dasharray': '9 40', 'stroke-dashoffset': -3.4 }),
+    // body
+    path(EGG_PATH, 'side', { transform: 'translate(.7 1.900)' }),
+    path(EGG_PATH, 'face'),
+    svgEl(
+      'g',
+      { 'clip-path': 'url(#pp-egg)' },
+      path(`${around}${EGG_PATH}`, 'shade', { transform: 'translate(-5.500 -4.500)', 'fill-rule': 'evenodd' }),
+      path(`${around}${EGG_PATH}`, 'edge-light', { transform: 'translate(1.100 1.300)', 'fill-rule': 'evenodd' }),
+    ),
+    path(SEAM_PATH, 'seam'),
+    // plate and LCD
+    box(BEZEL, 2, 8, 'plate-side', { transform: 'translate(.5 1.100)' }),
+    box(BEZEL, 2, 8, 'plate'),
+    svgEl('g', { 'clip-path': 'url(#pp-plate)' }, path(`M${BEZEL.x + BEZEL.w - 6} 20H120V120H${BEZEL.x + 34}Z`, 'plate-shade')),
+    box(BEZEL, 0, 5, 'bezel'),
+    // (both reach a little under the LCD, or a hairline of the bezel shines through between them)
+    path(`M${LCD.x - 1.2} ${LCD.y + LCD.h + 1.2}V${LCD.y - 1.2}H${LCD.x + LCD.w + 1.2}l-1.7 1.7H${LCD.x + 0.5}V${LCD.y + LCD.h - 0.5}Z`, 'bezel-dark'),
+    path(`M${LCD.x - 1.2} ${LCD.y + LCD.h + 1.2}H${LCD.x + LCD.w + 1.2}V${LCD.y - 1.2}l-1.7 1.7V${LCD.y + LCD.h - 0.5}H${LCD.x + 0.5}Z`, 'bezel-light'),
     ...ks,
   );
 }

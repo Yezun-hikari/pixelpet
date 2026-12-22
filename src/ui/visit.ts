@@ -12,8 +12,9 @@
  * - HostScene     the own device while a friend's pet is in the own room.
  */
 import type { App } from '../app.ts';
-import { W, type Lcd } from '../art/lcd.ts';
+import { textWidth, W, type Lcd } from '../art/lcd.ts';
 import { drawWish, newSceneState, type Look, type PetMood, type SceneState } from '../art/scene.ts';
+import type { FrameName } from '../art/sprites.ts';
 import { drawMenu, lcdText, menuRowAt, type MenuEntry } from '../art/screens.ts';
 import {
   addHearts,
@@ -56,13 +57,17 @@ import type { DeviceOverlay, IconId, Key } from './device.ts';
 import { button, h, modal, toast } from './dom.ts';
 import type { IconName } from './icons.ts';
 import type { LineState } from './msgline.ts';
+import { showMs } from './msgqueue.ts';
 import { sfx } from './sound.ts';
+import { petSticker } from './stickers.ts';
 
 const OUT_MS = 1500;
 const TRIP_MS = 1800;
 const IN_MS = 1500;
 const GREET_MS = 2200;
 const HALLO_MS = 2000;
+/** The host's pet makes room for the visitor. */
+const ASIDE_MS = 1000;
 const GIFT_MS = 5000;
 /** The gift has fallen in (900 ms) and is eaten in four bites of 650 ms. */
 const GIFT_EATEN = 900 + 4 * 650;
@@ -119,6 +124,9 @@ const newId = (): string =>
     ? crypto.randomUUID()
     : 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16));
 const newSeed = (): number => Math.floor(Math.random() * 0x100000000);
+
+const sickFrame = (now: number): FrameName => (Math.floor(now / 700) % 2 ? 'sick0' : 'sick1');
+const sadFrame = (now: number): FrameName => (Math.floor(now / 1200) % 2 ? 'sad' : 'idle0');
 
 /** How another player's pet is doing, from its profile (asleep in the dark, sick, sad); nothing for eggs and gone pets. */
 export function moodOf(f: Profile): PetMood {
@@ -194,6 +202,8 @@ abstract class Scene implements DeviceOverlay {
   private countIdx = -1;
   /** The note on the daily limit, due a little after the result (only while the end screen is up). */
   private note: { at: number; text: string } | null = null;
+  /** What just happened with the duel: shown at once in the scene's own line, never waiting behind older news. */
+  protected told: { until: number; text: string; icon: IconName } | null = null;
   /** The other player's open invitation (its dialog is shown). */
   private asked: { duel: string; t0: number; close: (v: boolean | null) => void } | null = null;
   /** The other player wants a Revanche (on the end screen). */
@@ -210,8 +220,38 @@ abstract class Scene implements DeviceOverlay {
   }
 
   protected set(p: Phase): void {
+    // chatter from before the duel is out of date after it
+    if (DUEL.has(p.k) && !DUEL.has(this.phase.k)) this.app.device.line.dropSays();
     this.phase = p;
     this.countIdx = -1;
+    this.told = null;
+  }
+
+  /** Says what happened with the duel (after `set`: a new phase starts without the old word). */
+  private tell(text: string, icon: IconName = 'play'): void {
+    this.told = { until: Date.now() + showMs(text, 'event'), text, icon };
+    this.tellSection(text, icon);
+  }
+
+  /** On a phone in a section the scene's line is not to be seen (dropped as soon as the device is). */
+  private tellSection(text: string, icon: IconName): void {
+    if (this.app.device.el.offsetWidth === 0) this.app.device.line.post(text, 'say', icon);
+  }
+
+  /** What was told last, while it is news. */
+  protected toldLine(): LineState | null {
+    if (this.told && !document.hidden && Date.now() >= this.told.until) this.told = null;
+    return this.told && { text: this.told.text, icon: this.told.icon };
+  }
+
+  /** The page is seen again: what was told meanwhile is still news. */
+  back(): void {
+    if (this.told) this.told.until = Date.now() + showMs(this.told.text, 'event');
+  }
+
+  /** The line belongs to the duel: other news wait until it is over. */
+  get holds(): boolean {
+    return DUEL.has(this.phase.k) || this.toldLine() !== null;
   }
 
   /** The other player (null: nobody to play with). */
@@ -261,13 +301,13 @@ abstract class Scene implements DeviceOverlay {
     const peer = this.peer;
     if (!peer || !this.peerHere) {
       sfx.bad();
-      this.say(`${peer?.name ?? 'Dein Gegenüber'} ist gerade nicht da – Spiele gehen nur, wenn ihr beide da seid.`, 'play');
-      return this.set({ k: 'idle', t0: Date.now() });
+      this.set({ k: 'idle', t0: Date.now() });
+      return this.tell(`${peer?.name ?? 'Dein Gegenüber'} ist gerade nicht da – Spiele gehen nur, wenn ihr beide da seid.`);
     }
     if (!duelFits(game, peer.dv)) {
       sfx.bad();
-      this.say(olderText(peer.name, game), 'play');
-      return this.set({ k: 'idle', t0: Date.now() });
+      this.set({ k: 'idle', t0: Date.now() });
+      return this.tell(olderText(peer.name, game));
     }
     const duel = newId();
     const seed = newSeed();
@@ -284,11 +324,12 @@ abstract class Scene implements DeviceOverlay {
     if (a) {
       this.send({ k: 'answer', duel: a.duel, yes: true });
       this.startCount(a.game, a.duel, a.seed, now + YES_MS);
+      this.tell('Revanche! Gleich geht’s los.');
       return;
     }
     if (!this.peerHere) {
-      this.say(`${this.peer?.name ?? ''} ist gerade nicht da.`, 'play');
-      return this.set({ k: 'idle', t0: now });
+      this.set({ k: 'idle', t0: now });
+      return this.tell(`${this.peer?.name ?? ''} ist gerade nicht da.`);
     }
     const duel = newId();
     const seed = newSeed();
@@ -312,7 +353,7 @@ abstract class Scene implements DeviceOverlay {
     if (!duelFits(m.game, m.dv ?? 1)) {
       this.send({ k: 'answer', duel: m.duel, yes: false, dv: DUEL_VERSION });
       sfx.bad();
-      this.news(`${peer.name} möchte „${gameName(m.game)}“ spielen, muss dafür aber neu laden.`, 'play');
+      this.tell(`${peer.name} möchte „${gameName(m.game)}“ spielen, muss dafür aber neu laden.`);
       return;
     }
     if (this.phase.k === 'end') {
@@ -328,11 +369,13 @@ abstract class Scene implements DeviceOverlay {
         this.asked = { duel: m.duel, t0, close };
         return [
           h('h2', { text: `${peer.name} fordert dich heraus` }),
+          h('div', { class: 'versus', 'aria-hidden': 'true' }, petSticker({ ...this.myLook, bg: null }, 3), h('span', { class: 'versus-vs', text: 'gegen' }), petSticker({ ...peer.look, bg: null }, 3)),
           h('p', { text: this.inviteText(m.game) }),
+          h('div', { class: 'invite-time' }, h('p', { class: 'small muted', text: `Die Einladung gilt ${EXPIRE_MS / 1000} Sekunden.` }), h('span', { class: 'invite-bar', 'aria-hidden': 'true', style: `animation-duration:${EXPIRE_MS}ms` })),
           h('div', { class: 'toolbar' }, button('Später', () => close(false), { class: 'btn' }), button('Annehmen', () => close(true), { class: 'btn primary' })),
         ];
       },
-      { label: 'Herausforderung', onCancel: null, icon: 'play' },
+      { label: 'Herausforderung', onCancel: null },
     ).then((yes) => {
       // withdrawn, run out or the other one is gone meanwhile (dropAsked): nothing to answer
       if (this.asked?.duel !== m.duel) return;
@@ -340,18 +383,18 @@ abstract class Scene implements DeviceOverlay {
       // Später, Escape, or the scene is not on the device any more: no
       if (!yes || this.app.device.overlaid !== this) {
         this.send({ k: 'answer', duel: m.duel, yes: false });
-        if (this.app.device.overlaid === this) this.say(`Okay, später – ${peer.name} bekommt Bescheid.`, 'play');
+        if (this.app.device.overlaid === this) this.tell(`Okay, später – ${peer.name} bekommt Bescheid.`);
         return;
       }
       if (!this.peerHere || DUEL.has(this.phase.k) || TRAVEL.has(this.phase.k)) {
         this.send({ k: 'answer', duel: m.duel, yes: false });
-        this.say(`${peer.name} ist gerade nicht da.`, 'play');
+        this.tell(`${peer.name} ist gerade nicht da.`);
         return;
       }
       this.ctl.showDevice();
       this.send({ k: 'answer', duel: m.duel, yes: true });
       this.startCount(m.game, m.duel, m.seed, Date.now() + YES_MS);
-      this.news('Du hast angenommen. Gleich geht’s los!', 'play');
+      this.tell('Du hast angenommen. Gleich geht’s los!');
     });
   }
 
@@ -380,12 +423,13 @@ abstract class Scene implements DeviceOverlay {
             this.lastHeard = now;
             this.set({ k: 'yes', t0: now, game: p.game, duel: p.duel, seed: p.seed });
             sfx.happy();
-            this.news(p.again ? `${peer} will auch eine Revanche! Gleich geht’s los.` : `${peer} sagt ja! Gleich geht’s los.`, 'play');
+            this.ctl.showDevice();
+            this.tell(p.again ? `${peer} will auch eine Revanche! Gleich geht’s los.` : `${peer} sagt ja! Gleich geht’s los.`);
           } else {
             this.set({ k: 'idle', t0: now });
             sfx.bad();
-            if (m.dv !== undefined && m.dv !== DUEL_VERSION) this.news(m.dv > DUEL_VERSION ? newerText(p.game) : olderText(peer, p.game), 'play');
-            else this.news(p.again ? `${peer} möchte gerade keine Revanche.` : `${peer} hat gerade keine Zeit.`, 'play');
+            if (m.dv !== undefined && m.dv !== DUEL_VERSION) this.tell(m.dv > DUEL_VERSION ? newerText(p.game) : olderText(peer, p.game));
+            else this.tell(p.again ? `${peer} möchte gerade keine Revanche.` : `${peer} hat gerade keine Zeit.`);
           }
         } else if (m.yes) this.send({ k: 'cancel', duel: m.duel });
         return;
@@ -394,14 +438,15 @@ abstract class Scene implements DeviceOverlay {
         else if (p.k === 'end' && p.id === m.prev && !this.againIn) {
           this.againIn = { duel: m.duel, game: m.game, seed: m.seed };
           sfx.call();
-          this.news(`${peer} will eine Revanche!`, 'play');
+          this.tellSection(`${peer} will eine Revanche!`, 'play');
         } else if (p.k === 'ask' && p.again && p.prev === m.prev) {
           // both want one: the smaller duel id is the one both play
           const pick = m.duel < p.duel ? { game: m.game, duel: m.duel, seed: m.seed } : { game: p.game, duel: p.duel, seed: p.seed };
           this.lastHeard = now;
           this.set({ k: 'yes', t0: now, ...pick });
           sfx.happy();
-          this.news(`${peer} will auch eine Revanche! Gleich geht’s los.`, 'play');
+          this.ctl.showDevice();
+          this.tell(`${peer} will auch eine Revanche! Gleich geht’s los.`);
         } else this.send({ k: 'answer', duel: m.duel, yes: false });
         return;
       case 'cancel':
@@ -409,13 +454,13 @@ abstract class Scene implements DeviceOverlay {
           // the inviting side cancels when its 30 s are over: that is the invitation running out, not a withdrawal
           const ranOut = now - this.asked.t0 >= EXPIRE_MS - 3000;
           this.dropAsked();
-          this.say(ranOut ? `Die Einladung von ${peer} ist abgelaufen.` : `${peer} hat die Einladung zurückgenommen.`, 'play');
+          this.tell(ranOut ? `Die Einladung von ${peer} ist abgelaufen.` : `${peer} hat die Einladung zurückgenommen.`);
         } else if ((p.k === 'ask' || p.k === 'yes' || p.k === 'count') && p.duel === m.duel) {
           this.set({ k: 'idle', t0: now });
-          this.news(`${peer} hat das Duell abgebrochen.`, 'play');
+          this.tell(`${peer} hat das Duell abgebrochen.`);
         } else if (p.k === 'play' && p.id === m.duel && !p.duel.outcome) {
           this.set({ k: 'idle', t0: now });
-          this.news(`${peer} hat das Duell abgebrochen.`, 'play');
+          this.tell(`${peer} hat das Duell abgebrochen.`);
         } else if (this.againIn?.duel === m.duel) this.againIn = null;
         return;
       case 'ping':
@@ -445,13 +490,13 @@ abstract class Scene implements DeviceOverlay {
     const peer = this.peer?.name ?? '';
     if (this.asked && now - this.asked.t0 >= EXPIRE_MS) {
       this.dropAsked();
-      this.say(`Die Einladung von ${peer} ist abgelaufen.`, 'play');
+      this.tell(`Die Einladung von ${peer} ist abgelaufen.`);
     }
     if (p.k === 'ask' && now - p.t0 >= EXPIRE_MS) {
       this.send({ k: 'cancel', duel: p.duel });
       this.set({ k: 'idle', t0: now });
       sfx.bad();
-      this.news(p.again ? `${peer} möchte gerade keine Revanche.` : `${peer} hat gerade keine Zeit. Die Einladung ist abgelaufen.`, 'play');
+      this.tell(p.again ? `${peer} möchte gerade keine Revanche.` : `${peer} hat gerade keine Zeit. Die Einladung ist abgelaufen.`);
       return;
     }
     const id = p.k === 'play' || p.k === 'end' ? p.id : p.k === 'yes' || p.k === 'count' ? p.duel : null;
@@ -467,7 +512,7 @@ abstract class Scene implements DeviceOverlay {
   private peerGone(): void {
     const k = this.phase.k;
     this.set({ k: 'idle', t0: Date.now() });
-    this.news(`${this.peer?.name ?? ''} ist weg – Duell abgebrochen.`, 'alert');
+    this.tell(`${this.peer?.name ?? ''} ist weg – Duell abgebrochen.`, 'alert');
     void k;
   }
 
@@ -490,10 +535,6 @@ abstract class Scene implements DeviceOverlay {
         if (p.duel.outcome && now - p.duel.endAt >= LAST_MS) this.finish(p.duel, p.id, now);
         return true;
       case 'end':
-        if (this.note && now >= this.note.at) {
-          this.say(this.note.text, 'coin');
-          this.note = null;
-        }
         return true;
     }
     return false;
@@ -504,18 +545,18 @@ abstract class Scene implements DeviceOverlay {
     const peer = this.peer;
     const name = peer?.name ?? '';
     const o = duel.outcome!;
-    // always "you : the other one", as in the score line on the LCD
-    const score = `${duel.me}:${duel.opp}`;
+    // each number with its name, in the order of the LCD: nobody has to guess whose is whose
+    const score = `Du ${duel.me}, ${name} ${duel.opp}`;
     let text: string;
     if (duel instanceof HuepfenDuel) {
       const who = duel.stumbled;
-      if (o === 'win') text = `${name} ist raus – du gewinnst ${score}!`;
-      else if (o === 'lose') text = `Du bist raus – ${name} gewinnt ${score}.`;
-      else if (who === 'both') text = `Gleich weit – unentschieden, ${score}.`;
-      else text = `Beide im Ziel – Gleichstand, ${score}.`;
-    } else if (o === 'win') text = `Gewonnen, ${score} gegen ${name}!`;
-    else if (o === 'lose') text = `Verloren, ${score} gegen ${name}.`;
-    else text = `Unentschieden, ${score}.`;
+      if (o === 'win') text = `${name} ist raus – gewonnen! ${score}.`;
+      else if (o === 'lose') text = `Du bist raus – verloren. ${score}.`;
+      else if (who === 'both') text = `Gleich weit – unentschieden. ${score}.`;
+      else text = `Beide im Ziel – Gleichstand. ${score}.`;
+    } else if (o === 'win') text = `Gewonnen! ${score}.`;
+    else if (o === 'lose') text = `Verloren. ${score}.`;
+    else text = `Unentschieden. ${score}.`;
     this.note = null;
     this.set({ k: 'end', duel, id, t0: now, text });
     sfx.happy();
@@ -539,25 +580,28 @@ abstract class Scene implements DeviceOverlay {
         if (k === 'c') {
           this.send({ k: 'cancel', duel: p.duel });
           this.set({ k: 'idle', t0: now });
-          this.say(p.k === 'ask' ? 'Einladung zurückgenommen.' : 'Duell abgebrochen.', 'play');
+          this.tell(p.k === 'ask' ? 'Einladung zurückgenommen.' : 'Duell abgebrochen.');
         }
         return;
       case 'play':
         if (k === 'c') {
           if (!p.duel.outcome) this.send({ k: 'cancel', duel: p.id });
           this.set({ k: 'idle', t0: now });
-          this.say('Duell abgebrochen.', 'play');
+          this.tell('Duell abgebrochen.');
         } else p.duel.press(k, true, now);
         return;
       case 'end':
         // the note on coins belongs to this end screen: it must not cover what comes next
         this.note = null;
-        this.app.device.line.dropSays();
         if (k === 'a') this.revanche(p);
         else {
-          if (this.againIn) this.send({ k: 'answer', duel: this.againIn.duel, yes: false });
+          const asked = this.againIn;
           this.againIn = null;
           this.set({ k: 'idle', t0: now });
+          if (asked) {
+            this.send({ k: 'answer', duel: asked.duel, yes: false });
+            this.tell(`Keine Revanche – ${this.peer?.name ?? ''} bekommt Bescheid.`);
+          }
         }
         return;
     }
@@ -576,9 +620,9 @@ abstract class Scene implements DeviceOverlay {
     if (!DUEL.has(k)) return false;
     const peer = this.peer?.name ?? '';
     this.set({ k: 'idle', t0: Date.now() });
-    if (RUNNING.has(k)) this.news(`${peer} ist weg – Duell abgebrochen.`, 'alert');
-    else if (k === 'ask') this.news(`${peer} ist nicht mehr da – die Einladung fällt aus.`, 'alert');
-    else this.news(`${peer} ist nicht mehr da.`);
+    if (RUNNING.has(k)) this.tell(`${peer} ist weg – Duell abgebrochen.`, 'alert');
+    else if (k === 'ask') this.tell(`${peer} ist nicht mehr da – die Einladung fällt aus.`, 'alert');
+    else this.tell(`${peer} ist nicht mehr da.`, 'freunde');
     return true;
   }
 
@@ -589,7 +633,7 @@ abstract class Scene implements DeviceOverlay {
     else if (p.k === 'play' && !p.duel.outcome) this.send({ k: 'cancel', duel: p.id });
     else return;
     this.set({ k: 'idle', t0: Date.now() });
-    this.say('Duell abgebrochen.', 'play');
+    this.tell('Duell abgebrochen.');
   }
 
   /** The scene is thrown away (account switch, sign-out): open dialogs close, a duel is cancelled. */
@@ -609,8 +653,16 @@ abstract class Scene implements DeviceOverlay {
     else if (p.k === 'yes') drawYes(lcd, peer.name, this.myLook, peer.look, now);
     else if (p.k === 'count') drawCount(lcd, Math.max(0, now - p.t0), this.myLook, peer.look, now);
     else if (p.k === 'play') p.duel.draw(lcd, now);
-    else if (p.k === 'end') drawDuelEnd(lcd, p.duel, now, p.t0);
-    else return false;
+    else if (p.k === 'end') {
+      drawDuelEnd(lcd, p.duel, now, p.t0);
+      // whose number is whose, as in the score line of the game; a score of two digits leaves no room for it
+      const name = lcdText(peer.name, 4);
+      const room = (W - 2 * textWidth(`${p.duel.me}:${p.duel.opp}`)) / 2 - 4;
+      if (Math.max(textWidth('DU', 'small'), textWidth(name, 'small')) <= room) {
+        lcd.text('DU', 2, 11, 1, 'small');
+        lcd.text(name, W - 2 - textWidth(name, 'small'), 11, 1, 'small');
+      }
+    } else return false;
     return true;
   }
 
@@ -629,12 +681,16 @@ abstract class Scene implements DeviceOverlay {
       case 'play':
         return { text: PLAY_HELP[p.duel.game](peer), icon: 'play', hint: 'C: abbrechen' };
       case 'end':
+        if (this.againIn) return { text: `${peer} will eine Revanche!`, icon: 'play', hint: 'A: ja · B: nein' };
+        // the daily limit, a while after the result
+        if (this.note && Date.now() >= this.note.at && Date.now() < this.note.at + showMs(this.note.text, 'event')) return { text: this.note.text, icon: 'coin' };
         return { text: p.text, icon: p.duel.outcome === 'win' ? 'heart' : 'play', hint: 'A: Revanche · B: zurück' };
     }
     return null;
   }
 
   protected say(text: string, icon: IconName = 'info'): void {
+    this.told = null;
     this.app.device.line.post(text, 'say', icon);
   }
 
@@ -731,6 +787,11 @@ class GuestScene extends Scene {
     return this.here;
   }
 
+  /** The own pet has got to the room of `id` (coming in, or there), not on its way to it. */
+  inRoom(id: string): boolean {
+    return this.here?.id === id && this.target?.id === id;
+  }
+
   /** Why the own pet cannot set off to `f` now (on the way, there already, in a duel); null: it can. */
   whyNot(f: { id: string; username: string }): string | null {
     if (this.travelling) return `${this.ownName} ist gerade unterwegs.`;
@@ -798,6 +859,7 @@ class GuestScene extends Scene {
     this.say(f && !f.mood.asleep ? `Tschüss, ${f.petName}!` : 'Auf nach Hause.');
     this.ctl.leaveVisit();
     this.set({ k: 'out', t0: Date.now(), from: this.here, x0: LEFT_X });
+    this.ctl.emit();
   }
 
   /** The friend whose room the own pet is in (arrived or arriving; not on the way home). */
@@ -919,8 +981,8 @@ class GuestScene extends Scene {
         if (at >= TRIP_MS) {
           if (p.to) {
             this.here = p.to;
-            this.ctl.emit();
             this.set({ k: 'in', t0: now });
+            this.ctl.emit();
           } else {
             this.here = null;
             const x1 = Math.max(14, Math.min(50, this.app.device.petX));
@@ -967,7 +1029,7 @@ class GuestScene extends Scene {
       // a visit cheers a sad pet up (its card shows it, too)
       f.mood = { ...f.mood, sad: false };
       this.news(`Du bist bei ${f.username} zu Besuch. ${f.petName} war traurig – jetzt freut sich ${f.petName}.`);
-    } else this.news(`Du bist bei ${f.username} zu Besuch. ${f.petName} freut sich.`);
+    } else this.news(`Du bist bei ${f.username} zu Besuch. ${f.petName} ${f.mood.sick ? 'ist krank, freut sich aber' : 'freut sich'}.`);
     // counted (and the reward of the first visit today) after the arrival news: the message line keeps the order
     this.count();
     this.ctl.emit();
@@ -1026,13 +1088,18 @@ class GuestScene extends Scene {
     const social = this.app.social;
     if (this.sending || !social || !(this.app.g.inventory[item] > 0)) return;
     this.sending = true;
+    // a slow answer: the menu stays, the line says that something happens
+    const slow = setTimeout(() => this.say(`Packe ${accusative(item)} ein …`, 'gift'), 400);
     try {
       // "Hallo!" as the note (the gift dialog of the profile offers the other ones)
       await social.sendGift(f.id, item, 0);
     } catch (e) {
       this.sending = false;
-      this.say(await errorMessage(e, 'Senden fehlgeschlagen.'), 'alert');
+      sfx.bad();
+      this.app.device.line.post(await errorMessage(e, 'Senden fehlgeschlagen.'), 'error');
       return;
+    } finally {
+      clearTimeout(slow);
     }
     this.sending = false;
     if (this.friend !== f || this.app.device.overlaid !== this) return;
@@ -1080,7 +1147,7 @@ class GuestScene extends Scene {
       this.challenge();
       return true;
     }
-    this.say('Das geht nur zu Hause.', 'geraet');
+    if (!this.dueling) this.say('Das geht nur zu Hause.', 'geraet');
     return true;
   }
 
@@ -1090,6 +1157,8 @@ class GuestScene extends Scene {
   }
 
   line(): LineState {
+    const told = this.toldLine();
+    if (told) return told;
     const p = this.phase;
     const f = this.friend;
     switch (p.k) {
@@ -1157,9 +1226,9 @@ class GuestScene extends Scene {
     let other: Pose = asleep
       ? { look: host, x: RIGHT_X, frame: sleepFrame(now), flip: true, zzz: true }
       : sick
-        ? { look: host, x: RIGHT_X, frame: Math.floor(now / 700) % 2 ? 'sick0' : 'sick1', flip: true }
+        ? { look: host, x: RIGHT_X, frame: sickFrame(now), flip: true }
         : sad
-          ? { look: host, x: RIGHT_X, frame: Math.floor(now / 1200) % 2 ? 'sad' : 'idle0', flip: true }
+          ? { look: host, x: RIGHT_X, frame: sadFrame(now), flip: true }
           : { look: host, x: RIGHT_X, frame: idleFrame(this.st[1], now), flip: true };
     let heart = false;
 
@@ -1219,12 +1288,17 @@ class GuestScene extends Scene {
 // ---------- a friend's pet visits the own room ----------
 
 class HostScene extends Scene {
+  /** The own pet walks from where it stood to its place beside the guest. */
+  private readonly from = { x: this.app.device.petX, t0: Date.now() };
+
   constructor(
     ctl: Visits,
     public guest: Peer,
     announce: boolean,
   ) {
     super(ctl);
+    // when the device is the own room again, the pet still stands there
+    this.app.device.petX = LEFT_X;
     this.set({ k: announce ? 'in' : 'idle', t0: Date.now() });
     if (announce) {
       this.news(`${guest.name} ist mit ${guest.pet} zu Besuch!`);
@@ -1241,7 +1315,10 @@ class HostScene extends Scene {
   guestLeft(): void {
     this.peerLost();
     this.fx = [];
+    // (a duel cut short is still said while the guest walks out)
+    const word = this.told;
     this.set({ k: 'leave', t0: Date.now() });
+    this.told = word;
     this.news(`${this.guest.name} ist wieder nach Hause gegangen.`);
   }
 
@@ -1389,6 +1466,8 @@ class HostScene extends Scene {
   }
 
   line(): LineState {
+    const told = this.toldLine();
+    if (told) return told;
     const p = this.phase;
     switch (p.k) {
       case 'menu':
@@ -1417,22 +1496,26 @@ class HostScene extends Scene {
     const g = this.app.g;
     const mine = this.ownLook;
     const asleep = g.pet.asleep;
+    const sick = g.pet.sick > 0 && !asleep;
+    // a sad pet cheers up when the visitor greets it
+    const sad = hearts(g.pet.happy) <= 0 && !asleep && !sick && p.k === 'in';
     const dark = asleep && !g.pet.lightsOn;
     if (dark) lcd.clear();
     else drawRoomBg(lcd, mine.bg, now);
-    let own: Pose = asleep ? { look: mine, x: LEFT_X, frame: sleepFrame(now), flip: false, zzz: true } : { look: mine, x: LEFT_X, frame: idleFrame(this.st[0], now), flip: false };
+    let own: Pose = asleep ? { look: mine, x: LEFT_X, frame: sleepFrame(now), flip: false, zzz: true } : { look: mine, x: LEFT_X, frame: sick ? sickFrame(now) : sad ? sadFrame(now) : idleFrame(this.st[0], now), flip: false };
     let guest: Pose = { look: this.guest.look, x: RIGHT_X, frame: idleFrame(this.st[1], now), flip: true };
     let heart = false;
+    const way = clamp01((now - this.from.t0) / ASIDE_MS);
     if (p.k === 'in' || p.k === 'leave') {
       const k = ease(clamp01(at / IN_MS));
       const w = walk(now);
       const x = p.k === 'in' ? OFF_R + (RIGHT_X - OFF_R) * k : RIGHT_X + (OFF_R - RIGHT_X) * k;
       guest = { ...guest, x, frame: w.frame, lift: w.lift, flip: p.k === 'in' };
-      if (!asleep && p.k === 'in' && at > IN_MS * 0.6) own = { ...own, frame: 'happy' };
+      if (!asleep && !sick && !sad && p.k === 'in' && at > IN_MS * 0.6) own = { ...own, frame: 'happy' };
     } else if (p.k === 'greet' || p.k === 'hallo') {
       const len = p.k === 'greet' ? GREET_MS : HALLO_MS;
       if (at < len - 300) {
-        if (!asleep) own = { ...own, ...hop(at) };
+        if (!asleep && !sick) own = { ...own, ...hop(at) };
         guest = { ...guest, ...hop(at, 260) };
       }
       heart = at > 250 && !asleep;
@@ -1457,6 +1540,10 @@ class HostScene extends Scene {
       const cyc = Math.floor(now / 3900) % 5;
       if (cyc === 1 && !asleep) own = { ...own, flip: true };
       if (cyc === 3) guest = { ...guest, flip: false };
+    }
+    if (way < 1 && !asleep) {
+      const w = walk(now);
+      own = { ...own, x: this.from.x + (LEFT_X - this.from.x) * way, frame: w.frame, lift: w.lift, flip: this.from.x > LEFT_X };
     }
     drawPose(lcd, own, now);
     drawPose(lcd, guest, now);
@@ -1513,7 +1600,8 @@ export class Visits {
   /** The note on the daily duel limit was shown (once per session). */
   private noted = false;
   private tallies = new Map<string, DuelTally>();
-  private loading = false;
+  /** The question for the friends' online status that is under way. */
+  private asking: Promise<void> | null = null;
   /**
    * The own friends: ids (also friends whose pet is hidden) and their usernames where known. Only they get into the
    * own room, and only under their own name (a peer's presence key and name are chosen by its client).
@@ -1551,6 +1639,8 @@ export class Visits {
         this.hostScene?.hidden();
       } else {
         this.hiddenAt = null;
+        this.guestScene.back();
+        this.hostScene?.back();
         this.beat(15_000);
       }
       this.sync();
@@ -1577,6 +1667,11 @@ export class Visits {
   /** The friend whose room the own pet is in (or on its way to); null = at home. */
   get at(): string | null {
     return this.guestScene.friendId;
+  }
+
+  /** The own pet is in the room of `id` (not on its way there). */
+  isIn(id: string): boolean {
+    return this.guestScene.staying === id;
   }
 
   showDevice(): void {
@@ -1713,7 +1808,8 @@ export class Visits {
         this.ownPresence(this.ownState);
       }
     }
-    if (this.room?.ch) {
+    // on the way the friend sees nobody yet: the pet comes in on both devices at the same time
+    if (this.room?.ch && this.guestScene.inRoom(this.room.host)) {
       const m = this.meta('guest');
       const k = JSON.stringify(m);
       if (k !== this.metaKey.guest) {
@@ -1777,10 +1873,20 @@ export class Visits {
   // ---------- friends list ----------
 
   /** Asks again who of the friends is online (Freunde page: when it opens and every 30 s). */
-  async refreshPresence(): Promise<void> {
+  refreshPresence(): Promise<void> {
+    // the page opens on "Freunde": the list asks before this controller has heard of the account
+    if (!this.account && this.app.online.status === 'active') this.sync();
+    return (this.asking ??= this.askPresence().finally(() => (this.asking = null)));
+  }
+
+  /** The friends' online status is known (it was asked for at least once). */
+  get presenceKnown(): boolean {
+    return this.seenAt > 0;
+  }
+
+  private async askPresence(): Promise<void> {
     const social = this.app.social;
-    if (!this.account || !social || this.loading || navigator.onLine === false) return;
-    this.loading = true;
+    if (!this.account || !social || navigator.onLine === false) return;
     const account = this.account;
     try {
       const m = await social.friendPresence();
@@ -1790,8 +1896,6 @@ export class Visits {
       this.emit();
     } catch {
       /* backend without the live migration, or offline: no online status */
-    } finally {
-      this.loading = false;
     }
   }
 
@@ -1894,7 +1998,7 @@ export class Visits {
     this.endProbe(null);
     const room = this.openRoom(f.user_id);
     if (!room) {
-      toast('Gerade keine Verbindung – versuch es gleich noch einmal.', 'alert');
+      toast('Gerade keine Verbindung – versuch es gleich noch einmal.', 'alert', { error: true });
       return;
     }
     this.probe = { room, friend: f, timer: setTimeout(() => this.endProbe('error'), PROBE_MS) };
@@ -1940,7 +2044,7 @@ export class Visits {
     if (result === 'away') {
       this.away.set(id, Date.now());
       toast(this.isOnline(id) ? `${f.pet_name} ist gerade unterwegs.` : `${f.username} ist gerade nicht zu Hause.`, 'freunde');
-    } else if (result === 'error') toast(`Ob ${f.username} zu Hause ist, ließ sich gerade nicht prüfen – versuch es gleich noch einmal.`, 'alert');
+    } else if (result === 'error') toast(`Ob ${f.username} zu Hause ist, ließ sich gerade nicht prüfen – versuch es gleich noch einmal.`, 'alert', { error: true });
     this.emit();
   }
 

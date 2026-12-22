@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="room-layer">
+  <!-- The night over the room: lies on wall and desk all the time and is only faded in and out (scene.css, .night). -->
+  <!-- no sun on the wall (phones: scene.css) -->
+  <path class="sun-off" d="M60 236 186 214 262 398 136 420zM200 211.500 326 189.500 402 373.500 276 395.500zM142 434 268 412 344 596 218 618zM282 409.500 408 387.500 484 571.500 358 593.500z"/>
+  <!-- the window frame without light; the notch is the cactus -->
+  <g class="frame-night">
+    <path class="frame-shade" d="M-142 44H-138V440H-142zM-656 436H-138V440H-656z"/>
+    <path class="frame" d="M-660 40H-142V436H-660zM-644 54V236H-408V54zM-394 54V236H-158V54zM-644 250V422H-408V250zM-394 250V422H-158V250zM-272 422V436H-218V422z" fill-rule="evenodd"/>
+    <path class="frame" d="M-680 434H-124V446H-680z"/>
+    <path class="frame-shade" d="M-680 444H-124V454H-680z"/>
+  </g>
+  <!-- the room is dark except where the lamp shines (.cone: warm light, or dark, too, while the lamp is off) -->
+  <g class="lamp"><g transform="translate(-130 36)">
+    <path class="dark" d="M-6000-1200H6000V3400H-6000zM-25 68-437 3000H2211L60 40z"/>
+    <path class="dark" d="M-6000-1200H6000V3400H-6000zM-25 68-153 3000H1836L60 40z"/>
+    <path class="cone" d="M-25 68-437 3000H2211L60 40z"/>
+    <path class="cone" d="M-25 68-153 3000H1836L60 40z"/>
+  </g></g>
+</svg>

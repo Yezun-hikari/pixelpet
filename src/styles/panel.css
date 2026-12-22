@@ -1,0 +1,455 @@
+/* The panel: one object per section, in the section's colour (tokens.css). */
+.panel {
+  --sheet: var(--c-optionen);
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.panel[data-view='laden'] {
+  --sheet: var(--c-laden);
+}
+.panel[data-view='schrank'] {
+  --sheet: var(--c-schrank);
+}
+.panel[data-view='lexikon'] {
+  --sheet: var(--c-lexikon);
+}
+.panel[data-view='erfolge'] {
+  --sheet: var(--c-erfolge);
+}
+.panel[data-view='tagebuch'] {
+  --sheet: var(--c-tagebuch);
+}
+.panel[data-view='freunde'] {
+  --sheet: var(--c-freunde);
+}
+.panel[data-view='rangliste'] {
+  --sheet: var(--c-rangliste);
+}
+.panel[data-view='hilfe'] {
+  --sheet: var(--c-hilfe);
+}
+.panel[data-view='mehr'] {
+  --sheet: transparent;
+}
+/* quieter text that still reads on the coloured sheets */
+:where(:root[data-time='day']) {
+  .panel[data-view='laden'] {
+    --fg-2: #5f431b;
+  }
+  /* (a coin in the colour of the sheet would be a crescent) */
+  .panel[data-view='laden'] .view-money .coin-face {
+    fill: #fff3c4;
+  }
+  .panel[data-view='schrank'] {
+    --fg-2: #33485f;
+  }
+  .panel[data-view='lexikon'] {
+    --fg-2: #1f4a31;
+  }
+  .panel[data-view='freunde'] {
+    --fg-2: #6b2a42;
+  }
+  .panel[data-view='hilfe'] {
+    --fg-2: #4b3d6e;
+  }
+  .panel[data-view='erfolge'] {
+    --fg: #fff;
+    --fg-2: #d5dff4;
+    --btn: #fff;
+    --btn-fg: #26396a;
+    --quiet: rgb(255 255 255 / 0.16);
+    --line: rgb(255 255 255 / 0.26);
+    --focus: #ffd968;
+  }
+}
+.view-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 28px 12px;
+  background: var(--sheet);
+  color: var(--fg);
+}
+.view-title {
+  font-family: var(--font-display);
+  font-size: 2.1rem;
+  font-weight: 400;
+  line-height: 1.05;
+}
+.view-name {
+  flex: 1;
+  min-width: 0;
+}
+.view-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.view-money {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.view-extra .auth-chip {
+  width: 44px;
+  height: 44px;
+  justify-content: center;
+  padding: 0;
+  background: var(--quiet);
+}
+.panel-body {
+  container: panel / inline-size;
+  /* containing block for visually hidden parts: they must not stretch the page */
+  position: relative;
+  background: var(--sheet);
+  color: var(--fg);
+  padding: 6px 28px 40px;
+}
+
+[data-layout='wide'] .panel {
+  height: 100%;
+  padding-top: 26px;
+}
+[data-layout='wide'] .panel::after {
+  /* its shadow on the wall */
+  content: '';
+  position: absolute;
+  inset: 92px -9px 0 9px;
+  z-index: -1;
+  background: var(--shadow);
+}
+/* (cuts off what is on its way in when sections change) */
+[data-layout='wide'] .sheet {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: clip;
+  /* (also between two sheets that meet in the middle of a pixel) */
+  background: var(--sheet);
+}
+[data-layout='wide'] .panel-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--fg) 45%, transparent) transparent;
+}
+/* the device next to it shows the pet, the shelf the coins */
+[data-layout='wide'] :is(.view-money, .view-extra, .view-back, .view-head .mini-screen) {
+  display: none;
+}
+
+:is([data-layout='phone'], [data-layout='land']) .panel {
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  background: var(--sheet);
+}
+:is([data-layout='phone'], [data-layout='land']) .tabs {
+  display: none;
+}
+:is([data-layout='phone'], [data-layout='land']) .sheet {
+  display: contents;
+}
+:is([data-layout='phone'], [data-layout='land']) .view-head {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  min-height: 62px;
+  padding: 8px 16px;
+}
+:is([data-layout='phone'], [data-layout='land']) .view-title {
+  font-size: clamp(1.3rem, 6vw, 1.6rem);
+  white-space: nowrap;
+}
+:is([data-layout='phone'], [data-layout='land']) .panel-body {
+  flex: 1 0 auto;
+  padding: 6px 16px 28px;
+}
+.view-back {
+  width: 44px;
+  margin-left: -10px;
+  padding: 0;
+  background: none;
+}
+.view-back .ico {
+  width: 26px;
+  height: 26px;
+  stroke-width: 2.6;
+}
+.view-back-label {
+  display: none;
+}
+/* the close-up of the pet: only where something is tried on and the device is out of sight */
+.view-head .mini-screen {
+  display: none;
+}
+[data-layout='phone'] .panel:is([data-view='laden'], [data-view='schrank']) .view-head .mini-screen {
+  display: block;
+}
+[data-layout='phone'] .panel:is([data-view='laden'], [data-view='schrank']) .view-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 4px 14px;
+}
+[data-layout='phone'] .panel:is([data-view='laden'], [data-view='schrank']) :is(.mini-screen, .view-extra) {
+  grid-row: 1 / 3;
+}
+[data-layout='phone'] .panel:is([data-view='laden'], [data-view='schrank']) .view-tools {
+  display: contents;
+}
+[data-layout='phone'] .panel:is([data-view='laden'], [data-view='schrank']) .view-name {
+  align-self: end;
+}
+[data-layout='phone'] .panel:is([data-view='laden'], [data-view='schrank']) .view-money {
+  grid-area: 2 / 2;
+  align-self: start;
+}
+[data-layout='phone'] .panel:is([data-view='laden'], [data-view='schrank']) .view-extra {
+  grid-column: 3;
+  align-self: center;
+}
+[data-layout='land'] .view-extra {
+  display: none;
+}
+
+/* ---------- shared parts ---------- */
+.group {
+  margin-top: 30px;
+}
+.group > h3 {
+  margin-bottom: 12px;
+}
+.lead {
+  max-width: 60ch;
+}
+.note {
+  margin-top: 14px;
+  padding: 12px 16px;
+  background: var(--paper);
+  color: var(--paper-fg);
+}
+.count {
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+.count strong {
+  font-family: var(--font-display);
+  font-size: 1.7rem;
+  font-weight: 400;
+  line-height: 1;
+}
+.small-print {
+  max-width: 64ch;
+  margin-top: 22px;
+  font-size: 0.95rem;
+  color: var(--fg-2);
+}
+.empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+}
+.empty p {
+  flex: 0 1 auto;
+  max-width: 34ch;
+  line-height: 1.35;
+}
+.empty canvas {
+  transform: rotate(-3deg);
+}
+/* the coins in the header and the counts in the shop jump a little when they change */
+:is(.view-coins, .stock-now) {
+  display: inline-block;
+}
+:is(.view-coins, .stock-now).tick {
+  animation: tick var(--t-move) var(--ease);
+}
+@keyframes tick {
+  30% {
+    transform: translateY(-4px);
+  }
+}
+/* the close-up of the pet: it got something on or off */
+.view-head .mini-screen.hop {
+  animation: hop var(--t-move) var(--ease);
+}
+@keyframes hop {
+  30% {
+    transform: translateY(3px) scale(0.97);
+  }
+  65% {
+    transform: translateY(-4px);
+  }
+}
+/* new and not looked at yet: a paper label */
+.new-tag {
+  position: absolute;
+  z-index: 2;
+  top: -8px;
+  right: -4px;
+  padding: 1px 9px 2px;
+  background: #c9352c;
+  color: #fff;
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1.3;
+  box-shadow: 2px 3px 0 var(--shadow);
+  transform: rotate(4deg);
+  pointer-events: none;
+}
+[data-layout='phone']:not([data-view='geraet']) main {
+  overflow-x: clip;
+}
+/* the old sheet while sections change next to the device (panel.ts, leaveBehind) */
+/* (meanwhile the new paper is only where its head and body are: "Mehr" lets the room show through) */
+:is([data-layout='phone'], [data-layout='land']) .panel:has(+ .sheet-ghost) {
+  background: none;
+}
+.sheet-ghost {
+  position: fixed;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.sheet-ghost * {
+  animation: none !important;
+  transition: none !important;
+}
+.sheet-ghost .panel {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+.sheet-ghost .panel::after {
+  display: none;
+}
+.progress {
+  height: 8px;
+  background: var(--quiet-hover);
+}
+.progress > span {
+  display: block;
+  height: 100%;
+  background: var(--bar, var(--fg));
+}
+/* one of a few: words next to each other, the chosen one underlined thickly */
+.segmented {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 22px;
+}
+.seg {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: var(--fg-2);
+  cursor: pointer;
+  box-shadow: inset 0 -2px 0 transparent;
+}
+.seg[aria-checked='true'] {
+  color: var(--fg);
+  font-weight: 700;
+  box-shadow: inset 0 -5px 0 var(--mark, var(--fg));
+}
+/* (the space of the bold word is always kept: the others stay where they are) */
+.seg::after {
+  content: attr(data-text);
+  display: block;
+  height: 0;
+  overflow: hidden;
+  font-weight: 700;
+  visibility: hidden;
+}
+@media (hover: hover) {
+  .seg:not([aria-checked='true']):hover {
+    box-shadow: inset 0 -2px 0 currentColor;
+  }
+}
+
+/* ---------- buttons: the states all of them share ----------
+   rest, hover (base.css), pressed; .busy: the click is being worked on; .done: it worked (for a moment);
+   disabled or aria-disabled: off, the reason stands next to it. The marks of .busy and .done sit in the padding on the
+   left, so the button keeps its width: only add the class (and, for .busy, aria-busy="true"). */
+.btn {
+  position: relative;
+  transition: transform var(--t-quick) var(--ease-back);
+}
+.btn:active:not(:disabled, [aria-disabled='true'], .busy) {
+  transform: translateY(2px) scale(0.98);
+  transition-duration: var(--t-press);
+}
+.btn.busy {
+  cursor: progress;
+}
+.btn:is(.busy, .done)::before {
+  content: '';
+  position: absolute;
+  top: calc(50% - 4.5px);
+  left: 4px;
+  width: 9px;
+  height: 9px;
+}
+.btn.small:is(.busy, .done)::before {
+  left: 2px;
+}
+/* eight pixels in a ring, four of them lit; it turns in quarter steps */
+.btn.busy::before {
+  --px: linear-gradient(currentColor 0 0);
+  --dim: linear-gradient(color-mix(in srgb, currentColor 30%, transparent) 0 0);
+  background:
+    var(--px) 0 0 / 3px 3px,
+    var(--px) 3px 0 / 3px 3px,
+    var(--px) 6px 0 / 3px 3px,
+    var(--px) 6px 3px / 3px 3px,
+    var(--dim) 6px 6px / 3px 3px,
+    var(--dim) 3px 6px / 3px 3px,
+    var(--dim) 0 6px / 3px 3px,
+    var(--dim) 0 3px / 3px 3px;
+  background-repeat: no-repeat;
+  animation: busy 0.8s steps(4) infinite;
+}
+@keyframes busy {
+  to {
+    transform: rotate(1turn);
+  }
+}
+/* (#btn only lifts the weight: under the pointer it is green, too) */
+:is(.btn, #btn).done {
+  background: #2f7d4a;
+  color: #fff;
+}
+/* a check made of pixels */
+.btn.done::before {
+  background: currentColor;
+  clip-path: polygon(78% 11%, 100% 11%, 100% 33%, 89% 33%, 89% 44%, 78% 44%, 78% 56%, 67% 56%, 67% 67%, 56% 67%, 56% 78%, 44% 78%, 44% 89%, 33% 89%, 33% 78%, 22% 78%, 22% 67%, 11% 67%, 11% 56%, 0 56%, 0 33%, 22% 33%, 22% 44%, 33% 44%, 33% 56%, 44% 56%, 44% 44%, 56% 44%, 56% 33%, 67% 33%, 67% 22%, 78% 22%);
+}
+/* "no": it shakes its head */
+.btn.no {
+  animation: no 0.36s linear;
+}
+@keyframes no {
+  20%,
+  60% {
+    transform: translateX(-5px);
+  }
+  40%,
+  80% {
+    transform: translateX(5px);
+  }
+}

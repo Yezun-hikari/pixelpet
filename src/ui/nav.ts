@@ -4,26 +4,33 @@
  * opening one from the device pushes a history entry, so the back button / gesture returns to the device.
  * Wide screens: device and panel side by side, the panel's own tabs choose the section (hash replaced, no history).
  */
+import { glide, settle, visible } from './change.ts';
 import type { Device } from './device.ts';
 import { closeDialogs, h } from './dom.ts';
-import { icon, type IconName } from './icons.ts';
+import { thing } from './icons.ts';
 import { MORE, TABS, type Panel, type Tab, type View } from './panel.ts';
+import { fitLine } from './msgline.ts';
+import { sfx } from './sound.ts';
 
 export type Route = '' | Tab | 'mehr';
 type Layout = 'wide' | 'phone' | 'land';
 
-/** Same breakpoints as in style.css ([data-layout]). */
+/** Sets html[data-layout], which the styles build on. */
 const WIDE = '(min-width: 900px) and (min-height: 600px)';
 const LAND = '(orientation: landscape) and (max-height: 560px)';
 
 const ROUTES = new Set<string>(['mehr', ...TABS.map(([id]) => id)]);
-const BAR: { route: Route; label: string; icon: IconName }[] = [
+const BAR: { route: Route; label: string; icon: 'geraet' | 'laden' | 'schrank' | 'freunde' | 'mehr' }[] = [
   { route: '', label: 'Gerät', icon: 'geraet' },
   { route: 'laden', label: 'Laden', icon: 'laden' },
   { route: 'schrank', label: 'Schrank', icon: 'schrank' },
   { route: 'freunde', label: 'Freunde', icon: 'freunde' },
   { route: 'mehr', label: 'Mehr', icon: 'mehr' },
 ];
+
+/** Which section lies next to which: as in the tab bar, behind "Mehr" its list. */
+const ORDER: View[] = ['geraet', 'laden', 'schrank', 'freunde', 'mehr', ...MORE.map((m) => m.id)];
+const ORDER_WIDE: View[] = TABS.map(([id]) => id);
 
 function rawHash(): string {
   try {
@@ -48,6 +55,8 @@ export class Nav {
   layout: Layout = 'phone';
   private readonly links = new Map<Route, HTMLAnchorElement>();
   private readonly badge: HTMLElement;
+  /** New stickers and patches wait behind "Mehr". */
+  private readonly moreBadge: HTMLElement;
   private readonly wide = matchMedia(WIDE);
   private readonly land = matchMedia(LAND);
   /** history.back() is on its way (popstate pending); a route chosen meanwhile is applied afterwards. */
@@ -56,6 +65,10 @@ export class Nav {
   private backTimer = 0;
   /** Depth of the entry shown now (to number entries the browser adds by itself, e.g. a typed #laden). */
   private depthNow = 0;
+  /** The view that is about to be shown gets the focus. */
+  private toFocus = false;
+  /** What the one who opened it does next. */
+  private then?: () => void;
 
   constructor(
     private readonly panel: Panel,
@@ -65,14 +78,16 @@ export class Nav {
   ) {
     this.bar = h('nav', { class: 'tabbar', 'aria-label': 'Hauptnavigation' });
     this.badge = h('span', { class: 'tabbar-badge', 'aria-hidden': 'true', hidden: true });
+    this.moreBadge = h('span', { class: 'tabbar-badge', 'aria-hidden': 'true', hidden: true });
     for (const b of BAR) {
       const a = h(
         'a',
         { class: 'tabbar-item', href: b.route ? `#${b.route}` : '#geraet', 'data-route': b.route || 'geraet' },
-        h('span', { class: 'tabbar-ico' }, icon(b.icon)),
+        h('span', { class: 'tabbar-ico' }, thing(b.icon)),
         h('span', { class: 'tabbar-label', text: b.label }),
       );
       if (b.route === 'freunde') a.append(this.badge);
+      if (b.route === 'mehr') a.append(this.moreBadge);
       a.addEventListener('click', (e) => {
         e.preventDefault();
         this.go(b.route);
@@ -81,12 +96,14 @@ export class Nav {
       this.bar.append(a);
     }
 
-    panel.onNavigate = (v: View) => this.go(v === 'geraet' ? '' : v);
+    panel.onNavigate = (v, then) => this.go(v === 'geraet' ? '' : v, then);
+    panel.onNews = () => this.showNews();
+    this.showNews();
 
-    window.addEventListener('popstate', () => this.popped());
+    window.addEventListener('popstate', (e) => this.popped(!e.hasUAVisualTransition));
     const relayout = () => {
       this.setLayout();
-      this.apply(this.route, false);
+      this.apply(this.route, false, false);
     };
     this.wide.addEventListener('change', relayout);
     this.land.addEventListener('change', relayout);
@@ -108,11 +125,11 @@ export class Nav {
       history.pushState({ pp: 1 }, '', url(start));
     } else if (!start && location.hash && rawHash() !== 'app') history.replaceState({ pp: 0 }, '', url(''));
     this.depthNow = depth();
-    this.apply(start, false);
+    this.apply(start, false, false);
   }
 
   /** Back / forward, or a hash typed or linked by hand (the browser adds an entry without our state). */
-  private popped(): void {
+  private popped(move: boolean): void {
     const route = readHash();
     // an open dialog belongs to the page being left: it is cancelled, never left open over another view
     closeDialogs();
@@ -128,13 +145,13 @@ export class Nav {
     this.backing = false;
     this.after = null;
     clearTimeout(this.backTimer);
-    this.apply(route, after === null || after === route);
+    this.apply(route, after === null || after === route, move);
     // a tab chosen while going back: now that the device entry is reached
     if (wasBacking && after !== null && after !== route) this.go(after);
   }
 
   /** Open a view (from the tab bar, the panel tabs, the Mehr list or a link inside a view). */
-  go(route: Route): void {
+  go(route: Route, then?: () => void): void {
     if (this.backing) {
       // history.back() has not landed yet: remember the last choice
       this.after = route;
@@ -142,8 +159,10 @@ export class Nav {
     }
     if (route === this.route) {
       this.focus();
+      then?.();
       return;
     }
+    this.then = then;
     if (this.layout === 'wide') {
       // side by side: the panel tabs keep the focus (tab pattern), the URL follows without history entries
       history.replaceState({ pp: 0 }, '', url(route));
@@ -192,6 +211,17 @@ export class Nav {
     else a.removeAttribute('aria-description');
   }
 
+  /** New stickers and patches: they are in the sections behind "Mehr". */
+  private showNews(): void {
+    const { lexikon, erfolge } = this.panel.news;
+    const n = lexikon + erfolge;
+    this.moreBadge.hidden = n === 0;
+    this.moreBadge.textContent = n ? String(n) : '';
+    const a = this.links.get('mehr')!;
+    if (n) a.setAttribute('aria-description', newsText(lexikon, erfolge));
+    else a.removeAttribute('aria-description');
+  }
+
   private setLayout(): void {
     this.layout = this.wide.matches ? 'wide' : this.land.matches ? 'land' : 'phone';
     document.documentElement.dataset.layout = this.layout;
@@ -205,11 +235,10 @@ export class Nav {
     return cur === 'geraet' || cur === 'mehr' ? 'laden' : cur;
   }
 
-  private apply(route: Route, focus: boolean): void {
+  /** `move`: the player went there, so the views change visibly (not at the start or when the window is turned). */
+  private apply(route: Route, focus: boolean, move = true): void {
     this.route = route;
-    document.documentElement.dataset.view = route || 'geraet';
-    const v = this.panelView(route);
-    if (this.panel.current !== v) this.panel.show(v);
+    this.toFocus ||= focus;
     // device shortcuts only while the device is the active view (always on wide screens)
     this.device.keysActive = this.layout !== 'phone' || route === '';
     const active: Route = MORE.some((m) => m.id === route) ? 'mehr' : route;
@@ -217,7 +246,70 @@ export class Nav {
       if (r === active) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
     }
-    if (focus) this.focus();
+    settle();
+    const way = this.way();
+    if (move && way) sfx.page();
+    if (move && (way === 'up' || way === 'down') && visible()) this.cover(way);
+    else this.show(move);
+  }
+
+  /** The way from the view on the screen to the current route (null: it is there). */
+  private way(): 'up' | 'down' | 'next' | 'prev' | null {
+    const from = this.panel.current;
+    const to = this.panelView(this.route);
+    if (from === to) return null;
+    if (this.layout === 'phone' && from === 'geraet') return 'up';
+    if (this.layout === 'phone' && to === 'geraet') return 'down';
+    const order = this.layout === 'wide' ? ORDER_WIDE : ORDER;
+    return order.indexOf(to) > order.indexOf(from) ? 'next' : 'prev';
+  }
+
+  /**
+   * Phones: a sheet comes up over the device, or sinks again behind the tab bar. The device view stays as it is under it
+   * until it is covered (html[data-sheet], layout.css). "Mehr" has no paper, the room shows through: it comes from the
+   * side and pushes the device view out.
+   */
+  private cover(way: 'up' | 'down'): void {
+    const root = document.documentElement;
+    const up = way === 'up';
+    const view = up ? this.panelView(this.route) : this.panel.current;
+    // the message line as it is under a section, moving with the sheet
+    const line = document.querySelector('.play > .msgline')!.cloneNode(true) as HTMLElement;
+    line.removeAttribute('id');
+    line.querySelector('[role]')?.removeAttribute('role');
+    const strip = h('div', { class: 'strip', 'aria-hidden': 'true', inert: true }, line);
+    root.dataset.view = 'geraet';
+    root.dataset.sheet = way;
+    this.panel.el.after(strip);
+    fitLine(line);
+    if (up) this.panel.show(view);
+    this.arrived();
+    const [out, here] = view === 'mehr' ? ['translateX(100%)', 'none'] : [`translateY(${innerHeight}px)`, 'none'];
+    const moves = [this.panel.el, strip].map((el): [Element, string, string] => (up ? [el, out, here] : [el, here, out]));
+    if (view === 'mehr')
+      for (const el of document.querySelectorAll('.topbar, .play')) moves.push(up ? [el, 'none', 'translateX(-100%)'] : [el, 'translateX(-100%)', 'none']);
+    glide(moves, 280, () => {
+      delete root.dataset.sheet;
+      strip.remove();
+      if (up) root.dataset.view = view;
+      else this.panel.show('geraet');
+    });
+  }
+
+  /** Puts the current route on the screen. */
+  private show(push = false): void {
+    const way = this.way();
+    document.documentElement.dataset.view = this.route || 'geraet';
+    if (way) this.panel.show(this.panelView(this.route), push && (way === 'next' || way === 'prev') ? way : undefined);
+    this.arrived();
+  }
+
+  private arrived(): void {
+    if (this.toFocus) this.focus();
+    this.toFocus = false;
+    const then = this.then;
+    this.then = undefined;
+    then?.();
   }
 
   /** Focus the heading of the view shown now (e.g. after a dialog whose opener is gone or hidden). */
@@ -232,5 +324,13 @@ export function waitingText(proposals: number, requests: number): string {
   const parts: string[] = [];
   if (proposals) parts.push(`${proposals} ${proposals === 1 ? 'Heiratsantrag' : 'Heiratsanträge'}`);
   if (requests) parts.push(`${requests} ${requests === 1 ? 'Freundschaftsanfrage' : 'Freundschaftsanfragen'}`);
+  return parts.join(', ');
+}
+
+/** "2 neue Sticker, 1 neuer Aufnäher" (empty when nothing is new). */
+export function newsText(stickers: number, patches: number): string {
+  const parts: string[] = [];
+  if (stickers) parts.push(`${stickers} ${stickers === 1 ? 'neuer' : 'neue'} Sticker`);
+  if (patches) parts.push(`${patches} ${patches === 1 ? 'neuer Aufnäher' : 'neue Aufnäher'}`);
   return parts.join(', ');
 }

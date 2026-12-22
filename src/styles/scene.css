@@ -1,0 +1,817 @@
+/* The room (src/ui/scene.ts). x = 0 of the drawings lies on --cx, the middle of the device. */
+.scene {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  /* (taps are looked up by place, things.ts; and the layers only get as large as what is drawn on them) */
+  pointer-events: none;
+  /* the wood in full light, at night, too: there night.svg lays the darkness over everything */
+  --wood: #e0a66b;
+  --wood-lit: #f3c48d;
+  --wood-edge: #bd7d48;
+  --wood-front: #cd8f57;
+  --wood-dark: #6a3d28;
+}
+/* Size of the drawings: beside a narrow device everything still finds its place (phones: layout.css). */
+@media (max-width: 1240px) {
+  [data-layout='wide'] {
+    --desk-k: 0.8;
+  }
+}
+@media (max-width: 1020px) {
+  [data-layout='wide'] {
+    --desk-k: 0.6;
+  }
+}
+@media (max-width: 380px) {
+  :root[data-layout='phone'] {
+    --desk-k: 0.67;
+  }
+}
+[data-layout='land'] {
+  --desk-k: 0.55;
+}
+.scene svg {
+  position: absolute;
+}
+/* an empty box at x = 0, y = 0 of the drawings; everything on the wall is placed from there */
+.scene-wall {
+  position: absolute;
+  left: var(--cx);
+  top: var(--top-h);
+  width: 0;
+  transform: scale(var(--desk-k, 1));
+  transform-origin: 0 0;
+}
+.room-layer {
+  /* drawn around x = 0, y = 0: no larger than what is on it */
+  overflow: visible;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+}
+.scene .window {
+  position: absolute;
+  left: -640px;
+  top: 58px;
+  width: 486px;
+  height: 366px;
+  overflow: hidden;
+}
+.view-layer,
+.dusk {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.dusk {
+  background: #2f3f96;
+  opacity: 0;
+}
+/* inside the window the coordinates of the drawings apply, too */
+.air {
+  position: absolute;
+  left: 640px;
+  top: -58px;
+}
+.scene-desk {
+  /* y = 0 of the drawing (rear edge of the desk top) is --desk-h above the lower edge of the scene */
+  left: var(--cx);
+  width: 2800px;
+  margin-left: -1400px;
+  top: calc(100% - var(--desk-h) - 300px * var(--desk-k, 1));
+  height: 700px;
+  /* (board, desk and darkness go on beyond the drawing on very wide screens) */
+  overflow: visible;
+  transform: scale(var(--desk-k, 1));
+  transform-origin: 50% 0;
+}
+/* the drawers are wider than the label on them */
+[data-layout='phone'] .drawers {
+  transform: scaleX(1.3);
+}
+/* What changes between day and night are layers of their own all the time. (Never quite 0: browsers do not paint what is
+   invisible, and would be late with it when it fades in.) */
+.night,
+.lamp-cast,
+[data-layout='wide'] .sun {
+  will-change: opacity;
+}
+.sun-off {
+  fill: var(--wall);
+}
+/* (most of the sun is behind the device on phones: a layer less, the night paints over it) */
+[data-layout='wide'] .sun-off,
+[data-lights='off'] .sun-off {
+  display: none;
+}
+.night {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  opacity: 0.002;
+}
+[data-time='night'] .night {
+  opacity: 1;
+}
+[data-time='night'] .lamp-cast,
+[data-layout='wide'][data-time='night'] .sun {
+  opacity: 0.002;
+}
+/* on its side the phone has room for the lamp only in the upper left corner */
+[data-layout='land'] .lamp {
+  transform: translateX(calc((4px - var(--dev-w) / 2 - 12px) / 0.55 + 158px));
+}
+[data-layout='land'] .moon {
+  display: none;
+}
+/* what would be cut by the edge of the screen or by the panel stays away until there is room for it */
+.scene :is(.far-left, .far-right, .right, .curtain) {
+  display: none;
+}
+@media (min-width: 760px) {
+  [data-layout='phone'] .scene .far-left {
+    display: inline;
+  }
+}
+@media (min-width: 1680px) {
+  [data-layout='wide'] .scene .right {
+    display: inline;
+  }
+}
+@media (min-width: 1880px) {
+  [data-layout='wide'] .scene :is(.far-left, .far-right) {
+    display: inline;
+  }
+}
+@media (min-width: 2080px) {
+  [data-layout='wide'] .scene .curtain {
+    display: inline;
+  }
+}
+/* the pet's light is off */
+.dim {
+  position: absolute;
+  inset: 0;
+  background: #17102e;
+  opacity: 0;
+  visibility: hidden;
+}
+.lamp-switch {
+  position: fixed;
+  z-index: 1;
+  left: calc(var(--cx) - 154px * var(--desk-k, 1));
+  top: calc(var(--top-h) + env(safe-area-inset-top) + 20px * var(--desk-k, 1));
+  width: calc(84px * var(--desk-k, 1));
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+[data-layout='land'] .lamp-switch {
+  left: env(safe-area-inset-left);
+  top: 0;
+  width: 60px;
+}
+[data-layout='phone']:not([data-view='geraet']) .lamp-switch {
+  display: none;
+}
+.patch-of-sun {
+  fill: var(--wall-lit);
+}
+.cast,
+.shelf-shadow {
+  fill: var(--wall-shade);
+}
+.desk-shadow {
+  fill: var(--wood-edge);
+}
+.night-only {
+  display: none;
+}
+.frame {
+  fill: #fffaf0;
+}
+.frame-shade {
+  fill: #d8cfc9;
+}
+.sky {
+  fill: #8ccff0;
+}
+.sky-low {
+  fill: #b9e3f2;
+}
+.cloud {
+  fill: #fff;
+}
+.bird-body {
+  fill: #33405f;
+}
+.bird .wing {
+  fill: #4d5c80;
+}
+.moth .wing {
+  fill: #f0e2cb;
+}
+.moth-body {
+  fill: #8a7466;
+}
+.comet-tail {
+  fill: #ffeeb0;
+  opacity: 0.45;
+}
+.moon,
+.star,
+.poster-star {
+  fill: #ffeeb0;
+}
+.hill-far {
+  fill: #92cfa0;
+}
+.hill {
+  fill: #58a86c;
+}
+.hill-shade {
+  fill: #459058;
+}
+.house {
+  fill: #fff0d4;
+}
+.house-shade {
+  fill: #e6c9a6;
+}
+.roof {
+  fill: #c94f3d;
+}
+.roof-edge {
+  fill: #a23a33;
+}
+.pane {
+  fill: #56779a;
+}
+.tree {
+  fill: #2f7a50;
+}
+.leaf {
+  fill: #4c9c5b;
+}
+.leaf-shade {
+  fill: #357a4b;
+}
+.bloom {
+  fill: #ee5a78;
+}
+.pot {
+  fill: #e2764c;
+}
+.pot-shade {
+  fill: #bd5636;
+}
+.cloth {
+  fill: #ee6a58;
+}
+.cloth-shade {
+  fill: #d04d46;
+}
+.rail {
+  fill: #6d4a55;
+}
+.poster {
+  fill: #2d3570;
+}
+.planet {
+  fill: #f58b5b;
+}
+.planet-shade {
+  fill: #cf5f4b;
+}
+.planet-ring,
+.rocket-fire {
+  fill: #ffe08a;
+}
+.tape {
+  fill: #fff2c4;
+}
+.poster-2 {
+  fill: #fff7e4;
+}
+.map {
+  fill: #6db7dd;
+}
+.map-land {
+  fill: #8fc46a;
+}
+.lamp-arm {
+  fill: none;
+  stroke: #4a4358;
+  stroke-width: 6;
+  stroke-linecap: round;
+}
+.lamp-clamp {
+  fill: #6a6280;
+}
+.lamp-clamp-shade {
+  fill: #4a4358;
+}
+.lamp-shade {
+  fill: #f6c63e;
+}
+.lamp-dark {
+  fill: #d99f22;
+}
+.lamp-rim {
+  fill: #ffe08a;
+}
+.lamp-lit {
+  fill: #ecdcb4;
+}
+.glow {
+  opacity: 0;
+}
+
+.wood {
+  fill: var(--wood);
+}
+.wood-lit {
+  fill: var(--wood-lit);
+}
+.wood-edge {
+  fill: var(--wood-edge);
+}
+.wood-front {
+  fill: var(--wood-front);
+}
+.wood-gap {
+  fill: color-mix(in srgb, var(--wood-edge) 70%, var(--wood-dark));
+}
+.pencil-a {
+  fill: #f9c93c;
+}
+.pencil-b {
+  fill: #ea4a40;
+}
+.pencil-c {
+  fill: #3f86cd;
+}
+.pencil-tip {
+  fill: #f3d3a6;
+}
+.rubber {
+  fill: #f59bb0;
+}
+.mug {
+  fill: #fffaf0;
+}
+.mug-shade {
+  fill: #dcd0cc;
+}
+.mug-band {
+  fill: #3f86cd;
+}
+.mug-hole {
+  fill: #6d5a66;
+}
+.tape-side {
+  fill: #2a2338;
+}
+.tape-body {
+  fill: #453b58;
+}
+.tape-label {
+  fill: #fff4d9;
+}
+.tape-stripe {
+  fill: #ea6a4c;
+}
+.tape-win {
+  fill: #2a2338;
+}
+.book-a {
+  fill: #3f86cd;
+}
+.book-a-shade {
+  fill: #2c67a6;
+}
+.book-paper {
+  fill: #fff4d9;
+}
+.book-b {
+  fill: #ea5a48;
+}
+.book-b-shade {
+  fill: #c04038;
+}
+.book-line {
+  fill: #ffd968;
+}
+.book-c {
+  fill: #4fa06a;
+}
+.book-c-shade {
+  fill: #37804f;
+}
+.cart {
+  fill: #b9b6c6;
+}
+.cart-shade {
+  fill: #8f8ba2;
+}
+.cart-label {
+  fill: #fff4d9;
+}
+.cart-pic {
+  fill: #ea5a78;
+}
+.radio {
+  fill: #c3c6d2;
+}
+.radio-shade {
+  fill: #8e92a6;
+}
+.radio-dark {
+  fill: #3a3850;
+}
+.radio-knob {
+  fill: #e9e6dc;
+}
+.radio-red {
+  fill: #ea5a48;
+}
+.tune {
+  fill: #33283f;
+  opacity: 0;
+}
+.globe {
+  fill: #5aa9dc;
+}
+.globe-land {
+  fill: #93c465;
+}
+.globe-shade {
+  fill: rgb(30 30 90 / 0.25);
+}
+.globe-foot {
+  fill: #6d4a35;
+}
+.globe-arm {
+  fill: none;
+  stroke: #d9a441;
+  stroke-width: 6;
+}
+
+/* the shelf (header) */
+.shelf-things {
+  overflow: visible;
+}
+.s1 {
+  fill: #ea5a48;
+}
+.s1d {
+  fill: #c04038;
+}
+.s2 {
+  fill: #f9c93c;
+}
+.s2d {
+  fill: #d99f22;
+}
+.s3 {
+  fill: #4a5fa8;
+}
+.s3d {
+  fill: #36478a;
+}
+.s4 {
+  fill: #f3e7d2;
+}
+.s4d {
+  fill: #d5c3a8;
+}
+.sl {
+  fill: #fff4d9;
+}
+.car {
+  fill: #3f86cd;
+}
+.car-shade {
+  fill: #2c67a6;
+}
+.car-glass {
+  fill: #d5ecf7;
+}
+.wheel {
+  fill: #33283f;
+}
+.hub {
+  fill: #c3c6d2;
+}
+.cube {
+  fill: #33283f;
+}
+.c1 {
+  fill: #ea4a40;
+}
+.c1d {
+  fill: #b52a35;
+}
+.c2 {
+  fill: #ffd94f;
+}
+.c2d {
+  fill: #d9a42e;
+}
+.c3 {
+  fill: #58a86c;
+}
+.vhs {
+  fill: #3a3850;
+}
+.vhs2 {
+  fill: #524e6e;
+}
+
+/* night: blue hour outside, the lamp shines on the device; everything it does not reach stays dim */
+.night-view {
+  .night-only {
+    display: inline;
+  }
+  .sky {
+    fill: #2f3f96;
+  }
+  .sky-low {
+    fill: #5566b4;
+  }
+  .hill-far {
+    fill: #3a6090;
+  }
+  .hill {
+    fill: #28507a;
+  }
+  .hill-shade {
+    fill: #1f3f63;
+  }
+  .house {
+    fill: #6d6a8c;
+  }
+  .house-shade {
+    fill: #524f74;
+  }
+  .roof {
+    fill: #5d3350;
+  }
+  .roof-edge {
+    fill: #462740;
+  }
+  .tree {
+    fill: #143048;
+  }
+  .pane {
+    fill: #ffd968;
+  }
+  .pane.out {
+    fill: #2c2f52;
+  }
+}
+.night-room {
+  .frame {
+    fill: #a89fb0;
+  }
+  .frame-shade {
+    fill: #7a7189;
+  }
+  .dark {
+    fill: #150f2c;
+    opacity: 0.42;
+  }
+  /* (lamplight is dimmer and warmer than the day) */
+  .cone {
+    fill: #8a4004;
+    opacity: 0.26;
+  }
+}
+/* (the curtain hangs in front of it) */
+@media (min-width: 2080px) {
+  .frame-night {
+    display: none;
+  }
+}
+[data-time='night'] .tune {
+  fill: #f0e2cb;
+}
+[data-time='night'] .lamp-lit,
+.glow {
+  fill: #fffbe6;
+}
+:where(:root[data-time='night']) {
+  .shelf-things {
+    filter: brightness(0.62) saturate(0.9);
+  }
+}
+/* First the lamp goes on, then it gets dark; or it goes off, and then the day comes (time.ts). Only what is a layer
+   anyway may fade: a part of a drawing would become one for that time and split the others. */
+.turning {
+  .night,
+  .lamp-cast,
+  &[data-layout='wide'] .sun {
+    transition: opacity 0.52s ease-in-out 0.12s;
+  }
+  /* (the name takes its other colour in one step, when the wall behind it is half dark: it can be read all the time) */
+  .brand-name {
+    transition: 0s 0.38s;
+    transition-property: color, text-shadow;
+  }
+}
+
+/* ---------- light ---------- */
+/* The pet's light is off: by day a dim room, at night only the moon shines in. A light goes off in one moment, not
+   slowly: wall, shelf, name and LCD change in the same frame. */
+[data-lights='off'] {
+  .dim {
+    visibility: visible;
+    opacity: 0.5;
+  }
+  .topbar::before {
+    box-shadow: inset 0 0 0 14px rgb(23 16 46 / 0.5);
+  }
+  .sun {
+    opacity: 0.3;
+  }
+  .lamp-lit {
+    fill: #b9a98c;
+  }
+  .shelf-things {
+    filter: brightness(0.56) saturate(0.8);
+  }
+}
+[data-time='night'][data-lights='off'] .scene {
+  .cone {
+    fill: #150f2c;
+    opacity: 0.42;
+  }
+  .sun {
+    opacity: 0.4;
+  }
+  .patch-of-sun {
+    fill: #9fb4ff;
+  }
+  .dim {
+    opacity: 0.25;
+  }
+}
+[data-time='night'][data-lights='off'] {
+  .topbar::before {
+    box-shadow: inset 0 0 0 14px rgb(23 16 46 / 0.25);
+  }
+  .shelf-things {
+    filter: brightness(0.48) saturate(0.85);
+  }
+}
+
+/* ---------- movement (single reactions: scene/things.ts, scene/life.ts) ---------- */
+/* where things are held or stand (:where: every line below wins over the first one) */
+:where(.scene, .shelf-row) :where(g:not([transform]), .reel, .bloom) {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+.reel,
+.spin,
+.speaker,
+.bloom {
+  transform-origin: 50% 50%;
+}
+[data-thing='poster'],
+[data-thing='map'],
+.curtain {
+  transform-origin: 50% 0;
+}
+.book {
+  transform-origin: 100% 100%;
+}
+/* these move in the coordinates of their drawing */
+.on-joint,
+.rocket,
+.globe-turn {
+  transform-box: view-box;
+  transform-origin: 0 0;
+}
+.rocket {
+  transform: translate(112px, 200px);
+}
+.drift {
+  position: absolute;
+  left: -110px;
+}
+.cloud {
+  left: 0;
+  top: 0;
+  width: 102px;
+}
+.drift-1 {
+  top: 80px;
+}
+.drift-2 {
+  top: 38px;
+}
+.drift-3 {
+  top: 136px;
+}
+.drift-2 .cloud {
+  width: 76px;
+}
+.drift-3 .cloud {
+  width: 61px;
+}
+.over-thing {
+  cursor: pointer;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :is(.scene, .shelf-row) [data-thing] {
+    transition: transform var(--t-quick) var(--ease);
+  }
+  :is(.scene, .shelf-row) [data-thing].hover {
+    transform: translateY(-3px);
+  }
+  .on-joint {
+    /* (all the time: else the lamp would be taken apart into new layers when it is tapped) */
+    will-change: transform;
+    transition: transform var(--t-move) var(--ease-back);
+  }
+  .scene:has(~ .lamp-switch:focus-visible) .on-joint {
+    transform: rotate(-4deg);
+  }
+  @media (hover: hover) {
+    .scene:has(~ .lamp-switch:hover) .on-joint {
+      transform: rotate(-4deg);
+    }
+  }
+  /* pressed: it answers before the light does */
+  .scene:has(~ .lamp-switch:active) .on-joint {
+    transform: rotate(7deg);
+    transition-duration: var(--t-press);
+  }
+  .drift {
+    animation: drift 260s linear infinite;
+  }
+  .drift-1 {
+    animation-delay: -160s;
+  }
+  .drift-2 {
+    animation-delay: -75s;
+  }
+  .drift-3 {
+    animation-delay: -5s;
+  }
+  .scene .wing {
+    animation: flap 0.5s steps(1) infinite;
+  }
+  .moth .wing {
+    animation-duration: 0.18s;
+  }
+}
+/* behind a section (phones) and behind the night */
+[data-layout='phone']:not([data-view='geraet']) .drift,
+[data-time='night']:not(.turning) .drift {
+  animation-play-state: paused;
+}
+@keyframes drift {
+  to {
+    transform: translateX(600px);
+  }
+}
+@keyframes flap {
+  50% {
+    transform: scaleY(-0.6);
+  }
+}
+.scene .wing {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+.scene .moth .wing {
+  transform-origin: 50% 50%;
+}
+.bird {
+  width: 30px;
+}
+.moth {
+  width: 12px;
+}
+.comet {
+  width: 90px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .drift-1 {
+    left: 300px;
+  }
+  .drift-2 {
+    left: 40px;
+  }
+  .drift-3 {
+    left: 180px;
+  }
+}

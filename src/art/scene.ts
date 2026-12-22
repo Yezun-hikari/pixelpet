@@ -32,7 +32,14 @@ import {
   type Sprite,
 } from './sprites.ts';
 
-export type AnimKind = 'eat' | 'happy' | 'sad' | 'refuse' | 'clean' | 'heal' | 'hatch' | 'evolve' | 'toy' | 'marry';
+export type AnimKind = 'eat' | 'happy' | 'sad' | 'refuse' | 'clean' | 'heal' | 'hatch' | 'evolve' | 'toy' | 'marry' | 'dose' | 'scold' | 'praise' | 'poke' | 'wake';
+
+/** What an action changed, shown as a small bar that fills (or empties) from the old to the new value (0..100). */
+export interface Gain {
+  what: 'hunger' | 'happy' | 'health' | 'discipline';
+  from: number;
+  to: number;
+}
 
 export interface Anim {
   kind: AnimKind;
@@ -41,6 +48,13 @@ export interface Anim {
   /** 'marry': the pet that moves out and its partner (the room already holds the new egg). */
   look?: Look;
   partner?: Look;
+  gain?: Gain;
+  /** 'scold': the pet had a whim and learned something (else it is just sad). */
+  learned?: boolean;
+  /** 'clean': how many heaps are wiped away (the room holds none any more). */
+  poop?: number;
+  /** 'evolve': the form before. */
+  from?: FormId;
 }
 
 export const ANIM_MS: Record<AnimKind, number> = {
@@ -54,6 +68,11 @@ export const ANIM_MS: Record<AnimKind, number> = {
   evolve: 3400,
   toy: 2800,
   marry: 4000,
+  dose: 2000,
+  scold: 2400,
+  praise: 2200,
+  poke: 700,
+  wake: 2200,
 };
 
 /** What a pet looks like for drawing: also used for friends' pets from their public profile. */
@@ -63,6 +82,11 @@ export interface Look {
   bg: string | null;
   senior: boolean;
 }
+
+/** Hands of the player (scold, praise) and the morning sun. */
+const FINGER: Sprite = ['..##.....', '.#oo#....', '.#oo#....', '.#oo####.', '###o#o#o#', '#oo#oooo#', '#ooooooo#', '.#ooooo#.', '..#####..'];
+const PALM: Sprite = ['..#####..', '.#ooooo##', '#ooooooo#', '#o#o#o###', '.#.#.#...'];
+const SUN: Sprite = ['....#....', '.#.....#.', '...###...', '..#++o#..', '#.#+oo#.#', '..#ooo#..', '...###...', '.#.....#.', '....#....'];
 
 /** Bottom row of the pet's feet in the room. */
 export const GROUND = 40;
@@ -233,33 +257,34 @@ export interface SceneState {
   /** next decision */
   nextMove: number;
   blinkAt: number;
-  /** remembered for animations that need the past (poop before cleaning, form before evolving) */
-  lastPoop: number;
-  lastForm: FormId | null;
-  prevForm: FormId | null;
+  /** the egg was touched: when, and how warm it is by now (0..1, fades) */
+  touchedAt: number;
+  warm: number;
   /** tiny particles (crumbs, hearts) */
   fx: { x: number; y: number; vx: number; vy: number; s: Sprite; until: number; v: number }[];
 }
 
 export function newSceneState(): SceneState {
-  return { x: 28, dir: 1, from: 28, to: 28, t0: 0, t1: 0, nextMove: 0, blinkAt: 0, lastPoop: 0, lastForm: null, prevForm: null, fx: [] };
+  return { x: 28, dir: 1, from: 28, to: 28, t0: 0, t1: 0, nextMove: 0, blinkAt: 0, touchedAt: 0, warm: 0, fx: [] };
 }
 
 /** Moves the pet around (eased walks, pauses). Returns the current centre x and whether it is walking. */
 function wander(st: SceneState, now: number, minX: number, maxX: number): { x: number; walking: boolean } {
   if (now < st.t1) {
-    const k = ease((now - st.t0) / (st.t1 - st.t0));
+    const k = ease(clamp((now - st.t0) / (st.t1 - st.t0), 0, 1));
     st.x = st.from + (st.to - st.from) * k;
     return { x: st.x, walking: true };
   }
-  st.x = clamp(st.to, minX, maxX);
-  if (now >= st.nextMove) {
+  st.x = st.to;
+  // (something needs its place now, e.g. a heap: it walks aside)
+  const aside = st.x < minX || st.x > maxX;
+  if (aside || now >= st.nextMove) {
     const r = Math.random();
-    if (r < 0.65) {
+    if (aside || r < 0.65) {
       // walk somewhere
       let to = minX + Math.random() * (maxX - minX);
       if (Math.abs(to - st.x) < 6) to = st.x + (to < st.x ? -8 : 8);
-      to = Math.round(clamp(to, minX, maxX));
+      to = Math.round(clamp(to, Math.ceil(minX), Math.floor(maxX)));
       st.from = st.x;
       st.to = to;
       st.dir = to >= st.x ? 1 : -1;
@@ -273,6 +298,23 @@ function wander(st: SceneState, now: number, minX: number, maxX: number): { x: n
     }
   }
   return { x: st.x, walking: false };
+}
+
+/** Brings the pet quickly to `x` – it never jumps – and leaves it there. */
+function moveTo(st: SceneState, now: number, dt: number, x: number): number {
+  st.x += clamp(x - st.x, -90 * dt, 90 * dt);
+  st.from = st.to = st.x;
+  st.t0 = st.t1 = 0;
+  st.nextMove = Math.max(st.nextMove, now + 700);
+  return st.x;
+}
+
+/** Things come and go: 0 = out of the picture, 1 = in place (`at` of `ms`, `move` ms for each way). */
+const comeGo = (at: number, ms: number, move = 280): number => clamp(Math.min(at, ms - at) / move, 0, 1);
+
+/** Takes away the share `k` of all pixels, grain by grain. */
+function dissolve(lcd: Lcd, k: number): void {
+  if (k > 0) for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (hash(x, y) < k) lcd.px(x, y, 0);
 }
 
 export function blinking(st: SceneState, now: number): boolean {
@@ -292,6 +334,9 @@ function drawFx(lcd: Lcd, st: SceneState, now: number, dt: number): void {
     lcd.sprite(f.s, f.x, f.y, { value: f.v });
   }
 }
+
+/** True once every `ms` of an animation (`at`: its time now, `dt`: seconds since the last frame), `phase` ms into it. */
+const every = (at: number, dt: number, ms: number, phase = 0): boolean => Math.floor((at - phase) / ms) !== Math.floor((at - phase - dt * 1000) / ms);
 
 /** Food with round bites taken out of its left side (the side facing the pet); the bite edge gets an outline. */
 export function bitten(s: Sprite, bites: number): Sprite {
@@ -320,24 +365,24 @@ export function bitten(s: Sprite, bites: number): Sprite {
   );
 }
 
-function drawPoops(lcd: Lcd, n: number, now: number, dark: boolean, clipX = W): void {
+/** The heaps in their corner; `clipX`: everything from there on is wiped away already. */
+function drawPoops(lcd: Lcd, n: number, now: number, clipX = W): void {
   const spots: [number, number][] = [
     [55, GROUND - 6],
     [47, GROUND - 6],
     [55, GROUND - 14],
     [47, GROUND - 14],
   ];
-  for (let i = 0; i < Math.min(n, spots.length); i++) {
-    const [x, y] = spots[i];
-    if (x + 7 >= clipX) continue;
-    lcd.sprite(POOP, x, y);
-    if (!dark) {
-      // wavy stink lines
-      const ph = Math.floor(now / 300 + i) % 2;
-      lcd.sprite(ph ? ['#.', '.#', '#.'] : ['.#', '#.', '.#'], x + 1, y - 5, { value: 2 });
-      lcd.sprite(ph ? ['.#', '#.', '.#'] : ['#.', '.#', '#.'], x + 4, y - 6, { value: 2 });
-    }
-  }
+  const left = (sp: Sprite, x: number) => (x + sp[0].length <= clipX ? sp : sp.map((r) => r.slice(0, Math.max(0, clipX - x))));
+  spots.slice(0, n).forEach(([x, y], i) => {
+    lcd.sprite(left(POOP, x), x, y);
+    // wavy stink lines
+    const ph = Math.floor(now / 300 + i) % 2;
+    const a = ph ? ['#.', '.#', '#.'] : ['.#', '#.', '.#'];
+    const b = ph ? ['.#', '#.', '.#'] : ['#.', '.#', '#.'];
+    lcd.sprite(left(a, x + 1), x + 1, y - 5, { value: 2 });
+    lcd.sprite(left(b, x + 4), x + 4, y - 6, { value: 2 });
+  });
 }
 
 let lastNow = 0;
@@ -349,17 +394,12 @@ export function drawRoom(lcd: Lcd, g: Game, st: SceneState, anim: Anim | null, n
   const p = g.pet;
   lcd.clear();
   const look: Look = { form: p.form, hat: g.hat, bg: g.bg, senior: p.stage === 'senior' };
-  const a = anim && now - anim.start < ANIM_MS[anim.kind] ? anim : null;
+  let a = anim && now - anim.start < ANIM_MS[anim.kind] ? anim : null;
+  // whoever sleeps goes on sleeping (only cleaning and medicine are seen)
+  if (a && p.asleep && !['clean', 'heal', 'dose'].includes(a.kind)) a = null;
   const at = a ? now - a.start : 0;
   const k = a ? at / ANIM_MS[a.kind] : 0;
   const tick = Math.floor(now / 500);
-
-  // remember the past for animations
-  if (st.lastForm !== p.form) {
-    st.prevForm = st.lastForm;
-    st.lastForm = p.form;
-  }
-  if (!a || a.kind !== 'clean') st.lastPoop = p.poop;
 
   if (g.daycare) {
     drawDaycare(lcd, now);
@@ -370,107 +410,132 @@ export function drawRoom(lcd: Lcd, g: Game, st: SceneState, anim: Anim | null, n
     return { dark: false };
   }
   if (a?.kind === 'hatch') {
+    moveTo(st, now, 1, 32);
     drawHatch(lcd, look, at, now);
     drawFx(lcd, st, now, dt);
     return { dark: false };
   }
+  if (a?.kind === 'marry') {
+    drawMarry(lcd, a.look ?? look, at, now, st.x, a.partner);
+    return { dark: false };
+  }
   if (p.stage === 'egg') {
-    drawEgg(lcd, look, p.stageMin, now);
+    drawEgg(lcd, look, p.stageMin, now, st);
+    drawFx(lcd, st, now, dt);
     return { dark: false };
   }
   if (a?.kind === 'evolve') {
-    drawEvolve(lcd, look, st.prevForm ?? p.form, at, now);
-    return { dark: false };
-  }
-  if (a?.kind === 'marry') {
-    drawMarry(lcd, a.look ?? look, at, now, a.partner);
+    drawEvolve(lcd, look, a.from ?? p.form, at, now, moveTo(st, now, dt, 32), p.poop);
     return { dark: false };
   }
 
   // lights off → dark screen, a sleeping pet glows faintly
   if (!p.lightsOn) {
+    const cx = moveTo(st, now, 0, st.x);
     if (p.asleep) {
-      const breath = Math.floor(now / 900) % 2;
-      drawPetAt(lcd, look, 30, GROUND, breath ? 'sleep0' : 'sleep1', false);
-      drawZzz(lcd, 40, 24, now);
+      const box = drawPetAt(lcd, look, cx, GROUND, Math.floor(now / 900) % 2 ? 'sleep0' : 'sleep1', st.dir < 0);
+      drawZzz(lcd, box.x + box.w, box.y - 2, now);
     } else {
       // awake in the dark: only the eyes blink
       const open = Math.floor(now / 1700) % 4 !== 0;
       if (open) {
-        lcd.rect(27, 30, 2, 2, 1, true);
-        lcd.rect(34, 30, 2, 2, 1, true);
+        lcd.rect(cx - 5, 30, 2, 2, 1, true);
+        lcd.rect(cx + 3, 30, 2, 2, 1, true);
       }
+      if (a?.gain) drawGain(lcd, a.gain, at, ANIM_MS[a.kind]);
     }
     return { dark: true };
   }
 
-  drawBackground(lcd, g.bg, now);
   const { w, h } = petSize(p.form);
   const half = w / 2;
-  // animations with a prop (food, toy, syringe) use the right side: the poop steps aside for a moment
-  const props = !!a && ['eat', 'refuse', 'heal', 'toy'].includes(a.kind);
-  const poops = a?.kind === 'clean' ? st.lastPoop : props ? 0 : p.poop;
   const minX = 2 + half + (look.senior ? 3 : 0);
-  const maxX = (poops ? 45 : 61) - half - (look.senior ? 3 : 0);
+  const maxX = (p.poop ? 45 : 61) - half - (look.senior ? 3 : 0);
+  drawBackground(lcd, g.bg, now);
+  if (a?.kind === 'clean') {
+    // a foamy wipe sweeps from right to left and takes the heaps with it
+    const wx = Math.round(W + 4 - ease(k) * (W + 16));
+    const n = a.poop ?? 1;
+    drawPoops(lcd, n, now, wx);
+    for (let y = 0; y < H; y++) lcd.px(wx, y, (y + Math.floor(now / 60)) % 4 ? 1 : 2);
+    for (let y = 1; y < H; y += 5) lcd.sprite(['.#.', '#.#', '.#.'], wx + 2 + ((y * 7) % 4), y + ((Math.floor(now / 100) + y) % 3), { value: 2 });
+    // where the dirt was it shines
+    if (k > 0.45 && k < 0.95) for (let i = 0; i < Math.max(2, n); i++) if (Math.floor(now / 140 + i) % 3) lcd.sprite((Math.floor(now / 140) + i) % 2 ? TWINKLE : SPARK, 49 + (i % 2) * 7, GROUND - 4 - i * 6);
+  } else drawPoops(lcd, p.poop, now);
 
   let cx = st.x;
   let lift = 0;
   let frame: FrameName = 'idle0';
   let flip = st.dir < 0;
+  const content = !p.whim && p.happy > 0 && p.hunger > 0;
 
   if (a) {
-    cx = clamp(st.x, minX, maxX);
+    const ms = ANIM_MS[a.kind];
+    const inOut = comeGo(at, ms);
+    // the bar is in the right corner and things lie in the middle: the pet goes to the left for them
+    const left = clamp(32 - half, minX, 24);
+    const props = a.gain || (a.kind === 'refuse' && a.item) || a.kind === 'toy' || a.kind === 'scold';
+    cx = moveTo(st, now, dt, a.kind === 'toy' ? Math.max(minX, left - 4) : props || a.kind === 'eat' ? left : clamp(st.x, minX, maxX));
+    if (props || a.kind === 'eat') {
+      flip = false;
+      st.dir = 1;
+    }
+    /** Where a thing stands next to the pet; it falls into the picture and is taken up again. */
+    const place = left + half + 3;
+    const fall = Math.round((1 - inOut) ** 2 * 48);
     switch (a.kind) {
       case 'eat': {
-        // the pet stands left of the food and takes three bites
-        cx = clamp(24, minX, maxX);
-        flip = false;
+        // four bites; then it is happy
+        const BITE = 520;
         const food = FOOD[a.item ?? 'meal'] ?? FOOD.meal;
-        const bite = Math.floor(at / 650); // 0..3
-        const phase = (at % 650) / 650;
-        const fx = Math.round(cx + half + 3);
-        if (bite < 4) lcd.sprite(bitten(food, bite), fx, GROUND - food.length + 1);
-        frame = bite >= 4 ? 'happy' : phase < 0.45 ? 'eat0' : 'eat1';
-        if (bite >= 1 && bite < 4 && Math.abs(phase - 0.5) < 0.04 && st.fx.length < 6)
-          for (let i = 0; i < 2; i++) addFx(st, now, fx + 1, GROUND - 4, ['#'], -6 - Math.random() * 10, -18 - Math.random() * 10, 500);
-        for (const f of st.fx) f.vy += 60 * dt;
+        const chew = at - 320;
+        const bite = Math.max(0, Math.floor(chew / BITE));
+        if (bite < 4) lcd.sprite(bitten(food, bite), place, GROUND - food.length + 1 - (chew < 0 ? fall : 0));
+        frame = chew < 0 ? 'idle0' : bite >= 4 ? 'happy' : (chew % BITE) / BITE < 0.45 ? 'eat0' : 'eat1';
+        // every bite: crumbs jump and fall to the floor
+        if (chew > 0 && bite < 4 && every(chew, dt, BITE, 240)) for (let i = 0; i < 4; i++) addFx(st, now, place + 1, GROUND - 4, ['#'], -14 + Math.random() * 22, -20 - Math.random() * 14, 620, i % 2 ? 2 : 1);
+        for (const f of st.fx) if (f.s.length === 1) f.vy = f.y >= GROUND ? 0 : f.vy + 90 * dt;
+        if (bite >= 3 && a.gain?.what === 'happy' && every(at, dt, 280)) addFx(st, now, cx - half + Math.random() * w * 0.7, GROUND - h - 3, HEART_SMALL, -Math.random() * 5, -11, 900);
         break;
       }
       case 'toy': {
         const toy = a.item ?? 'ball';
-        flip = false;
-        cx = clamp(22, minX, maxX);
-        const tx = cx + half + 4;
+        const tx = Math.max(minX, left - 4) + half + 5;
         if (toy === 'kreisel') {
           const spin = Math.floor(at / 90) % 3;
           const s = TOY.kreisel.map((r) => (spin === 0 ? r : spin === 1 ? r.replace(/\+/g, 'x').replace(/#/g, '+').replace(/x/g, '#') : r));
-          lcd.sprite(s, tx + Math.round(Math.sin(at / 300) * 3), GROUND - s.length + 1, { flip: spin === 2 });
+          lcd.sprite(s, tx + Math.round(Math.sin(at / 300) * 3), GROUND - s.length + 1 - fall, { flip: spin === 2 });
           frame = Math.floor(at / 400) % 2 ? 'happy' : 'idle0';
         } else if (toy === 'teddy') {
           // a hug: teddy next to the pet, hearts rise
-          lcd.sprite(TOY.teddy, cx + half - 2, GROUND - TOY.teddy.length + 1);
+          lcd.sprite(TOY.teddy, tx - 7, GROUND - TOY.teddy.length + 1 - fall);
           frame = 'happy';
-          if (Math.floor(at / 500) !== Math.floor((at - dt * 1000) / 500)) addFx(st, now, cx, GROUND - h - 2, HEART_SMALL, (Math.random() - 0.5) * 8, -10, 1400);
+          if (inOut === 1 && every(at, dt, 500)) addFx(st, now, cx - 3, GROUND - h - 2, HEART_SMALL, -Math.random() * 5, -10, 1000);
         } else if (toy === 'trampolin') {
-          // the pet bounces on a trampoline: the mat dips when it lands
-          const hop = Math.abs(Math.sin(at / 260));
-          const up = Math.round(hop * 12);
-          const dip = up < 2 ? 1 : 0;
-          const mx0 = Math.round(cx - half - 3);
-          const mx1 = Math.round(cx + half + 3);
-          const my = GROUND - 3 + dip;
-          for (let x = mx0; x <= mx1; x++) lcd.px(x, x === mx0 || x === mx1 ? GROUND - 3 : my, 1);
-          for (let x = mx0 + 1; x < mx1; x += 2) lcd.px(x, GROUND - 2, 2);
-          for (const lx of [mx0 + 1, mx1 - 1]) for (let y = GROUND - 2; y <= GROUND + 1; y++) lcd.px(lx, y, 1);
-          lift = 4 + up - dip;
+          // the pet bounces on a trampoline: the mat dips when it lands (three times; then it is folded up)
+          const t = at - 300;
+          const hop = t > 0 && t < 215 * Math.PI * 3 ? Math.abs(Math.sin(t / 215)) : 0;
+          // (the hat, too, stays below the edge of the screen)
+          const hat = look.hat ? HATS[look.hat] : undefined;
+          const over = hat ? Math.max(0, hat.length - 1 - petFrame(look.form, 'happy', look.senior, true).hat[1]) : 0;
+          const top = Math.min(12, GROUND - h - over - 3);
+          const up = Math.round(hop * top);
+          const dip = up < 2 && inOut === 1 ? 1 : 0;
+          const sunk = Math.round((1 - inOut) * 4);
+          const mx0 = Math.round(cx - half - 1);
+          const mx1 = Math.round(cx + half + 1);
+          const my = GROUND - 3 + sunk;
+          for (let x = mx0; x <= mx1; x++) lcd.px(x, x === mx0 || x === mx1 ? my : my + dip, 1);
+          for (let x = mx0 + 1; x < mx1; x += 2) lcd.px(x, my + 1, 2);
+          for (const lx of [mx0 + 1, mx1 - 1]) for (let y = my + 1; y <= GROUND + 1; y++) lcd.px(lx, y, 1);
+          lift = Math.max(0, 4 - sunk + up - dip);
           frame = up > 6 ? 'happy' : 'idle1';
-          if (up > 10 && st.fx.length < 4) addFx(st, now, cx + (Math.random() - 0.5) * w, GROUND - h - lift, NOTE, 0, -8, 900, 2);
+          if (up > top - 2 && st.fx.length < 3 && every(at, dt, 260)) addFx(st, now, cx - Math.random() * half, GROUND - h - lift, NOTE, 0, -8, 700, 2);
         } else {
-          // the ball bounces back and forth, the pet jumps after it
-          const bx = tx + Math.round(Math.sin(at / 260) * 6);
+          // the ball bounces, the pet jumps after it
           const by = GROUND - TOY.ball.length + 1 - Math.abs(Math.round(Math.sin(at / 180) * 10));
-          lcd.sprite(TOY.ball, bx, by);
-          lift = Math.abs(Math.round(Math.sin(at / 230) * 4));
+          lcd.sprite(TOY.ball, tx + Math.round(Math.sin(at / 260) * 3), by - fall);
+          lift = inOut === 1 ? Math.abs(Math.round(Math.sin(at / 230) * 4)) : 0;
           frame = lift > 1 ? 'happy' : 'idle0';
         }
         break;
@@ -479,59 +544,84 @@ export function drawRoom(lcd: Lcd, g: Game, st: SceneState, anim: Anim | null, n
         const hop = (at % 500) / 500;
         lift = at < 1500 ? Math.round(Math.sin(hop * Math.PI) * 6) : 0;
         frame = 'happy';
-        if (Math.floor(at / 350) !== Math.floor((at - dt * 1000) / 350)) {
-          const s = Math.random() < 0.5 ? HEART_SMALL : NOTE;
-          addFx(st, now, cx + (Math.random() - 0.5) * w, GROUND - h - 4, s, (Math.random() - 0.5) * 10, -12, 1300);
-        }
+        if (at < 1500 && every(at, dt, 350)) addFx(st, now, cx - half + Math.random() * w * 0.7, GROUND - h - 4, Math.random() < 0.5 ? HEART_SMALL : NOTE, -Math.random() * 6, -12, 1100);
         break;
       }
       case 'sad': {
         frame = 'sad';
         // a tear falls next to the face, a little cloud above
-        const ty = GROUND - h + 6 + ((at / 12) % 12);
-        lcd.sprite(DROP, cx + half - 1, ty);
-        lcd.sprite(['..###...', '.#...##.', '#......#', '.#######'], cx - 4, GROUND - h - 8 + (tick % 2), { value: 2 });
+        lcd.sprite(DROP, cx + half - 1, GROUND - h + 6 + ((at / 12) % 12));
+        lcd.sprite(['..###...', '.#...##.', '#......#', '.#######'], cx - 4, Math.max(0, GROUND - h - 8) + (tick % 2) - fall, { value: 2 });
         break;
       }
       case 'refuse': {
         // shakes its head
         frame = 'refuse';
         const food = a.item ? FOOD[a.item] : undefined;
-        if (food) cx = clamp(Math.min(cx, 50 - half - 4), minX, maxX);
         flip = Math.floor(at / 160) % 2 === 0;
         cx += flip ? -1 : 1;
         lcd.sprite(ANGER, Math.min(W - 6, cx + half), Math.max(0, GROUND - h - 3));
         if (food) {
-          const fx = Math.round(Math.max(cx + half + 3, 50));
-          lcd.sprite(food, fx, GROUND - food.length + 1);
-          lcd.sprite(['#...#', '.#.#.', '..#..', '.#.#.', '#...#'], fx + 2, GROUND - food.length - 7);
+          lcd.sprite(food, place + 1, GROUND - food.length + 1 - fall);
+          lcd.sprite(['#...#', '.#.#.', '..#..', '.#.#.', '#...#'], place + 3, GROUND - food.length - 7 - fall);
         }
         break;
       }
-      case 'clean': {
-        // a foamy wipe sweeps from right to left; poop right of it is gone
-        const wx = Math.round(W + 4 - ease(k) * (W + 10));
-        drawPoops(lcd, st.lastPoop, now, false, wx);
-        for (let y = 0; y < H; y++) lcd.px(wx, y, (y + Math.floor(now / 60)) % 4 ? 1 : 2);
-        for (let y = 1; y < H; y += 5) lcd.sprite(['.#.', '#.#', '.#.'], wx + 2 + ((y * 7) % 4), y + ((Math.floor(now / 100) + y) % 3), { value: 2 });
-        frame = k > 0.6 ? 'happy' : 'idle0';
+      case 'clean':
+        frame = p.sick ? 'sick0' : k > 0.6 ? 'happy' : 'idle0';
+        break;
+      case 'scold': {
+        // a wagging finger; whoever had a whim understands, whoever did nothing is sad
+        const talk = at < 1300;
+        frame = talk ? (a.learned ? 'refuse' : 'sad') : a.learned ? 'happy' : 'sad';
+        if (talk) lcd.sprite(FINGER, place + 1 + (Math.floor(at / 130) % 2) * 2, GROUND - 16 - Math.round((1 - comeGo(at, 1300)) ** 2 * 34));
+        else if (!a.learned) lcd.sprite(DROP, cx + half - 1, GROUND - h + 6 + ((at / 12) % 12));
+        else if (at < 1900 && every(at, dt, 260)) addFx(st, now, cx - half + Math.random() * w * 0.6, GROUND - h - 5, STAR, -Math.random() * 6, -9, 700);
         break;
       }
-      case 'heal': {
-        frame = k < 0.55 ? 'sick0' : 'happy';
-        const sx = Math.round(cx + half + 2 + Math.max(0, 1 - k / 0.35) * 20);
-        if (k < 0.55) lcd.sprite(SYRINGE, sx, GROUND - Math.round(h / 2) - 2, { flip: true });
+      case 'praise': {
+        // a hand strokes the head
+        frame = 'happy';
+        const hat = look.hat ? HATS[look.hat] : undefined;
+        const top = GROUND - h + Math.min(1, hat ? ART[look.form].hat[1] - hat.length + 2 : 1);
+        lcd.sprite(PALM, cx - 4 + Math.round(Math.sin(at / 170) * 3), Math.max(0, top - 3) - fall);
+        if (at < 1500 && every(at, dt, 420)) addFx(st, now, cx - half - 3 + Math.random() * 3, top + 2, HEART_SMALL, -Math.random() * 3, -9, 900);
+        break;
+      }
+      case 'poke': {
+        // it was touched: a little hop, eyes shut
+        lift = Math.round(Math.sin(Math.min(1, at / 380) * Math.PI) * 4);
+        frame = at < 420 ? 'blink' : content ? 'happy' : 'idle0';
+        if (at < 420) lcd.sprite(['#', '#', '.', '#'], cx + half + 1, GROUND - h - 3);
+        break;
+      }
+      case 'wake': {
+        // the sun comes up and moves on, the pet stretches
+        lcd.sprite(SUN, cx < 32 ? 51 : 3, Math.round(k < 0.5 ? 20 - ease(k / 0.5) * 17 : 3 - ease(clamp((k - 0.8) / 0.2, 0, 1)) * 13));
+        frame = k < 0.35 ? 'sleep0' : k < 0.5 ? 'blink' : 'happy';
+        if (k > 0.5) lift = Math.round(Math.abs(Math.sin((k - 0.5) * Math.PI * 4)) * 3);
+        break;
+      }
+      case 'heal':
+      case 'dose': {
+        // the syringe comes and goes, a plaster stays for a moment; after one dose of several it is brave, but still ill
+        const out = Math.max(1 - k / 0.25, (k - 0.35) / 0.2, 0);
+        const y = GROUND - Math.round(h / 2);
+        if (k > 0.35) lcd.sprite(PLASTER, cx + half - 6, y - 1);
+        if (out < 1) lcd.sprite(SYRINGE, cx + half + 2 + out * (W - cx - half), y - 2, { flip: true });
+        if (a.kind === 'dose') frame = k < 0.5 ? 'sick0' : Math.floor(at / 300) % 2 ? 'sick1' : 'blink';
         else {
-          lcd.sprite(PLASTER, cx + half - 6, GROUND - Math.round(h / 2) - 1);
-          if (tick % 2) lcd.sprite(SPARK, cx - half - 4, GROUND - h);
-          else lcd.sprite(TWINKLE, cx + half + 2, GROUND - h - 2);
+          frame = k < 0.5 ? 'sick0' : 'happy';
+          if (k > 0.55) lcd.sprite(tick % 2 ? SPARK : TWINKLE, tick % 2 ? cx - half - 4 : cx + half + 2, Math.max(0, GROUND - h - (tick % 2 ? 0 : 2)));
         }
         break;
       }
     }
+    if (p.asleep) frame = Math.floor(now / 900) % 2 ? 'sleep0' : 'sleep1';
   } else {
-    const walk = p.asleep || p.sick || p.hunger <= 0 ? { x: clamp(st.x, minX, maxX), walking: false } : wander(st, now, minX, maxX);
-    cx = clamp(walk.x, minX, maxX);
+    const stays = p.asleep || p.sick > 0 || p.hunger <= 0;
+    const walk = stays ? { x: moveTo(st, now, dt / 3, clamp(st.x, minX, maxX)), walking: false } : wander(st, now, minX, maxX);
+    cx = walk.x;
     flip = st.dir < 0;
     if (p.asleep) frame = Math.floor(now / 900) % 2 ? 'sleep0' : 'sleep1';
     else if (p.sick) frame = Math.floor(now / 700) % 2 ? 'sick0' : 'sick1';
@@ -543,7 +633,7 @@ export function drawRoom(lcd: Lcd, g: Game, st: SceneState, anim: Anim | null, n
       // a whim: angry look, now and then it turns its back
       frame = 'refuse';
       if (Math.floor(now / 1600) % 3 === 2) flip = !flip;
-    } else if (p.happy <= 0 || p.hunger <= 0) frame = Math.floor(now / 1200) % 2 ? 'sad' : 'idle0';
+    } else if (!content) frame = Math.floor(now / 1200) % 2 ? 'sad' : 'idle0';
     else frame = Math.floor(now / 700) % 2 ? 'idle1' : 'idle0';
   }
 
@@ -552,15 +642,14 @@ export function drawRoom(lcd: Lcd, g: Game, st: SceneState, anim: Anim | null, n
   for (let i = 0; i < sw; i++) lcd.px(Math.round(cx - sw / 2) + i, GROUND + 1, 2);
   const box = drawPetAt(lcd, look, cx, GROUND - lift, frame, flip);
 
-  if (a?.kind !== 'clean') drawPoops(lcd, poops, now, false);
   drawFx(lcd, st, now, dt);
+  if (a?.gain) drawGain(lcd, a.gain, at, ANIM_MS[a.kind]);
 
-  if (!a) {
-    if (p.asleep) drawZzz(lcd, box.x + box.w, box.y - 2, now);
-    if (p.sick) {
-      lcd.sprite(SICK, 2, 2 + (tick % 2));
-      if (tick % 2) lcd.sprite(SWEAT, flip ? box.x - 3 : box.x + box.w, box.y + 2);
-    }
+  // (signs of what is wrong stay while something else happens)
+  if (p.asleep) drawZzz(lcd, box.x + box.w, box.y - 2, now);
+  if (p.sick || (a?.kind === 'heal' && k < 0.5)) lcd.sprite(SICK, 2, 2 + (tick % 2));
+  if (!a || a.kind === 'poke') {
+    if (p.sick && tick % 2) lcd.sprite(SWEAT, flip ? box.x - 3 : box.x + box.w, box.y + 2);
     if (p.whim && !p.asleep) {
       // a speech bubble with a blinking "!" and an anger mark at the head
       const bw = 9;
@@ -569,7 +658,7 @@ export function drawRoom(lcd: Lcd, g: Game, st: SceneState, anim: Anim | null, n
       lcd.sprite(['.#######.', '#ooooooo#', '#ooooooo#', '#ooooooo#', '#ooooooo#', '#ooooooo#', '.###.###.', '....#....'], bx, by);
       lcd.sprite(tick % 2 ? ['#', '#', '#', '.', '#'] : ['##', '##', '##', '..', '##'], bx + (tick % 2 ? 4 : 3), by + 1);
       lcd.sprite(ANGER, clamp(bx > box.x ? box.x - 2 : box.x + box.w - 3, 0, W - 5), box.y + 1, { value: 2 });
-    } else if (!p.asleep && (p.hunger <= 0 || p.happy <= 0)) drawWish(lcd, box, p.hunger <= 0);
+    } else if (!p.asleep && !content) drawWish(lcd, box, p.hunger <= 0);
   }
   return { dark: false };
 }
@@ -584,19 +673,62 @@ export function drawWish(lcd: Lcd, box: { x: number; y: number; w: number }, hun
   lcd.sprite(hungry ? FOOD.meal : HEART, bx + (hungry ? 1 : 3), by + (hungry ? 1 : 3));
 }
 
+/** Zs leave the sleeper one after another, swaying, and grow on their way up. */
 export function drawZzz(lcd: Lcd, x: number, y: number, now: number): void {
-  const t = (now % 2400) / 2400;
-  const xx = Math.min(x, W - 6);
-  lcd.sprite(Z_SMALL, xx, Math.max(0, y + 4 - Math.round(t * 4)), { value: 2 });
-  lcd.sprite(Z_BIG, xx + 3, Math.max(0, y - 2 - Math.round(t * 4)));
+  const xx = Math.min(x, W - 9);
+  for (let i = 0; i < 3; i++) {
+    const t = (now / 3600 + i / 3) % 1;
+    const yy = Math.round(y + 5 - t * 14);
+    if (yy < 0) continue;
+    lcd.sprite(t < 0.4 ? Z_SMALL : Z_BIG, xx + Math.round(t * 4 + Math.sin(t * 9)), yy, { value: t < 0.2 || t > 0.85 ? 2 : 1 });
+  }
+}
+
+/** Small pictures for the bar of an action, 5×5. */
+const GAIN_SIGN: Record<Gain['what'], Sprite> = {
+  hunger: ['...#.', '.#.#.', '#####', '#####', '.###.'],
+  happy: ['.#.#.', '.#.#.', '.....', '#...#', '.###.'],
+  health: ['.#.#.', '#####', '#####', '.###.', '..#..'],
+  discipline: ['..#..', '#####', '.###.', '.#.#.', '...#.'],
+};
+
+/** The bar in the right corner: it slides in with the old value, then the new part comes (or goes) pixel by pixel. */
+function drawGain(lcd: Lcd, g: Gain, at: number, ms: number): void {
+  const bw = 19;
+  const x = W - 31;
+  const y = 1 - Math.round((1 - comeGo(at - 150, ms - 150, 160)) * 11);
+  if (y < -8) return;
+  lcd.rect(x - 1, y - 1, 32, 11, 0, true);
+  lcd.round(x, y, 30, 9, 1, false);
+  lcd.sprite(GAIN_SIGN[g.what], x + 2, y + 2);
+  const px = (v: number) => Math.round((clamp(v, 0, 100) / 100) * bw);
+  const now = px(g.from + (g.to - g.from) * clamp((at / ms - 0.3) / 0.4, 0, 1));
+  for (let i = 0; i < bw; i++) for (let j = 0; j < 3; j++) if (i < now || j === 1) lcd.px(x + 9 + i, y + 3 + j, i < now ? 1 : 2);
 }
 
 // ---------- special scenes ----------
 
-function drawEgg(lcd: Lcd, look: Look, stageMin: number, now: number): void {
+/** The egg is touched (tapped, or the whole device is pushed): it answers, and gets warmer the more often it happens. */
+export function touchEgg(st: SceneState, now: number): void {
+  st.touchedAt = now;
+  st.warm = Math.min(1, st.warm + 0.2);
+  for (let i = 0; i < 2; i++) addFx(st, now, 24 + i * 13 + Math.random() * 3, GROUND - 12, st.warm > 0.55 ? HEART_SMALL : TWINKLE, (i ? 1 : -1) * 5, -11, 800);
+}
+
+function drawEgg(lcd: Lcd, look: Look, stageMin: number, now: number, st?: SceneState): void {
   // the egg rocks now and then; close to hatching it cracks
   const cyc = now % 2600;
-  const rock = cyc < 600 ? Math.round(Math.sin((cyc / 600) * Math.PI * 3)) : 0;
+  let rock = cyc < 600 ? Math.round(Math.sin((cyc / 600) * Math.PI * 3)) : 0;
+  if (st) {
+    const t = now - st.touchedAt;
+    if (t < 800) rock = Math.round(Math.sin(t / 45) * 3 * (1 - t / 800));
+    // warmth: wavy lines rise beside it, and fade within half a minute
+    const warm = st.warm * Math.max(0, 1 - t / 30_000);
+    if (t > 30_000) st.warm = 0;
+    const ph = Math.floor(now / 350) % 2;
+    const wave = ph ? ['#.', '.#', '#.', '.#'] : ['.#', '#.', '.#', '#.'];
+    if (warm > 0.1) for (const x of warm > 0.5 ? [18, 22, 41, 45] : [21, 42]) lcd.sprite(wave, x, GROUND - 8 - ((Math.floor(now / 350) + x) % 3), { value: 2 });
+  }
   const crack = stageMin >= 1.5 ? 'crack2' : stageMin >= 0.8 ? 'crack1' : null;
   const fr: FrameName = rock !== 0 ? 'wobble' : crack ?? 'idle0';
   for (let i = 0; i < 8; i++) lcd.px(28 + i, GROUND + 1, 2);
@@ -605,65 +737,87 @@ function drawEgg(lcd: Lcd, look: Look, stageMin: number, now: number): void {
 
 function drawHatch(lcd: Lcd, look: Look, at: number, now: number): void {
   const egg: Look = { form: 'egg', hat: null, bg: null, senior: false };
-  for (let i = 0; i < 8; i++) lcd.px(28 + i, GROUND + 1, 2);
   if (at < 1400) {
     // shaking harder and harder
-    const amp = at < 700 ? 1 : 2;
-    const dx = Math.round(Math.sin(at / 40) * amp);
-    drawPetAt(lcd, egg, 32 + dx, GROUND, at < 700 ? 'crack1' : 'crack2', false);
-  } else if (at < 1700) {
-    lcd.clear(Math.floor(at / 75) % 2);
-  } else {
-    // shell halves fly apart, the baby blinks into the world
-    const t = Math.min(1, (at - 1700) / 600);
-    lcd.sprite(SHELL_TOP, 26 - Math.round(t * 12), GROUND - 14 - Math.round(Math.sin(t * Math.PI) * 10 + t * 6));
-    lcd.sprite(SHELL_BOTTOM, 26 + Math.round(t * 14), GROUND - 7);
-    const fr: FrameName = at > 2600 ? 'happy' : Math.floor(now / 300) % 2 ? 'blink' : 'idle0';
-    drawPetAt(lcd, { ...look, hat: null }, 32, GROUND, fr, false);
-    for (let i = 0; i < 4; i++) {
-      const ang = (i / 4) * Math.PI * 2 + at / 400;
-      lcd.sprite(i % 2 ? SPARK : TWINKLE, 30 + Math.cos(ang) * 16, 30 + Math.sin(ang) * 10);
-    }
+    for (let i = 0; i < 8; i++) lcd.px(28 + i, GROUND + 1, 2);
+    drawPetAt(lcd, egg, 32 + Math.round(Math.sin(at / 40) * (at < 700 ? 1 : 2)), GROUND, 'crack2', false);
+    return;
+  }
+  if (at < 1600) {
+    lcd.clear(1);
+    return;
+  }
+  // the room is there; shell halves fly out of the picture, the baby blinks into the world
+  const t = at - 1600;
+  drawBackground(lcd, look.bg, now);
+  for (let i = 0; i < 8; i++) lcd.px(28 + i, GROUND + 1, 2);
+  lcd.sprite(SHELL_TOP, 26 - t / 24, GROUND - 14 - Math.sin(Math.min(1, t / 900) * Math.PI) * 12);
+  lcd.sprite(SHELL_BOTTOM, 26 + t / 24, GROUND - 7 - Math.abs(Math.sin(t / 180)) * 4);
+  drawPetAt(lcd, look, 32, GROUND, t > 900 ? 'happy' : Math.floor(now / 300) % 2 ? 'blink' : 'idle0', false);
+  burst(lcd, 4, 10 + t / 30, t / 400, 30);
+}
+
+/** Sparks around the middle; they fly apart and out of the picture (`r` grows). */
+function burst(lcd: Lcd, n: number, r: number, turn: number, y: number): void {
+  for (let i = 0; i < n; i++) {
+    const ang = (i / n) * Math.PI * 2 + turn;
+    lcd.sprite(i % 2 ? SPARK : TWINKLE, 30 + Math.cos(ang) * r, y + Math.sin(ang) * r * 0.7);
   }
 }
 
-function drawEvolve(lcd: Lcd, look: Look, prev: FormId, at: number, now: number): void {
+function drawEvolve(lcd: Lcd, look: Look, prev: FormId, at: number, now: number, x: number, poop: number): void {
+  const room = () => {
+    drawBackground(lcd, look.bg, now);
+    drawPoops(lcd, poop, now);
+  };
   if (at < 2000) {
-    // old and new form alternate, faster and faster, as glowing silhouettes
-    const speed = 300 - (at / 2000) * 240;
-    const which = Math.floor(at / speed) % 2;
-    const f: Look = { ...look, form: which ? look.form : prev };
-    drawPetAt(lcd, f, 32, GROUND, 'idle0', false, at > 600);
+    // the room fades; old and new form alternate, faster and faster, as glowing silhouettes
+    if (at < 400) {
+      room();
+      dissolve(lcd, at / 400);
+    }
+    const t = Math.max(0, at - 400);
+    const which = Math.floor(t / (300 - (t / 1600) * 200)) % 2;
+    drawPetAt(lcd, { ...look, form: which ? look.form : prev }, x, GROUND, 'idle0', false, at > 600);
     const n = Math.floor(at / 150) % 3;
-    lcd.sprite(BOLT, 8 + n, 6);
-    lcd.sprite(BOLT, 50 - n, 10, { flip: true });
-  } else if (at < 2300) {
+    if (at > 400) {
+      lcd.sprite(BOLT, 5 + n, 6);
+      lcd.sprite(BOLT, 53 - n, 10, { flip: true });
+    }
+  } else if (at < 2250) {
     lcd.clear(1);
   } else {
-    drawPetAt(lcd, look, 32, GROUND, 'happy', false);
-    for (let i = 0; i < 6; i++) {
-      const ang = (i / 6) * Math.PI * 2 + now / 500;
-      const r = 14 + ((at - 2300) / 1100) * 10;
-      lcd.sprite(i % 2 ? SPARK : STAR, 30 + Math.cos(ang) * r, 24 + Math.sin(ang) * r * 0.6);
-    }
+    room();
+    drawPetAt(lcd, look, x, GROUND, 'happy', false);
+    burst(lcd, 6, 14 + (at - 2250) / 26, at / 500, 24);
   }
 }
 
-function drawMarry(lcd: Lcd, look: Look, at: number, now: number, partnerLook?: Look): void {
-  // the pet and its partner meet under an arch of hearts, then walk off together
+function drawMarry(lcd: Lcd, look: Look, at: number, now: number, x0: number, partnerLook?: Look): void {
+  // the pet and its partner meet under an arch of hearts, then walk off together, and their egg is there
   const t = at / ANIM_MS.marry;
-  const meet = Math.min(1, t / 0.35);
-  const leave = Math.max(0, (t - 0.7) / 0.3);
+  const meet = ease(Math.min(1, t / 0.3));
+  const leave = Math.max(0, (t - 0.65) / 0.35);
   const partner: Look = partnerLook ?? { ...look, hat: null, form: look.form === 'egg' ? 'pip' : look.form };
-  const gap = 10 + Math.round((1 - ease(meet)) * 14);
-  const off = Math.round(ease(leave) * 50);
+  const off = ease(leave) * 60;
+  if (at < 400) {
+    drawBackground(lcd, look.bg, now);
+    dissolve(lcd, at / 400);
+  }
   for (let i = 0; i < 7; i++) {
+    if (t * 24 < i + 2 || leave * 8 > i) continue;
     const ang = Math.PI + (i / 6) * Math.PI;
     lcd.sprite(HEART_SMALL, 30 + Math.cos(ang) * 24, 22 + Math.sin(ang) * 16 + (Math.floor(now / 300 + i) % 2));
   }
   const fr: FrameName = meet >= 1 && leave === 0 ? 'happy' : Math.floor(now / 220) % 2 ? 'idle1' : 'idle0';
-  drawPetAt(lcd, look, 32 - gap + off, GROUND, fr, leave > 0 ? false : false);
-  drawPetAt(lcd, partner, 32 + gap + off, GROUND, fr, leave > 0 ? false : true, true);
+  // (behind the two of them: they leave, it stays)
+  if (leave > 0.55) {
+    const egg: Look = { form: 'egg', hat: null, bg: null, senior: false };
+    for (let i = 0; i < 8; i++) lcd.px(28 + i, GROUND + 1, 2);
+    drawPetAt(lcd, egg, 32, GROUND - Math.round((1 - Math.min(1, (leave - 0.55) / 0.3)) ** 2 * 44), 'idle0', false);
+  }
+  drawPetAt(lcd, look, x0 + (20 - x0) * meet + off, GROUND, fr, false);
+  drawPetAt(lcd, partner, 44 + (1 - meet) * 34 + off, GROUND, fr, leave === 0, true);
   if (meet >= 1 && leave === 0) lcd.sprite(HEART, 29, 6 + (Math.floor(now / 250) % 2));
 }
 
