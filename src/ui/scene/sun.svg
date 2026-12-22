@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1400 0 2800 1600" class="room-layer sun">
+<svg xmlns="http://www.w3.org/2000/svg" class="room-layer sun">
   <!-- sunlight on the wall, at night with the lamp off: moonlight -->
   <g class="patch-of-sun">
     <path d="M60 236 186 214 262 398 136 420z"/>

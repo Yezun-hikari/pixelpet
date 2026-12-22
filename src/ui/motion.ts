@@ -55,16 +55,13 @@ export function play(el: Element, cls: string, ms = 1200): void {
 
 /**
  * Things in the air. When the page is laid out anew (section, rotation), their places are wrong: they are gone at once.
- * So they are when a section slides over the page (change.ts): the picture of the old one would show them a second time.
- * On wide screens sections change under them: where they fly to stays. While the light changes they stand still.
+ * (On wide screens sections change under them: where they fly to stays.)
  */
 const flights = new Set<Animation>();
 const land = (): void => flights.forEach((a) => a.finish());
 new MutationObserver((list) => {
-  const { layout, change } = document.documentElement.dataset;
-  const moved = (m: MutationRecord): boolean => (m.attributeName === 'data-change' ? !!change && change !== 'lamp' : layout !== 'wide');
-  if (list.some((m) => m.attributeName === 'data-layout' || moved(m))) land();
-}).observe(document.documentElement, { attributeFilter: ['data-view', 'data-layout', 'data-change'] });
+  if (document.documentElement.dataset.layout !== 'wide' || list.some((m) => m.attributeName === 'data-layout')) land();
+}).observe(document.documentElement, { attributeFilter: ['data-view', 'data-layout', 'data-sheet'] });
 window.addEventListener('resize', land);
 
 /**

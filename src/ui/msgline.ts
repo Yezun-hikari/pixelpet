@@ -178,18 +178,22 @@ export class MessageLine {
   /** Called after a banner button did its job and disappeared (focus handling of the page). */
   onActionDone: (() => void) | null = null;
 
-  /**
-   * One line if it fits, otherwise two or three smaller lines (same height; the gauges stay where they are). Only a text
-   * that does not even fit then borrows their room.
-   */
   private fit(): void {
-    const body = this.text.parentElement!;
-    body.classList.remove('two');
-    this.el.classList.remove('long', 'over');
-    if (body.scrollWidth <= body.clientWidth + 1) return;
-    body.classList.add('two');
-    for (const cls of ['long', 'over']) if (body.scrollHeight > body.clientHeight + 1) this.el.classList.add(cls);
+    fitLine(this.el);
   }
+}
+
+/**
+ * One line if it fits, otherwise two or three smaller lines (same height; the gauges stay where they are). Only a text
+ * that does not even fit then borrows their room.
+ */
+export function fitLine(line: HTMLElement): void {
+  const body = line.querySelector('.msg-body')!;
+  body.classList.remove('two');
+  line.classList.remove('long', 'over');
+  if (body.scrollWidth <= body.clientWidth + 1) return;
+  body.classList.add('two');
+  for (const cls of ['long', 'over']) if (body.scrollHeight > body.clientHeight + 1) line.classList.add(cls);
 }
 
 /** "Hunger +25": what an action changed is set apart from the sentence. */

@@ -1,26 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1400 0 2800 1600" class="room-layer lamp-layer">
-  <!-- The clip-on lamp and its light, in front of wall and desk. The joint is at -130/36; everything that swings is
-       drawn around it (.on-joint). -->
+<svg xmlns="http://www.w3.org/2000/svg" class="room-layer lamp-layer">
+  <!-- The clip-on lamp in front of everything (its light: night.svg, its shadow: room.svg). The joint is at -130/36; everything that swings
+       is drawn around it (.on-joint). -->
   <g class="lamp">
-    <!-- night: the room is dark except where the lamp shines (.cone: warm light, or dark, too, while the lamp is off) -->
-    <g transform="translate(-130 36)">
-      <g class="on-joint">
-        <g class="night-only">
-          <path class="dark" d="M-6000-1200H6000V3400H-6000zM-25 68-437 3000H2211L60 40z"/>
-          <path class="dark" d="M-6000-1200H6000V3400H-6000zM-25 68-153 3000H1836L60 40z"/>
-          <path class="cone" d="M-25 68-437 3000H2211L60 40z"/>
-          <path class="cone" d="M-25 68-153 3000H1836L60 40z"/>
-        </g>
-        <path class="glow" d="M-25 68-437 3000H2211L60 40z"/>
-      </g>
-    </g>
-    <!-- its shadow on the wall -->
-    <g class="lamp-cast">
-      <path class="cast" d="M-119 26C-119 46-114 56-100 62L-98 56C-108 50-113 42-113 26z"/>
-      <g transform="translate(-104 58)"><g class="on-joint">
-        <path class="cast" transform="rotate(-18) translate(0 14)" d="M-12-16h24l5 14c18 8 25 21 26 38h2v7h-12c-6 11-18 15-33 15s-27-4-33-15h-12v-7h2c1-17 8-30 26-38z"/>
-      </g></g>
-    </g>
     <path class="lamp-arm" d="M-142 8C-142 24-139 32-129 38"/>
     <path class="lamp-clamp" d="M-156-6h28v22h-28z"/>
     <path class="lamp-clamp-shade" d="M-136-6h8v22h-8z"/>
@@ -28,6 +9,7 @@
         <path class="lamp-shade" d="M-12-16h24l5 14c18 8 26 24 26 42h-86c0-18 8-34 26-42z"/>
         <path class="lamp-dark" d="M4-16h8l5 14c18 8 26 24 26 42H20C20 20 14 4 4-2z"/>
         <path class="lamp-lit" d="M-33 40h66c-6 13-18 18-33 18s-27-5-33-18z"/>
+        <path class="glow" d="M-33 40h66c-6 13-18 18-33 18s-27-5-33-18z"/>
         <path class="lamp-rim" d="M-45 36h90v7h-90z"/>
     </g></g></g>
   </g>

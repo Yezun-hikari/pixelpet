@@ -57,7 +57,7 @@ import { button, formatAge, formatTime, h, keyboardInput, modal, toast, working 
 import { coinMark, icon, type IconName } from './icons.ts';
 import { keyDemo } from './keydemo.ts';
 import { calm, play, toss } from './motion.ts';
-import { begin, settle, visible } from './change.ts';
+import { glide, settle, visible } from './change.ts';
 import { see, seeAll, unseen, type SeenKind } from './seen.ts';
 import { getShell, onShell, setShell, SHELLS } from './shell.ts';
 import { setSound, sfx } from './sound.ts';
@@ -396,7 +396,7 @@ export class Panel {
 
   // ---------- changing sections ----------
 
-  /** `push`: next to the device the new sheet pushes the old one out, from the side it lies on. */
+  /** `push`: the new sheet pushes the old one out, from the side it lies on. */
   show(view: View, push?: 'next' | 'prev'): void {
     const changed = view !== this.view;
     const old = changed && push && visible() ? this.leaveBehind() : null;
@@ -428,18 +428,8 @@ export class Panel {
     this.tabs.get(view as Tab)?.animate({ transform: ['translateY(11px)', 'none'] }, { duration: 280, easing: 'cubic-bezier(0.3, 1.5, 0.5, 1)' });
     // both move as one strip, each cut off at the edges of the sheet
     const side = push === 'next' ? 100 : -100;
-    const away = (x: number): Keyframe => ({ transform: `translateX(${x}%)` });
-    const timing: KeyframeAnimationOptions = { duration: 260, easing: 'cubic-bezier(0.3, 0.1, 0.2, 1)', fill: 'both' };
-    const strip = [old.firstElementChild!.animate([away(0), away(-side)], timing), ...[this.head, this.body].map((el) => el.animate([away(side), away(0)], timing))];
-    // the first picture is already a moving one: the click is answered a frame earlier
-    for (const a of strip) a.currentTime = 16;
-    const gone = () => {
-      old.remove();
-      for (const a of strip) a.cancel();
-      ended();
-    };
-    const ended = begin(gone);
-    strip[0].finished.then(gone, () => undefined);
+    const away = (x: number) => `translateX(${x}%)`;
+    glide([[old.firstElementChild!, away(0), away(-side)], [this.head, away(side), away(0)], [this.body, away(side), away(0)]], 260, () => old.remove());
   }
 
   /** The sheet as it is now, scrolled as it is, lies as a picture over the place of the new one. */
@@ -2101,7 +2091,7 @@ export class Panel {
     const pickTime = (c: TimeChoice) => {
       if (c !== getTimeChoice()) sfx.lamp();
       const b = windows.querySelector<HTMLElement>(`[data-choice="${c}"]`)!;
-      setTime(c, b);
+      setTime(c);
       b.focus({ preventScroll: true });
     };
     for (const [c, label] of times) {

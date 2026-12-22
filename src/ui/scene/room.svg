@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1400 0 2800 1600" class="room-layer">
+<svg xmlns="http://www.w3.org/2000/svg" class="room-layer">
   <!-- frame -->
   <path class="frame" d="M-660 40H-142V436H-660zM-644 54V236H-408V54zM-394 54V236H-158V54zM-644 250V422H-408V250zM-394 250V422H-158V250z" fill-rule="evenodd"/>
   <path class="frame-shade" d="M-644 54H-408V60H-638V236H-644zM-394 54H-158V60H-388V236H-394zM-644 250H-408V256H-638V422H-644zM-394 250H-158V256H-388V422H-394z"/>
@@ -20,4 +20,13 @@
     <path class="cloth-shade" d="M-700 24h34c-2 160-14 310-34 446h-26c18-150 26-300 26-446zM-624 24h30c-6 150-28 300-68 446h-22c36-150 56-300 60-446z"/>
   </g>
   <path class="rail" d="M-760 22H-120V30H-760z"/>
+  <g class="lamp">
+    <!-- the lamp's shadow on the wall; it fades with the day -->
+    <g class="lamp-cast">
+      <path class="cast" d="M-119 26C-119 46-114 56-100 62L-98 56C-108 50-113 42-113 26z"/>
+      <g transform="translate(-104 58)"><g class="on-joint">
+        <path class="cast" transform="rotate(-18) translate(0 14)" d="M-12-16h24l5 14c18 8 25 21 26 38h2v7h-12c-6 11-18 15-33 15s-27-4-33-15h-12v-7h2c1-17 8-30 26-38z"/>
+      </g></g>
+    </g>
+  </g>
 </svg>

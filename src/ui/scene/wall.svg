@@ -1,6 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1400 0 2800 1600" class="room-layer">
+<svg xmlns="http://www.w3.org/2000/svg" class="room-layer">
   <!-- x = 0 is the middle of the device, y = 0 the underside of the shelf. Light: from the upper left.
-       From back to front: sun.svg, wall.svg, the window (sky.svg, clouds, hills.svg), room.svg, desk.svg, lamp.svg -->
+       From back to front: wall.svg, sun.svg, the window (sky.svg, clouds, hills.svg; over it the same at night), room.svg,
+       desk.svg, night.svg, lamp.svg -->
   <path class="shelf-shadow" d="M-4000-6H4000V15H-4000z"/>
   <!-- behind the window -->
   <path class="cast" d="M-138 62H-122V452H-640V440H-138z"/>

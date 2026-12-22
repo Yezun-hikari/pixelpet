@@ -4,11 +4,12 @@
  * opening one from the device pushes a history entry, so the back button / gesture returns to the device.
  * Wide screens: device and panel side by side, the panel's own tabs choose the section (hash replaced, no history).
  */
-import { settle, swap, type Way } from './change.ts';
+import { glide, settle, visible } from './change.ts';
 import type { Device } from './device.ts';
 import { closeDialogs, h } from './dom.ts';
 import { thing } from './icons.ts';
 import { MORE, TABS, type Panel, type Tab, type View } from './panel.ts';
+import { fitLine } from './msgline.ts';
 import { sfx } from './sound.ts';
 
 export type Route = '' | Tab | 'mehr';
@@ -245,18 +246,15 @@ export class Nav {
       if (r === active) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
     }
+    settle();
     const way = this.way();
     if (move && way) sfx.page();
-    // phones: the whole page changes, next to the device only the sheet
-    if (move && way && this.layout === 'phone') swap(() => this.way(), () => this.show());
-    else {
-      if (!move) settle();
-      this.show(move);
-    }
+    if (move && (way === 'up' || way === 'down') && visible()) this.cover(way);
+    else this.show(move);
   }
 
   /** The way from the view on the screen to the current route (null: it is there). */
-  private way(): Exclude<Way, 'lamp'> | null {
+  private way(): 'up' | 'down' | 'next' | 'prev' | null {
     const from = this.panel.current;
     const to = this.panelView(this.route);
     if (from === to) return null;
@@ -266,11 +264,47 @@ export class Nav {
     return order.indexOf(to) > order.indexOf(from) ? 'next' : 'prev';
   }
 
+  /**
+   * Phones: a sheet comes up over the device, or sinks again behind the tab bar. The device view stays as it is under it
+   * until it is covered (html[data-sheet], layout.css). "Mehr" has no paper, the room shows through: it comes from the
+   * side and pushes the device view out.
+   */
+  private cover(way: 'up' | 'down'): void {
+    const root = document.documentElement;
+    const up = way === 'up';
+    const view = up ? this.panelView(this.route) : this.panel.current;
+    // the message line as it is under a section, moving with the sheet
+    const line = document.querySelector('.play > .msgline')!.cloneNode(true) as HTMLElement;
+    line.removeAttribute('id');
+    line.querySelector('[role]')?.removeAttribute('role');
+    const strip = h('div', { class: 'strip', 'aria-hidden': 'true', inert: true }, line);
+    root.dataset.view = 'geraet';
+    root.dataset.sheet = way;
+    this.panel.el.after(strip);
+    fitLine(line);
+    if (up) this.panel.show(view);
+    this.arrived();
+    const [out, here] = view === 'mehr' ? ['translateX(100%)', 'none'] : [`translateY(${innerHeight}px)`, 'none'];
+    const moves = [this.panel.el, strip].map((el): [Element, string, string] => (up ? [el, out, here] : [el, here, out]));
+    if (view === 'mehr')
+      for (const el of document.querySelectorAll('.topbar, .play')) moves.push(up ? [el, 'none', 'translateX(-100%)'] : [el, 'translateX(-100%)', 'none']);
+    glide(moves, 280, () => {
+      delete root.dataset.sheet;
+      strip.remove();
+      if (up) root.dataset.view = view;
+      else this.panel.show('geraet');
+    });
+  }
+
   /** Puts the current route on the screen. */
   private show(push = false): void {
     const way = this.way();
     document.documentElement.dataset.view = this.route || 'geraet';
     if (way) this.panel.show(this.panelView(this.route), push && (way === 'next' || way === 'prev') ? way : undefined);
+    this.arrived();
+  }
+
+  private arrived(): void {
     if (this.toFocus) this.focus();
     this.toFocus = false;
     const then = this.then;

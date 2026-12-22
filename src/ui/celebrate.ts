@@ -39,8 +39,8 @@ interface Waiting {
 
 /** The device (and with it the place for cards) is on the screen. */
 const atHome = (): boolean => {
-  const { layout, view } = document.documentElement.dataset;
-  return layout === 'wide' || view === 'geraet';
+  const { layout, view, sheet } = document.documentElement.dataset;
+  return layout === 'wide' || (view === 'geraet' && !sheet);
 };
 
 export class Celebrations {
@@ -69,7 +69,7 @@ export class Celebrations {
       this.movedAt = performance.now();
       this.close();
       this.el.replaceChildren();
-    }).observe(document.documentElement, { attributeFilter: ['data-view', 'data-layout'] });
+    }).observe(document.documentElement, { attributeFilter: ['data-view', 'data-layout', 'data-sheet'] });
   }
 
   /** `make` runs when the card is shown (the pet may have got its name by then); while `later` is true others go first. */

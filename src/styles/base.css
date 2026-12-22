@@ -10,8 +10,8 @@ html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }
-html[data-time='night'] {
-  /* as dark as the wall is where the lamp does not reach */
+html.boot[data-time='night'] {
+  /* until the room is there: as dark as its wall is where the lamp does not reach */
   background: color-mix(in srgb, var(--wall) 34%, #150f2c);
 }
 /* the page is not built yet (index.html) */

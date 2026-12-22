@@ -133,8 +133,7 @@
   white-space: nowrap;
 }
 
-/* The swinging device reaches past the edge: cut off at the page, it must not make the page wider (a phone would lay out
-   the pictures of a view transition for the wider page: the desk jumps). */
+/* The swinging device reaches past the edge: cut off at the page, it must not make the page wider. */
 :root {
   overflow: hidden;
 }
@@ -513,7 +512,7 @@ main {
   width: min(calc(100% - 24px), 460px);
   margin-bottom: 8px;
 }
-[data-layout='phone'][data-view='geraet'] .panel {
+[data-layout='phone'][data-view='geraet']:not([data-sheet]) .panel {
   display: none;
 }
 /* short phones: less shelf and drawer, more device */
@@ -540,7 +539,8 @@ main {
 }
 /* a section: full view with its own scrolling, the message line stays as a strip above the tab bar */
 [data-layout='phone']:not([data-view='geraet']) .topbar,
-[data-layout='phone']:not([data-view='geraet']) :is(.device, .hook, .msg-hint, .msg-action) {
+[data-layout='phone']:not([data-view='geraet']) :is(.device, .hook, .msg-hint, .msg-action),
+.strip :is(.msg-hint, .msg-action) {
   display: none;
 }
 [data-layout='phone']:not([data-view='geraet']) body {
@@ -552,10 +552,12 @@ main {
 [data-layout='phone']:not([data-view='geraet']) .play {
   grid-area: msg;
 }
-[data-layout='phone']:not([data-view='geraet']) .msgline {
+[data-layout='phone']:not([data-view='geraet']) .msgline,
+[data-layout='phone'][data-view] .strip .msgline {
   width: 100%;
   --line-h: 44px;
   height: 36px;
+  margin: 0;
   border: 0;
   box-shadow: none;
 }
@@ -566,11 +568,31 @@ main {
 [data-layout='phone'] .meters {
   padding: 0 8px 0 7px;
 }
-[data-layout='phone']:not([data-view='geraet']) .msg-body {
+[data-layout='phone']:not([data-view='geraet']) .msg-body,
+.strip .msg-body {
   font-size: 0.95rem;
 }
-[data-layout='phone']:not([data-view='geraet']) .msg-body.two {
+[data-layout='phone']:not([data-view='geraet']) .msg-body.two,
+.strip .msg-body.two {
   font-size: 0.8rem;
+}
+
+/* while a section covers the device view or uncovers it (nav.ts, cover): in the place where it stays, above everything
+   but the tab bar */
+[data-sheet] :is(.panel, .strip) {
+  position: fixed;
+  z-index: 6;
+  inset: auto 0 calc(var(--bar-h) + env(safe-area-inset-bottom));
+}
+[data-sheet] .panel {
+  top: env(safe-area-inset-top);
+  margin-bottom: 36px;
+}
+[data-sheet] .tabbar {
+  z-index: 7;
+}
+[data-sheet='down'] .panel {
+  pointer-events: none;
 }
 
 /* ---------- land ---------- */

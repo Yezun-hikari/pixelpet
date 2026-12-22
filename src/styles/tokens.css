@@ -106,8 +106,12 @@
   }
 }
 
-:root:where([data-time='night']) {
+/* (Only where there are fields and scroll bars: on the root it would make the browser paint every layer of the page
+   anew at the moment the lamp is tapped.) */
+:where([data-time='night']) :is(.panel, dialog) {
   color-scheme: dark;
+}
+:root:where([data-time='night']) {
   --room-fg: #f5eee2;
   --fg: #f5eee2;
   --fg-2: #cfc3c8;

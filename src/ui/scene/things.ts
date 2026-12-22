@@ -26,7 +26,7 @@ export function fade(el: Element | undefined, opacity: number[], ms: number, { e
   if (el && !calm()) return el.animate({ opacity, easing: ease }, { duration: ms, ...opts });
 }
 
-/** The lamp with its shadow by day and its light by night; tapped again while it swings, it just goes on. */
+/** The lamp and its shadow; tapped again while it swings, it just goes on. */
 let swinging: Animation | undefined;
 export function swingLamp(): void {
   if (swinging?.playState === 'running') return;

@@ -16,7 +16,7 @@ const seen = (): boolean => !document.hidden && !(root.dataset.layout === 'phone
 
 /** A guest flies through the window (or, `inRoom`, through the room) and is gone. Places are those of the drawings. */
 function fly(kind: Parameters<typeof guest>[0], path: string[], ms: number, inRoom = false, opts: KeyframeAnimationOptions = {}): void {
-  const place = document.querySelector(inRoom ? '.scene-lamp' : '.scene .air');
+  const place = document.querySelector(inRoom ? '.scene-lamp' : night() ? '.night-view .air' : '.scene .air');
   if (!place || calm()) return;
   const el = guest(kind);
   place.append(el);
@@ -47,7 +47,7 @@ const cloudShadow = (): void => {
 const curtain = () => move(find('.curtain')[0], ['none', 'skewX(-1.6deg) scaleX(1.03)', 'skewX(0.8deg)', 'none'], 4200);
 /** Someone in the house over there turns a light on or off. */
 const neighbour = (): void => {
-  pick(find('.pane')).classList.toggle('out');
+  pick(find('.night-view .pane')).classList.toggle('out');
 };
 const moth = (): void => {
   if (root.dataset.lights === 'off') return;
@@ -78,7 +78,7 @@ function farewell(): void {
     const dim = [0, 0.3, 0.3, 0.3, 0];
     slowLight = [
       slowly(find('.dusk')[0], { opacity: [0, 0.85, 0.85, 0.85, 0] }),
-      slowly(document.querySelector('.scene > .dim')!, { opacity: dim }),
+      slowly(document.querySelector('.scene > .dim')!, { opacity: dim, visibility: ['visible', 'visible'] }),
       slowly(document.querySelector('.topbar')!, { boxShadow: dim.map((o) => `inset 0 0 0 14px rgb(23 16 46 / ${o})`) }, '::before'),
       slowly(find('.shelf-things')[0], { filter: dim.map((o) => `brightness(${1 - o * 0.87})`) }),
     ];
@@ -97,7 +97,7 @@ const ANSWERS: Partial<Record<Moment, () => void>> = {
   },
   evolve: () => {
     // the lamp flares up twice, softly
-    fade(find('.glow')[0], [0, 0.4, 0.1, 0.4, 0], 2400);
+    fade(find('.glow')[0], [0, 1, 0.2, 1, 0], 2400);
     swingLamp();
     hop(16);
     react('cube');

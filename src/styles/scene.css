@@ -4,8 +4,9 @@
   inset: 0;
   z-index: -1;
   overflow: hidden;
-  background: var(--wall);
-  /* the wood in full light, at night, too: there lamp.svg lays the darkness over everything */
+  /* (taps are looked up by place, things.ts; and the layers only get as large as what is drawn on them) */
+  pointer-events: none;
+  /* the wood in full light, at night, too: there night.svg lays the darkness over everything */
   --wood: #e0a66b;
   --wood-lit: #f3c48d;
   --wood-edge: #bd7d48;
@@ -44,11 +45,12 @@
   transform-origin: 0 0;
 }
 .room-layer {
-  /* (the night reaches up behind the shelf) */
+  /* drawn around x = 0, y = 0: no larger than what is on it */
   overflow: visible;
-  left: -1400px;
-  width: 2800px;
-  height: 1600px;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
 }
 .scene .window {
   position: absolute;
@@ -91,9 +93,33 @@
 [data-layout='phone'] .drawers {
   transform: scaleX(1.3);
 }
-/* a layer of its own: the swinging lamp does not paint the room again */
-.lamp-layer {
-  will-change: transform;
+/* What changes between day and night are layers of their own all the time. (Never quite 0: browsers do not paint what is
+   invisible, and would be late with it when it fades in.) */
+.night,
+.lamp-cast,
+[data-layout='wide'] .sun {
+  will-change: opacity;
+}
+.sun-off {
+  fill: var(--wall);
+}
+/* (most of the sun is behind the device on phones: a layer less, the night paints over it) */
+[data-layout='wide'] .sun-off,
+[data-lights='off'] .sun-off {
+  display: none;
+}
+.night {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  opacity: 0.002;
+}
+[data-time='night'] .night {
+  opacity: 1;
+}
+[data-time='night'] .lamp-cast,
+[data-layout='wide'][data-time='night'] .sun {
+  opacity: 0.002;
 }
 /* on its side the phone has room for the lamp only in the upper left corner */
 [data-layout='land'] .lamp {
@@ -132,6 +158,7 @@
   inset: 0;
   background: #17102e;
   opacity: 0;
+  visibility: hidden;
 }
 .lamp-switch {
   position: fixed;
@@ -304,7 +331,6 @@
   fill: #ecdcb4;
 }
 .glow {
-  fill: #fff0b4;
   opacity: 0;
 }
 
@@ -510,29 +536,9 @@
 }
 
 /* night: blue hour outside, the lamp shines on the device; everything it does not reach stays dim */
-:where(.scene[data-time='night']) {
-  .drift,
-  .sun {
-    display: none;
-  }
+.night-view {
   .night-only {
     display: inline;
-  }
-  .lamp-cast {
-    display: none;
-  }
-  .cast,
-  .shelf-shadow {
-    fill: color-mix(in srgb, var(--wall) 34%, #1c1430);
-  }
-  .dark {
-    fill: #150f2c;
-    opacity: 0.42;
-  }
-  /* (lamplight is dimmer and warmer than the day) */
-  .cone {
-    fill: #8a4004;
-    opacity: 0.26;
   }
   .sky {
     fill: #2f3f96;
@@ -570,22 +576,54 @@
   .pane.out {
     fill: #2c2f52;
   }
-  .tune {
-    fill: #f0e2cb;
-  }
+}
+.night-room {
   .frame {
     fill: #a89fb0;
   }
   .frame-shade {
     fill: #7a7189;
   }
-  .lamp-lit {
-    fill: #fffbe6;
+  .dark {
+    fill: #150f2c;
+    opacity: 0.42;
   }
+  /* (lamplight is dimmer and warmer than the day) */
+  .cone {
+    fill: #8a4004;
+    opacity: 0.26;
+  }
+}
+/* (the curtain hangs in front of it) */
+@media (min-width: 2080px) {
+  .frame-night {
+    display: none;
+  }
+}
+[data-time='night'] .tune {
+  fill: #f0e2cb;
+}
+[data-time='night'] .lamp-lit,
+.glow {
+  fill: #fffbe6;
 }
 :where(:root[data-time='night']) {
   .shelf-things {
     filter: brightness(0.62) saturate(0.9);
+  }
+}
+/* First the lamp goes on, then it gets dark; or it goes off, and then the day comes (time.ts). Only what is a layer
+   anyway may fade: a part of a drawing would become one for that time and split the others. */
+.turning {
+  .night,
+  .lamp-cast,
+  &[data-layout='wide'] .sun {
+    transition: opacity 0.52s ease-in-out 0.12s;
+  }
+  /* (the name takes its other colour in one step, when the wall behind it is half dark: it can be read all the time) */
+  .brand-name {
+    transition: 0s 0.38s;
+    transition-property: color, text-shadow;
   }
 }
 
@@ -594,6 +632,7 @@
    slowly: wall, shelf, name and LCD change in the same frame. */
 [data-lights='off'] {
   .dim {
+    visibility: visible;
     opacity: 0.5;
   }
   .topbar::before {
@@ -609,13 +648,12 @@
     filter: brightness(0.56) saturate(0.8);
   }
 }
-[data-lights='off'] .scene[data-time='night'] {
+[data-time='night'][data-lights='off'] .scene {
   .cone {
     fill: #150f2c;
     opacity: 0.42;
   }
   .sun {
-    display: block;
     opacity: 0.4;
   }
   .patch-of-sun {
@@ -699,6 +737,8 @@
     transform: translateY(-3px);
   }
   .on-joint {
+    /* (all the time: else the lamp would be taken apart into new layers when it is tapped) */
+    will-change: transform;
     transition: transform var(--t-move) var(--ease-back);
   }
   .scene:has(~ .lamp-switch:focus-visible) .on-joint {
@@ -733,8 +773,9 @@
     animation-duration: 0.18s;
   }
 }
-/* on phones a section covers the room */
-[data-layout='phone']:not([data-view='geraet']) .drift {
+/* behind a section (phones) and behind the night */
+[data-layout='phone']:not([data-view='geraet']) .drift,
+[data-time='night']:not(.turning) .drift {
   animation-play-state: paused;
 }
 @keyframes drift {
