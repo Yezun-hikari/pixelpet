@@ -230,12 +230,23 @@ abstract class Scene implements DeviceOverlay {
   /** Says what happened with the duel (after `set`: a new phase starts without the old word). */
   private tell(text: string, icon: IconName = 'play'): void {
     this.told = { until: Date.now() + showMs(text, 'event'), text, icon };
+    this.tellSection(text, icon);
+  }
+
+  /** On a phone in a section the scene's line is not to be seen (dropped as soon as the device is). */
+  private tellSection(text: string, icon: IconName): void {
+    if (this.app.device.el.offsetWidth === 0) this.app.device.line.post(text, 'say', icon);
   }
 
   /** What was told last, while it is news. */
   protected toldLine(): LineState | null {
-    if (this.told && Date.now() >= this.told.until) this.told = null;
+    if (this.told && !document.hidden && Date.now() >= this.told.until) this.told = null;
     return this.told && { text: this.told.text, icon: this.told.icon };
+  }
+
+  /** The page is seen again: what was told meanwhile is still news. */
+  back(): void {
+    if (this.told) this.told.until = Date.now() + showMs(this.told.text, 'event');
   }
 
   /** The line belongs to the duel: other news wait until it is over. */
@@ -412,6 +423,7 @@ abstract class Scene implements DeviceOverlay {
             this.lastHeard = now;
             this.set({ k: 'yes', t0: now, game: p.game, duel: p.duel, seed: p.seed });
             sfx.happy();
+            this.ctl.showDevice();
             this.tell(p.again ? `${peer} will auch eine Revanche! Gleich geht’s los.` : `${peer} sagt ja! Gleich geht’s los.`);
           } else {
             this.set({ k: 'idle', t0: now });
@@ -426,12 +438,14 @@ abstract class Scene implements DeviceOverlay {
         else if (p.k === 'end' && p.id === m.prev && !this.againIn) {
           this.againIn = { duel: m.duel, game: m.game, seed: m.seed };
           sfx.call();
+          this.tellSection(`${peer} will eine Revanche!`, 'play');
         } else if (p.k === 'ask' && p.again && p.prev === m.prev) {
           // both want one: the smaller duel id is the one both play
           const pick = m.duel < p.duel ? { game: m.game, duel: m.duel, seed: m.seed } : { game: p.game, duel: p.duel, seed: p.seed };
           this.lastHeard = now;
           this.set({ k: 'yes', t0: now, ...pick });
           sfx.happy();
+          this.ctl.showDevice();
           this.tell(`${peer} will auch eine Revanche! Gleich geht’s los.`);
         } else this.send({ k: 'answer', duel: m.duel, yes: false });
         return;
@@ -845,6 +859,7 @@ class GuestScene extends Scene {
     this.say(f && !f.mood.asleep ? `Tschüss, ${f.petName}!` : 'Auf nach Hause.');
     this.ctl.leaveVisit();
     this.set({ k: 'out', t0: Date.now(), from: this.here, x0: LEFT_X });
+    this.ctl.emit();
   }
 
   /** The friend whose room the own pet is in (arrived or arriving; not on the way home). */
@@ -966,8 +981,8 @@ class GuestScene extends Scene {
         if (at >= TRIP_MS) {
           if (p.to) {
             this.here = p.to;
-            this.ctl.emit();
             this.set({ k: 'in', t0: now });
+            this.ctl.emit();
           } else {
             this.here = null;
             const x1 = Math.max(14, Math.min(50, this.app.device.petX));
@@ -1624,6 +1639,8 @@ export class Visits {
         this.hostScene?.hidden();
       } else {
         this.hiddenAt = null;
+        this.guestScene.back();
+        this.hostScene?.back();
         this.beat(15_000);
       }
       this.sync();
@@ -1650,6 +1667,11 @@ export class Visits {
   /** The friend whose room the own pet is in (or on its way to); null = at home. */
   get at(): string | null {
     return this.guestScene.friendId;
+  }
+
+  /** The own pet is in the room of `id` (not on its way there). */
+  isIn(id: string): boolean {
+    return this.guestScene.staying === id;
   }
 
   showDevice(): void {

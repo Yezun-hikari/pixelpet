@@ -47,12 +47,12 @@
   background: rgb(33 20 48 / 0.6);
 }
 .dialog[open] {
-  animation: sheet-up 300ms var(--ease);
+  animation: dialog-up 300ms var(--ease);
 }
 .dialog[open]::backdrop {
   animation: shade-in 200ms ease-out;
 }
-@keyframes sheet-up {
+@keyframes dialog-up {
   from {
     transform: translateY(calc(50vh + 50% + 20px));
   }
