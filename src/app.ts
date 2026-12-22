@@ -1,16 +1,20 @@
 /** Glue: game loop, events → animation / sound / messages, saving, online polling. */
 import * as A from './game/actions.ts';
-import { marriageFriendshipMissing, ownMarriageBlock, whimText } from './game/info.ts';
+import type { Gain } from './art/scene.ts';
+import { ageText, goneText, marriageFriendshipMissing, ownMarriageBlock, whimText } from './game/info.ts';
 import { ACHIEVEMENT, DIRTY_POOP, FORMS, ITEM, MARRY_STAGES } from './game/rules.ts';
 import { advance, hatched, localDay, log, startNextGeneration } from './game/sim.ts';
-import type { Game, GameEvent } from './game/types.ts';
+import type { FormId, Game, GameEvent } from './game/types.ts';
 import type { Result } from './minigames/games.ts';
 import { getClient, safeConfigured, watchAccount, errorMessage, type OnlineState } from './online/account.ts';
 import { profileKey, Social, STICKERS, type FriendRequest, type Profile, type Proposal } from './online/social.ts';
 import { Sync } from './online/sync.ts';
+import { badgePicture, Celebrations, farewellPicture, formPicture, weddingPicture } from './ui/celebrate.ts';
 import { Device } from './ui/device.ts';
 import { askName, choosePet } from './ui/dialogs.ts';
 import { toast } from './ui/dom.ts';
+import { STAT_NAME } from './ui/meters.ts';
+import { moment } from './ui/motion.ts';
 import { setSound, sfx } from './ui/sound.ts';
 
 /** A refusal with a German message (errorMessage() in online/account.ts shows `message` for tamagotchi_* hints). */
@@ -20,6 +24,17 @@ export class GameError extends Error {
 
 /** Catch-ups longer than this (minutes) are summarised instead of animated one by one. */
 const LIVE_STEPS = 5;
+
+/** After hatching the scene on the LCD comes first, then the question for the name. */
+const NAME_AFTER_MS = 3300;
+
+/** The pet's values before an action, and what was done: for the numbers in the message line and on the LCD. */
+interface Before {
+  what: 'feed' | 'clean' | 'medicine' | 'scold' | 'praise' | 'toy' | 'game';
+  item?: string;
+  poop: number;
+  stats: Record<Gain['what'], number>;
+}
 
 const mailId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 
@@ -44,6 +59,12 @@ export class App {
   /** The game shown is the one really played (account known): catch-up summary and daily bonus were given to it. */
   private welcomed = false;
   private titleBase = document.title;
+  /** Cards for the big moments (placed by the page). */
+  readonly fete: Celebrations;
+  /** Freshly hatched: the pet gets its name before its card is shown. */
+  private naming = false;
+  /** Forms found so far, to tell a new one from an old friend. */
+  private known = new Set<FormId>();
 
   constructor() {
     this.sync = new Sync({
@@ -57,6 +78,7 @@ export class App {
         if (why) toast(why);
         // only worth a message if something important happened since that save
         if (ev?.some((e) => e.kind === 'gone' || e.kind === 'evolve' || e.kind === 'hatch' || e.kind === 'sick' || e.kind === 'mistake')) this.summarise(ev);
+        this.known = new Set(g.lexicon);
         this.emit(true);
         void this.maybeName();
       },
@@ -66,22 +88,21 @@ export class App {
 
     this.device = new Device({
       game: () => this.g,
-      feed: (f) => this.act(A.feed(this.g, f)),
-      clean: () => this.act(A.clean(this.g)),
-      medicine: () => this.act(A.medicine(this.g)),
+      feed: (f) => this.care('feed', () => A.feed(this.g, f), f),
+      clean: () => this.care('clean', () => A.clean(this.g)),
+      medicine: () => this.care('medicine', () => A.medicine(this.g)),
       light: () => {
         const ev = A.toggleLight(this.g);
+        const p = this.g.pet;
         this.act(ev);
-        if (!ev.some((e) => e.kind === 'refuse')) this.device.say(this.g.pet.lightsOn ? 'Licht an.' : 'Licht aus.');
+        if (ev.some((e) => e.kind === 'refuse')) return;
+        sfx.lamp();
+        moment(p.lightsOn ? 'lights-on' : 'lights-off');
+        this.device.say(p.lightsOn ? 'Licht an.' : p.asleep ? `Licht aus. Schlaf gut, ${p.name}!` : 'Licht aus.');
       },
-      scold: () => this.act(A.scold(this.g)),
-      praise: () => this.act(A.praise(this.g)),
-      toy: (id) => {
-        const ev = A.useToy(this.g, id, Date.now());
-        if (ev.some((e) => e.kind === 'happy')) this.device.animate('toy', id);
-        this.act(ev.filter((e) => e.kind !== 'happy'));
-        if (ev.some((e) => e.kind === 'happy')) sfx.happy();
-      },
+      scold: () => this.care('scold', () => A.scold(this.g)),
+      praise: () => this.care('praise', () => A.praise(this.g)),
+      toy: (id) => this.care('toy', () => A.useToy(this.g, id, Date.now()), id),
       startGame: () => {
         const ev = A.canPlay(this.g);
         if (ev.length) {
@@ -90,8 +111,10 @@ export class App {
         }
         return true;
       },
-      gameOver: (r: Result) => this.act(A.playResult(this.g, r.won, r.coins)),
+      gameOver: (r: Result) => this.care('game', () => A.playResult(this.g, r.won, r.coins), r.won ? 'won' : undefined),
     });
+    this.known = new Set(this.g.lexicon);
+    this.fete = new Celebrations(() => this.naming || this.asking || this.device.busy);
   }
 
   get g(): Game {
@@ -179,119 +202,194 @@ export class App {
     document.title = calling && document.hidden ? `(!) ${this.titleBase}` : this.titleBase;
   }
 
+  /** Something the player does for the pet on the device: the answer shows what it changed. */
+  private care(what: Before['what'], run: () => GameEvent[], item?: string): void {
+    const p = this.g.pet;
+    const before: Before = { what, item, poop: p.poop, stats: { hunger: p.hunger, happy: p.happy, health: p.health, discipline: p.discipline } };
+    this.act(run(), before);
+  }
+
   /** A player action: animate, save soon. */
-  act(ev: GameEvent[]): void {
-    this.events(ev, true);
+  act(ev: GameEvent[], before?: Before): void {
+    this.events(ev, true, before);
     this.sync.changed(true);
     this.emit(true);
     if (this.sync.online) void this.publish(false);
   }
 
-  private events(ev: GameEvent[], live: boolean): void {
+  private events(ev: GameEvent[], live: boolean, before?: Before): void {
     const g = this.g;
     const p = g.pet;
+    const device = this.device;
+    const did = before?.what;
+    const changes = before ? gainsOf(before.stats, p) : [];
+    const gain = changes.length ? changes.reduce((a, b) => (Math.abs(b.to - b.from) > Math.abs(a.to - a.from) ? b : a)) : undefined;
+    const numbers = changes.map((c) => ` ${STAT_NAME[c.what]} ${signed(c.to - c.from)}`).join(' ·');
     let coins = 0;
     const coinWhy: string[] = [];
     for (const e of ev) {
       switch (e.kind) {
         case 'hatch':
-          this.device.animate('hatch');
+          device.animate('hatch');
+          device.push(9);
           sfx.hatch();
-          this.device.say(`Ein neues Haustier ist geschlüpft!`);
-          void this.maybeName();
+          moment('hatch');
+          device.say(`Ein neues Haustier ist geschlüpft!`);
+          this.formCard(null, p.form, false);
+          this.naming = true;
+          setTimeout(() => void this.maybeName().finally(() => (this.naming = false)), NAME_AFTER_MS);
           break;
-        case 'evolve':
-          this.device.animate('evolve');
+        case 'evolve': {
+          const senior = e.from === e.to;
+          device.animate('evolve');
+          device.push(-9);
           sfx.hatch();
-          this.device.say(e.from === e.to ? `${p.name} ist jetzt ein Senior.` : `${p.name} hat sich zu ${FORMS[e.to].name} entwickelt!`);
+          moment('evolve');
+          device.say(senior ? `${p.name} ist jetzt ein Senior.` : `${p.name} hat sich zu ${FORMS[e.to].name} entwickelt!${this.known.has(e.to) ? '' : ' Neu im Lexikon.'}`);
+          this.formCard(e.from, e.to, senior);
           break;
+        }
         case 'sleep':
-          if (this.device.playing) this.device.reset();
+          if (device.playing) device.reset();
+          moment('sleep');
           if (p.lightsOn) {
-            this.device.say(`${p.name} ist müde und schläft. Mach das Licht aus!`);
+            device.say(`${p.name} ist müde und schläft. Mach das Licht aus!`);
             sfx.call();
+            device.call();
             this.notify(`${p.name} schläft – Licht aus!`);
-          } else this.device.say(`${p.name} schläft. Gute Nacht!`);
+          } else device.say(`${p.name} schläft. Gute Nacht!`);
           break;
         case 'wake':
-          this.device.say(`Guten Morgen, ${p.name}!`);
+          moment('wake');
+          device.animate('wake');
+          device.say(`Guten Morgen, ${p.name}!`);
           break;
         case 'sick':
-          this.device.say(`${p.name} ist krank – Medizin geben.`);
+          moment('sick');
+          device.say(`${p.name} ist krank – Medizin geben.`);
           sfx.bad();
+          device.call();
           this.notify(`${p.name} ist krank!`);
           break;
         case 'poop':
-          if (live) this.device.say(`${p.name} hat ein Häufchen gemacht.`);
+          if (live) device.say(`${p.name} hat ein Häufchen gemacht.`);
           break;
         case 'call':
+          moment('call');
           sfx.call();
+          device.call();
           if (p.hunger <= 0) this.notify(`${p.name} hat Hunger!`);
           else if (p.happy <= 0) this.notify(`${p.name} ist traurig.`);
           else if (p.poop >= DIRTY_POOP) this.notify(`${p.name} braucht ein sauberes Zuhause.`);
           break;
         case 'whim':
+          moment('call');
           sfx.call();
-          this.device.say(whimText(p.name));
+          device.call();
+          device.say(whimText(p.name));
           this.notify(whimText(p.name));
           break;
         case 'info':
-          this.device.say(e.text);
+          if (did === 'medicine') {
+            device.animate('dose');
+            sfx.stick();
+          }
+          // praise that comes too soon: the pet likes it, but nothing changes
+          if (did === 'praise' && !gain) device.animate('praise');
+          device.say(did === 'scold' ? `${p.name} hat verstanden!${numbers}` : e.text + numbers);
           break;
         case 'gone':
-          this.device.reset();
+          device.reset();
           sfx.sad();
-          this.device.say(`${p.name} ist zu den Sternen gereist.`);
+          moment('gone');
+          device.say(`${p.name} ist zu den Sternen gereist.`);
+          this.farewellCard();
           break;
-        case 'marry':
-          this.device.reset();
-          {
-            const old = g.history[0];
-            this.device.animate('marry', undefined, {
-              look: old ? { form: old.form, hat: g.hat, bg: g.bg, senior: false } : undefined,
-              partner: { form: e.partner.form, hat: null, bg: null, senior: false },
-            });
-          }
+        case 'marry': {
+          device.reset();
+          const old = g.history[0];
+          const look = old ? { form: old.form, hat: g.hat, bg: g.bg, senior: false } : undefined;
+          const partner = { form: e.partner.form, hat: null, bg: null, senior: false };
+          device.animate('marry', undefined, { look, partner });
           sfx.hatch();
-          this.device.say(`Hochzeit! Dein Haustier und ${e.partner.petName} (von ${e.partner.username}) ziehen zusammen aus.`);
+          moment('marry');
+          device.say(`Hochzeit! Dein Haustier und ${e.partner.petName} (von ${e.partner.username}) ziehen zusammen aus.`);
+          if (look)
+            this.fete.add(() => ({
+              kind: 'wedding',
+              title: 'Hochzeit!',
+              text: `${old.name} und ${e.partner.petName} ziehen zusammen aus.`,
+              note: 'Ihr Ei bleibt bei dir.',
+              picture: weddingPicture(look, partner),
+            }));
           break;
+        }
         case 'egg':
           if (e.parents) {
-            this.device.say(`Das Ei von ${e.parents[0]} und ${e.parents[1]} ist da! Es schlüpft in zwei Minuten.`);
+            device.say(`Das Ei von ${e.parents[0]} und ${e.parents[1]} ist da! Es schlüpft in zwei Minuten.`);
             toast(`Ein Ei von ${e.parents[0]} und ${e.parents[1]}!`);
-          } else this.device.say('Ein neues Ei! Es schlüpft in zwei Minuten.');
+          } else device.say('Ein neues Ei! Es schlüpft in zwei Minuten.');
           break;
         case 'eat':
-          this.device.animate('eat', e.item);
+          device.animate('eat', e.item, { gain });
           sfx.eat();
-          this.device.say(e.item === 'meal' ? 'Mampf!' : e.item === 'snack' ? 'Lecker!' : `${ITEM[e.item]?.name ?? 'Lecker'}!`);
+          moment('eat');
+          device.say(
+            ev.some((x) => x.kind === 'heal')
+              ? `Die Suppe hilft: ${p.name} ist wieder gesund!${numbers}`
+              : `${e.item === 'meal' ? 'Mampf!' : e.item === 'snack' ? 'Lecker!' : `${ITEM[e.item]?.name ?? 'Lecker'}!`}${numbers}`,
+          );
           break;
         case 'refuse':
-          this.device.animate('refuse');
-          sfx.bad();
-          this.device.say(e.why);
+          moment('refuse');
+          // scolding for nothing: the sad scene is on already; praise for a whim is liked, but teaches the wrong thing
+          if (!ev.some((x) => x.kind === 'sad')) {
+            if (did === 'praise' && gain) device.animate('praise', undefined, { gain: changes.find((c) => c.what === 'discipline') ?? gain });
+            else device.animate('refuse', did === 'feed' ? before?.item : undefined);
+            device.push(5);
+            sfx.bad();
+          }
+          device.say(e.why + numbers);
           break;
         case 'happy':
-          this.device.animate('happy');
+          if (did === 'toy') device.animate('toy', before?.item, { gain });
+          else if (did === 'scold') device.animate('scold', undefined, { gain, learned: true });
+          else device.animate(did === 'praise' ? 'praise' : 'happy', undefined, { gain });
           sfx.happy();
+          moment('happy');
+          if (did === 'game') device.say(`Gewonnen!${numbers}`);
           break;
         case 'sad':
-          this.device.animate('sad');
+          device.animate(did === 'scold' ? 'scold' : 'sad', undefined, { gain });
           sfx.sad();
+          moment('sad');
+          if (did === 'game') device.say(`Spiel vorbei!${numbers}`);
           break;
-        case 'clean':
-          this.device.animate('clean');
+        case 'clean': {
+          const n = before?.poop ?? 1;
+          device.animate('clean');
           sfx.happy();
-          this.device.say('Blitzblank!');
+          moment('clean');
+          device.say(n > 1 ? `Blitzblank! ${n} Häufchen sind weg.` : 'Blitzblank! Das Häufchen ist weg.');
           break;
+        }
         case 'heal':
-          this.device.animate('heal');
+          device.animate('heal');
           sfx.happy();
-          this.device.say(`${p.name} ist wieder gesund!`);
+          moment('heal');
+          device.say(`${p.name} ist wieder gesund!`);
           break;
-        case 'achievement':
-          toast(`Erfolg: ${ACHIEVEMENT[e.id].name}`);
+        case 'achievement': {
+          const a = ACHIEVEMENT[e.id];
+          moment('achievement', { id: e.id });
+          toast(`Erfolg: ${a.name}`);
+          // (a newborn is fed first: on phones the card hangs in front of the icon for it)
+          this.fete.add(
+            () => ({ kind: 'badge', title: a.name, text: a.desc, coins: a.reward, picture: badgePicture(a.id) }),
+            () => device.guiding,
+          );
           break;
+        }
         case 'coins':
           coins += e.amount;
           coinWhy.push(e.why);
@@ -300,10 +398,38 @@ export class App {
           break;
       }
     }
+    this.known = new Set(g.lexicon);
     if (coins) {
       sfx.coin();
+      moment('coins', { amount: coins });
       toast(`+${coins} Münzen (${[...new Set(coinWhy)].join(', ')})`);
     }
+  }
+
+  // ---------- cards for the big moments ----------
+
+  /** Hatched, grown up or grown old. `away`: it happened while nobody was looking. */
+  private formCard(from: FormId | null, to: FormId, senior: boolean, away = false): void {
+    const isNew = !away && !this.known.has(to);
+    const id = this.g.pet.id;
+    this.fete.add(() => {
+      const p = this.g.pet;
+      if (p.id !== id) return null;
+      const form = FORMS[to].name;
+      return {
+        kind: 'form',
+        title: senior ? `${p.name} ist jetzt Senior` : from ? `${p.name} ist jetzt ${form}` : `Willkommen, ${p.name}!`,
+        text: away ? 'Das ist passiert, während du weg warst.' : senior ? 'Weise, gemütlich und immer noch hungrig.' : from ? `Aus ${FORMS[from].name} ist ${form} geworden.` : `${form} ist aus dem Ei geschlüpft.`,
+        note: isNew ? 'Neuer Sticker im Lexikon' : undefined,
+        picture: formPicture(from, to, senior),
+      };
+    });
+  }
+
+  private farewellCard(): void {
+    const p = this.g.pet;
+    const look = { form: p.form, hat: this.g.hat, bg: null, senior: false };
+    this.fete.add(() => ({ kind: 'farewell', title: `Mach’s gut, ${p.name}.`, text: goneText(p), note: `${FORMS[p.form].name}, ${ageText(p)}, Generation\u00a0${p.generation}`, picture: farewellPicture(look) }));
   }
 
   /** Offline catch-up: one summary instead of a burst of animations. */
@@ -320,6 +446,11 @@ export class App {
     if (ev.some((e) => e.kind === 'gone')) parts.push('zu den Sternen gereist');
     if (n('marry')) parts.push('geheiratet');
     if (parts.length) this.device.say(`Während du weg warst (${p.name}): ${parts.join(', ')}.`);
+    // the last thing it became, or its farewell, still gets its card
+    const grown = ev.filter((e) => e.kind === 'evolve').at(-1);
+    if (p.stage === 'gone') {
+      if (ev.some((e) => e.kind === 'gone')) this.farewellCard();
+    } else if (grown) this.formCard(grown.from, grown.to, grown.from === grown.to, true);
     this.events(ev.filter((e) => e.kind === 'achievement' || e.kind === 'coins'), false);
   }
 
@@ -569,6 +700,13 @@ export class App {
     this.proposals = this.proposals.filter((x) => x.id !== id);
     this.emit(true);
   }
+}
+
+const signed = (n: number): string => (n < 0 ? `−${-n}` : `+${n}`);
+
+/** What an action changed (whole numbers, as shown everywhere). */
+function gainsOf(was: Before['stats'], now: Before['stats']): Gain[] {
+  return (['hunger', 'happy', 'health', 'discipline'] as const).map((what) => ({ what, from: Math.round(was[what]), to: Math.round(now[what]) })).filter((c) => c.from !== c.to);
 }
 
 /** localStorage, or an in-memory stand-in where storage is blocked (private modes, sandboxed frames). */

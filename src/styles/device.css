@@ -11,6 +11,10 @@
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
 }
+/* only while it moves (src/ui/swing.ts) */
+.device.swinging {
+  will-change: transform;
+}
 .device > * {
   position: absolute;
 }
@@ -19,6 +23,15 @@
   width: 100%;
   height: 100%;
   overflow: visible;
+  /* the body can be pushed and pulled */
+  touch-action: none;
+  cursor: grab;
+}
+.shell-svg:active {
+  cursor: grabbing;
+}
+.wall-shadow {
+  pointer-events: none;
 }
 .shell-svg .side {
   fill: var(--sh-side);
@@ -165,6 +178,10 @@
   width: 7.2cqw;
   height: 7.2cqw;
 }
+.icon-glyph,
+.icon::before {
+  transition: transform var(--t-quick) var(--ease-back);
+}
 .icon-glyph .ico {
   width: 100%;
   height: 100%;
@@ -190,11 +207,27 @@
     background: var(--sh-shade);
   }
 }
+/* pressed: the print gives way under the finger */
+.icon:active::before {
+  background: var(--sh-shade);
+  transform: scale(0.94);
+  transition-duration: 0s;
+}
+.icon:active .icon-glyph {
+  transform: translateY(0.5cqw) scale(0.92);
+  transition-duration: 0s;
+}
 .icon.selected {
   color: var(--sh);
 }
 .icon.selected::before {
   background: var(--print);
+  animation: pick var(--t-quick) var(--ease-back);
+}
+@keyframes pick {
+  from {
+    transform: scale(0.82);
+  }
 }
 /* on small devices the label is wider than the field behind the icon */
 .icon.selected .icon-label {
@@ -212,10 +245,27 @@
   border-radius: 50%;
   background: var(--key-light);
   box-shadow: 0 0 0 0.6cqw var(--print);
+  animation: lamp-on 1.5s steps(1) 1;
+}
+/* it comes on like a warning lamp: three blinks, then it stays */
+@keyframes lamp-on {
+  0%,
+  40%,
+  80% {
+    opacity: 1;
+  }
+  20%,
+  60% {
+    opacity: 0;
+  }
 }
 .icon-row.bottom .icon.active .icon-glyph::after {
   top: 6.4cqw;
   right: 2.4cqw;
+}
+/* nothing to do there now: only the picture steps back, the word stays readable */
+.icon.idle:not(.selected) .icon-glyph {
+  opacity: 0.45;
 }
 .icon.off {
   opacity: 0.4;
@@ -249,21 +299,27 @@
   cursor: pointer;
   touch-action: none;
 }
+/* the skirt of the cap stays where it is, the cap travels down into it */
+.key::before,
 .key-face {
   position: absolute;
   inset: var(--cap-inset, 9%);
+  border-radius: 50%;
+}
+.key::before {
+  content: '';
+  background: var(--key-side);
+  transform: translateY(0.6cqw);
+}
+.key-face {
   display: grid;
   place-items: center;
-  border-radius: 50%;
   background: var(--key);
   box-shadow:
     inset 0.5cqw 0.6cqw 0 var(--key-light),
-    inset -1cqw -1.1cqw 0 var(--key-shade),
-    0 1.4cqw 0 var(--key-side);
-  transform: translateY(-0.9cqw);
-  transition:
-    transform 0.06s,
-    box-shadow 0.06s;
+    inset -1cqw -1.1cqw 0 var(--key-shade);
+  transform: translateY(-1.1cqw);
+  transition: transform var(--t-quick) var(--ease-back);
 }
 .key-letter {
   color: var(--key-ink);
@@ -272,11 +328,8 @@
   line-height: 1;
 }
 :is(.key.pressed, .key:active) .key-face {
-  transform: translateY(0.3cqw);
-  box-shadow:
-    inset 0.5cqw 0.6cqw 0 var(--key-light),
-    inset -1cqw -1.1cqw 0 var(--key-shade),
-    0 0.2cqw 0 var(--key-side);
+  transform: translateY(0.5cqw) scale(0.985);
+  transition: transform 45ms linear;
 }
 .key:focus-visible {
   outline: none;
@@ -285,24 +338,42 @@
   outline: 3px solid var(--print);
   outline-offset: 0.9cqw;
 }
-/* first visit: the keys take turns until the first press */
-.device.coach .key-face {
-  animation: coach 1.8s ease-in-out infinite;
+/* the first minute: what is meant next moves (src/ui/device.ts, coachStep) */
+[data-coach='keys'] .key-face,
+[data-coach='menu'] :is(.ka, .kb) .key-face {
+  animation: coach-key 1.8s ease-in-out infinite;
 }
-.device.coach .kb .key-face {
+[data-coach] .kb .key-face {
   animation-delay: 0.25s;
 }
-.device.coach .kc .key-face {
+[data-coach] .kc .key-face {
   animation-delay: 0.5s;
 }
-@keyframes coach {
+[data-coach='feed'] [data-icon='feed'] .icon-glyph,
+[data-coach='play'] [data-icon='play'] .icon-glyph {
+  animation: coach-icon 1.5s var(--ease) infinite;
+}
+@keyframes coach-key {
   0%,
   30%,
   100% {
-    transform: translateY(-0.9cqw);
+    transform: translateY(-1.1cqw);
   }
   15% {
     transform: translateY(-2.6cqw);
+  }
+}
+@keyframes coach-icon {
+  0%,
+  45%,
+  100% {
+    transform: none;
+  }
+  12% {
+    transform: translateY(-1.3cqw) rotate(-9deg) scale(1.14);
+  }
+  26% {
+    transform: translateY(-0.6cqw) rotate(7deg) scale(1.1);
   }
 }
 

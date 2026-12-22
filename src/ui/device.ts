@@ -5,7 +5,7 @@
  */
 import { H, Lcd, W } from '../art/lcd.ts';
 import { drawClock, drawMenu, drawStatus, lcdText, menuRowAt, STATUS_PAGES, type MenuEntry } from '../art/screens.ts';
-import { drawVisit, ANIM_MS, drawBackground, drawPetAt, drawRoom, GROUND, newSceneState, petBounds, petSize, type Anim, type AnimKind, type Look, type PetMood } from '../art/scene.ts';
+import { drawVisit, ANIM_MS, drawBackground, drawPetAt, drawRoom, GROUND, newSceneState, petBounds, petSize, touchEgg, type Anim, type AnimKind, type Look, type PetMood } from '../art/scene.ts';
 import { DIRTY_POOP, HUNGRY, ITEM, ITEMS, STAGE_MIN } from '../game/rules.ts';
 import { calling, nextNeed, whimText } from '../game/info.ts';
 import { hatched } from '../game/sim.ts';
@@ -13,8 +13,10 @@ import type { Game, Pet } from '../game/types.ts';
 import { GAMES, type MiniGame, type Result } from '../minigames/games.ts';
 import { h } from './dom.ts';
 import { icon } from './icons.ts';
+import { calm, moment } from './motion.ts';
 import { MessageLine, type LineState } from './msgline.ts';
 import { haptic, sfx } from './sound.ts';
+import { Swing } from './swing.ts';
 import { BEZEL, type Box, EGG_PATH, ICONS_BOTTOM, ICONS_TOP, KEY_HIT, KEYS, LCD, place, SEAM_PATH, VIEW, WORDMARK } from './shell-geometry.ts';
 
 export interface DeviceHost {
@@ -55,6 +57,8 @@ export interface DeviceOverlay {
   off(id: IconId): boolean;
   /** The default of the message line. */
   line(): LineState;
+  /** A duel runs (nothing may cover the device). */
+  readonly dueling?: boolean;
 }
 const ICON_ORDER: IconId[] = ['feed', 'light', 'play', 'medicine', 'clean', 'status', 'discipline'];
 const ICON_LABEL: Record<IconId, string> = {
@@ -74,8 +78,20 @@ const KEY_INFO: Record<Key, { cap: string; label: string }> = {
 };
 const IDLE_MS = 125;
 const COACH_KEY = 'pixelpet-coach';
-/** First start: the short how-to in the message line once the pet has hatched and needs nothing (the keys pulse as well). */
-const COACH_LINE: LineState = { text: 'Tipp: A wählen · B OK · C zurück', icon: 'info', hint: 'oder ein Symbol antippen' };
+/**
+ * The first minute: warm the egg, feed the newborn, play with it, and at last the keys. The step follows from the game;
+ * `data-coach` on the device makes the part that is meant move.
+ */
+type CoachStep = 'egg' | 'feed' | 'menu' | 'play' | 'keys';
+const COACH_KEYS: LineState = { text: 'Tipp: A wählen · B OK · C zurück', icon: 'info', hint: 'oder ein Symbol antippen' };
+/** The hint to play goes by itself after a while. */
+const COACH_PLAY_MS = 90_000;
+/** Answers of the egg (every third touch says something). */
+const EGG_SAYS = ['Klopf, klopf – da bewegt sich etwas!', 'Dein Ei wird schön warm.', 'Von innen klopft es zurück!', 'Es wackelt vor Vorfreude.'];
+/** While the pet calls, the device rattles again after this long. */
+const CALL_AGAIN_MS = 24_000;
+/** Scenes on the LCD that nothing should cover. */
+const BIG: AnimKind[] = ['hatch', 'evolve', 'marry'];
 
 interface MenuItem extends MenuEntry {
   run: () => void;
@@ -122,6 +138,12 @@ export class Device {
   private iconState = '';
   private dirty = true;
   private overlay: DeviceOverlay | null = null;
+  private readonly swing: Swing;
+  private rattledAt = 0;
+  private eggTouches = 0;
+  /** First start: guidance is on until the player got around once. */
+  private coaching = false;
+  private coachPlaySince = 0;
 
   constructor(private readonly host: DeviceHost) {
     this.canvas = h('canvas', { class: 'lcd', role: 'img', 'aria-label': 'Bildschirm des Haustiers' });
@@ -134,9 +156,8 @@ export class Device {
         b.append(h('span', { class: 'icon-glyph' }, icon(id)), h('span', { class: 'icon-label', text: ICON_LABEL[id] }));
         b.addEventListener('click', () => {
           this.touch();
-          this.coachDone();
-          sfx.click();
-          haptic();
+          this.coachInput(id);
+          sfx.key();
           if (this.overlay && this.overlay.icon(id) !== false) return;
           if (id === 'call') {
             this.explainCall();
@@ -203,10 +224,11 @@ export class Device {
     place(screen, LCD);
     const mark = h('div', { class: 'wordmark', 'aria-hidden': 'true', text: 'Pixelpet' });
     place(mark, WORDMARK);
+    const shell = shellSvg();
     this.el = h(
       'section',
       { class: 'device', 'aria-label': 'Pixelpet-Handheld' },
-      shellSvg(),
+      shell,
       mark,
       top,
       screen,
@@ -214,9 +236,11 @@ export class Device {
       h('div', { class: 'keys', role: 'group', 'aria-label': 'Tasten A, B und C' }, key('a'), key('b'), key('c')),
     );
 
-    // first visit: the keys pulse and the message line explains them, until the first use
+    this.swing = new Swing(this.el);
+    this.pushable(shell);
+
     try {
-      if (!localStorage.getItem(COACH_KEY)) this.el.classList.add('coach');
+      this.coaching = !localStorage.getItem(COACH_KEY);
     } catch {
       /* storage blocked */
     }
@@ -294,8 +318,30 @@ export class Device {
     this.line.post(text, 'say');
   }
 
-  animate(kind: AnimKind, item?: string, extra: Pick<Anim, 'look' | 'partner'> = {}): void {
+  animate(kind: AnimKind, item?: string, extra: Pick<Anim, 'look' | 'partner' | 'gain' | 'learned'> = {}): void {
     this.anim = { kind, start: Date.now(), item, ...extra };
+  }
+
+  /** A game, a duel or a big scene is on the LCD: nothing else should ask for attention now. */
+  get busy(): boolean {
+    return this.playing || !!this.overlay?.dueling || (this.anim !== null && BIG.includes(this.anim.kind));
+  }
+
+  /** The first minute's guidance waits for the player to feed the newborn. */
+  get guiding(): boolean {
+    const step = this.coachStep(this.host.game());
+    return step === 'feed' || step === 'menu';
+  }
+
+  /** Something gives the whole device a push (degrees per second). */
+  push(v: number): void {
+    this.swing.push(v);
+  }
+
+  /** The pet calls: the device rattles on its chain. */
+  call(): void {
+    this.rattledAt = Date.now();
+    this.swing.shake();
   }
 
   /** Show a hat / background on the LCD without wearing it (null: the real look again). */
@@ -361,9 +407,84 @@ export class Device {
     setTimeout(() => b.classList.remove('pressed'), wait);
   }
 
+  /** The plastic body can be pushed with a tap or pulled aside; keys, icons and the LCD do their own thing. */
+  private pushable(shell: SVGElement): void {
+    let id: number | null = null;
+    let x0 = 0;
+    let far = 1;
+    let pulled = false;
+    shell.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || id !== null) return;
+      id = e.pointerId;
+      x0 = e.clientX;
+      far = Math.max(120, e.clientY - this.el.parentElement!.getBoundingClientRect().top);
+      pulled = false;
+      shell.setPointerCapture(id);
+    });
+    shell.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== id) return;
+      const dx = e.clientX - x0;
+      if (!pulled && Math.abs(dx) < 5) return;
+      pulled = true;
+      this.swing.hold((-Math.atan(dx / far) * 180) / Math.PI);
+    });
+    const up = (e: PointerEvent) => {
+      if (e.pointerId !== id) return;
+      id = null;
+      if (pulled) this.swing.hold(null);
+      else {
+        // a tap on the left pushes it to the right, and the other way round
+        const r = this.el.getBoundingClientRect();
+        const side = (x0 - (r.left + r.width / 2)) / (r.width / 2);
+        this.swing.push(side < 0 ? -10 + side * 4 : 10 + side * 4);
+      }
+      haptic(12);
+      moment('nudge');
+      this.nudged();
+    };
+    shell.addEventListener('pointerup', up);
+    shell.addEventListener('pointercancel', up);
+  }
+
+  /** Whoever is inside feels it: the egg wobbles, the pet hops. No effect on its values. */
+  private nudged(): void {
+    if (this.overlay || this.mode.kind !== 'room' || this.anim) return;
+    const g = this.host.game();
+    const p = g.pet;
+    this.touch();
+    if (g.daycare) return;
+    if (p.stage === 'egg') {
+      touchEgg(this.scene, Date.now());
+      const n = this.eggTouches++;
+      if (n % 3 === 0) this.say(EGG_SAYS[(n / 3) % EGG_SAYS.length]);
+    } else if (hatched(p) && p.lightsOn && !p.asleep && !p.sick) this.animate('poke');
+  }
+
+  /** The first minute: using what is meant (or, at its end, anything) finishes the guidance. */
+  private coachInput(id: IconId | null): void {
+    if (!this.coaching) return;
+    const step = this.coachStep(this.host.game());
+    if (step === 'keys' || (step === 'play' && id === 'play')) this.coachDone();
+  }
+
+  private coachStep(g: Game): CoachStep | null {
+    if (!this.coaching) return null;
+    const p = g.pet;
+    if (g.daycare || p.stage === 'gone') return null;
+    if (p.stage === 'egg') return 'egg';
+    if (this.mode.kind === 'menu') return 'menu';
+    if (this.mode.kind !== 'room' || this.overlay) return null;
+    if (!p.asleep && p.hunger <= HUNGRY) return 'feed';
+    if (calling(g)) return null;
+    if (p.stage === 'baby' && !g.stats.gamesPlayed) {
+      this.coachPlaySince ||= Date.now();
+      if (Date.now() - this.coachPlaySince < COACH_PLAY_MS) return 'play';
+    }
+    return 'keys';
+  }
+
   private coachDone(): void {
-    if (!this.el.classList.contains('coach')) return;
-    this.el.classList.remove('coach');
+    this.coaching = false;
     try {
       localStorage.setItem(COACH_KEY, '1');
     } catch {
@@ -373,15 +494,16 @@ export class Device {
 
   private press(k: Key, down: boolean): void {
     this.touch();
-    if (down) this.coachDone();
+    if (down) this.coachInput(null);
     this.showKey(k, down);
-    if (down) haptic();
+    sfx.key(down);
+    // the thumb gives the toy a tiny push (not in games, where keys are hammered)
+    if (down && !this.playing && !this.overlay) this.swing.push({ a: -2.2, b: 1.2, c: 2.2 }[k]);
     if (this.overlay) {
       if (!down) {
         this.overlay.release?.(k);
         return;
       }
-      sfx.click();
       this.overlay.press(k);
       return;
     }
@@ -404,7 +526,6 @@ export class Device {
       return;
     }
     if (!down) return;
-    sfx.click();
     if (m.kind === 'menu') {
       if (k === 'a') m.index = (m.index + 1) % m.items.length;
       else if (k === 'b') {
@@ -433,6 +554,7 @@ export class Device {
       this.line.dropSay();
     } else if (k === 'b') {
       if (this.selected >= 0) this.activate(ICON_ORDER[this.selected]);
+      else if (this.host.game().pet.stage === 'egg') this.nudged(); // the hand on the egg, for the keyboard
       else {
         // nothing chosen yet: start with the first icon
         this.selected = 0;
@@ -447,9 +569,9 @@ export class Device {
 
   private tap(e: PointerEvent): void {
     this.touch();
-    const r = this.canvas.getBoundingClientRect();
-    const x = ((e.clientX - r.left) / r.width) * W;
-    const y = ((e.clientY - r.top) / r.height) * H;
+    // (offsetX / Y: right also while the device swings)
+    const x = (e.offsetX / this.canvas.clientWidth) * W;
+    const y = (e.offsetY / this.canvas.clientHeight) * H;
     if (this.overlay) {
       const o = this.overlay;
       const k = o.tap(x, y);
@@ -481,14 +603,18 @@ export class Device {
     } else if (m.kind === 'menu') {
       const row = menuRowAt(y, m.index, m.items.length);
       if (row >= 0) {
-        sfx.click();
+        sfx.key();
         this.mode = { kind: 'room' };
         m.items[row].run();
       }
     } else if (m.kind === 'status') {
-      sfx.click();
+      sfx.key();
       m.page = (m.page + 1) % STATUS_PAGES;
     } else if (m.kind === 'clock') this.mode = { kind: 'room' };
+    else {
+      haptic();
+      this.nudged();
+    }
   }
 
   private checkGame(): void {
@@ -496,6 +622,8 @@ export class Device {
     if (m.kind === 'game' && m.game.result) {
       const r = m.game.result;
       this.mode = { kind: 'room' };
+      // the result's own messages may show at once, in their order
+      this.line.setHold(false);
       this.host.gameOver(r);
     }
   }
@@ -593,7 +721,7 @@ export class Device {
       this.iconState = key;
       for (const [id, b] of this.icons) {
         const off = offs.includes(id);
-        b.classList.remove('active', 'on');
+        b.classList.remove('active', 'on', 'idle');
         b.classList.toggle('off', off);
         b.setAttribute('aria-label', off ? `${ICON_LABEL[id]} (geht gerade nicht)` : ICON_LABEL[id]);
       }
@@ -611,15 +739,25 @@ export class Device {
       discipline: awake && !!p.whim,
       call: calling(g),
     };
-    const key = Object.entries(on)
-      .map(([k, v]) => (v ? k : ''))
-      .join();
+    // nothing to do there right now: the picture steps back (the button still says why)
+    const idle: Partial<Record<IconId, boolean>> = {
+      feed: !awake || p.hunger >= 100,
+      light: !live,
+      play: !awake || p.sick > 0,
+      medicine: !live || !p.sick,
+      clean: !live || !p.poop,
+      discipline: !awake,
+      call: !on.call,
+    };
+    const key = [...this.icons.keys()].map((id) => (on[id] ? '!' : idle[id] ? '-' : '.')).join('');
     if (key === this.iconState) return;
     this.iconState = key;
-    for (const [id, b] of this.icons) b.classList.toggle('active', !!on[id]);
-    const call = this.icons.get('call')!;
-    call.classList.toggle('on', !!on.call);
-    call.setAttribute('aria-label', on.call ? 'Ruf: dein Haustier braucht etwas' : 'Ruf');
+    for (const [id, b] of this.icons) {
+      b.classList.toggle('active', !!on[id]);
+      b.classList.toggle('idle', !!idle[id] && !on[id]);
+      b.setAttribute('aria-label', on[id] ? (id === 'call' ? 'Ruf: dein Haustier braucht etwas' : `${ICON_LABEL[id]} (braucht dein Haustier jetzt)`) : idle[id] && id !== 'call' ? `${ICON_LABEL[id]} (gerade nicht nötig)` : ICON_LABEL[id]);
+    }
+    this.icons.get('call')!.classList.toggle('on', !!on.call);
   }
 
   // ---------- drawing ----------
@@ -636,6 +774,13 @@ export class Device {
     const lcd = this.lcd;
     const m = this.mode;
     let dark = false;
+    this.line.meters.update(g);
+    const coach = this.coachStep(g) ?? undefined;
+    if (this.el.dataset.coach !== coach) {
+      if (coach) this.el.dataset.coach = coach;
+      else delete this.el.dataset.coach;
+    }
+    if (m.kind === 'room' && !this.overlay && !calm() && now - this.rattledAt > CALL_AGAIN_MS && calling(g)) this.call();
     // hidden behind a subpage (phones): only the message line and the icons keep up (a running game is paused)
     // (update may hand the device back: its walk home is over)
     this.overlay?.update(now);
@@ -677,7 +822,8 @@ export class Device {
     const m = this.mode;
     // behind a subpage the keys are out of sight: only what the pet needs
     if (hidden) return m.kind === 'game' ? { text: 'Spiel pausiert', icon: 'play', hint: 'geht beim Gerät weiter' } : this.needState(g);
-    if (this.el.classList.contains('coach')) return this.coachState(g);
+    const coach = this.coachState(g);
+    if (coach) return coach;
     if (m.kind === 'game') return m.game.paused ? { text: 'Spiel pausiert', icon: 'play', hint: 'C: Ende' } : { text: this.gameHelp || 'Minispiel', icon: 'play', hint: 'C: Ende' };
     if (m.kind === 'menu') return { text: 'A: weiter · B: OK', icon: 'info', hint: 'C: zurück' };
     if (m.kind === 'status') return { text: 'A oder B: blättern', icon: 'status', hint: 'C: zurück' };
@@ -690,18 +836,27 @@ export class Device {
     return this.needState(g, true);
   }
 
-  /** First start: the egg first, then the hungry newborn (which icon to tap), otherwise the key tip. */
-  private coachState(g: Game): LineState {
-    const p = g.pet;
-    if (!hatched(p) || g.daycare) return this.needState(g);
-    if (!p.asleep && p.hunger <= HUNGRY) return { text: `${p.name} hat Hunger – tippe auf „Füttern“.`, icon: 'feed' };
-    if (calling(g)) return this.needState(g);
-    return COACH_LINE;
+  /** What the guidance says now (null: nothing, the usual line). */
+  private coachState(g: Game): LineState | null {
+    const name = g.pet.name;
+    switch (this.coachStep(g)) {
+      case 'feed':
+        return { text: `${name} hat Hunger – tippe auf „Füttern“.`, icon: 'feed' };
+      case 'menu':
+        return { text: 'A wählt aus, B nimmt es.', icon: 'info', hint: 'oder antippen' };
+      case 'play':
+        return { text: `${name} will spielen – tippe auf „Spielen“.`, icon: 'play', hint: 'bringt Münzen' };
+      case 'keys':
+        return this.selected < 0 ? COACH_KEYS : null;
+      default:
+        return null;
+    }
   }
 
   private needState(g: Game, keys = false): LineState {
     const call = calling(g);
     const need = g.pet.stage === 'egg' && !g.daycare ? eggText(g.pet) : nextNeed(g.pet, g);
+    if (g.pet.stage === 'egg' && !g.daycare && keys) return { text: need, icon: 'heart', hint: 'Antippen wärmt es' };
     const fine = !call && hatched(g.pet) && !g.daycare && need.endsWith('rundum zufrieden.');
     return { text: need, icon: call ? 'call' : fine ? 'heart' : 'info', hint: fine && keys ? 'C: Uhr' : undefined };
   }
@@ -711,7 +866,7 @@ export class Device {
 function eggText(p: Pet): string {
   const min = Math.max(0, (STAGE_MIN.egg ?? 0) - p.stageMin);
   if (min <= 0) return 'Dein Ei schlüpft gleich!';
-  return `Dein Ei schlüpft in etwa ${min === 1 ? 'einer Minute' : `${min} Minuten`} – schau gleich wieder rein.`;
+  return `Dein Ei schlüpft in etwa ${min === 1 ? 'einer Minute' : `${min} Minuten`}.`;
 }
 
 interface MiniEntry {

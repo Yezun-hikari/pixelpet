@@ -76,11 +76,19 @@
   font-variant-numeric: tabular-nums;
 }
 .coins.bump .coin {
-  animation: bump 0.5s ease-out;
+  animation: coin-in 0.24s var(--ease);
 }
-@keyframes bump {
-  40% {
-    transform: translateY(-7px);
+.coins.spend .coin {
+  animation: coin-out 0.36s var(--ease);
+}
+@keyframes coin-in {
+  30% {
+    transform: translate(1px, 3px) scale(1.12);
+  }
+}
+@keyframes coin-out {
+  35% {
+    transform: translateY(5px) scale(0.86);
   }
 }
 .auth-chip {
@@ -222,6 +230,106 @@ main {
     opacity: 0;
   }
 }
+/* what an action changed */
+.gain {
+  display: inline-block;
+  color: #1f6b3a;
+  white-space: nowrap;
+}
+.gain.less {
+  color: #b02a20;
+}
+.msgline[data-kind='error'] .gain {
+  color: inherit;
+}
+.msg-live.pop .gain {
+  animation: gain-in 0.32s 0.16s var(--ease-back) backwards;
+}
+@keyframes gain-in {
+  from {
+    transform: scale(0.6);
+  }
+}
+
+/* how the pet is: three gauges at the end of the label (src/ui/meters.ts) */
+.meters {
+  flex: none;
+  align-self: center;
+  display: grid;
+  gap: 3px;
+  padding: 0 11px 0 9px;
+  border-left: 1px solid rgb(51 35 58 / 0.18);
+}
+.meter {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.meter svg {
+  width: 9px;
+  height: 8px;
+  shape-rendering: crispEdges;
+  fill: var(--m);
+}
+.meter-bar {
+  position: relative;
+  width: 40px;
+  height: 7px;
+  overflow: hidden;
+  background: rgb(51 35 58 / 0.16);
+}
+/* four fields, like the hearts on the status page */
+.meter-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(90deg, transparent 0 8.5px, #fffdf6 8.5px 10.5px);
+}
+.meter-fill {
+  display: block;
+  height: 100%;
+  background: var(--m);
+  transform-origin: 0 50%;
+  transition: transform var(--t-show) var(--ease);
+}
+.meter.hunger {
+  --m: #d9741c;
+}
+.meter.happy {
+  --m: #d23f74;
+}
+.meter.health {
+  --m: #2f8f52;
+}
+/* nearly empty: hatched, not only red */
+.meter.low {
+  --m: #c9352c;
+}
+.meter.low .meter-bar {
+  background: repeating-linear-gradient(135deg, rgb(201 53 44 / 0.55) 0 2px, transparent 2px 4px);
+}
+.meter.up svg {
+  animation: meter-up 0.5s var(--ease-back);
+}
+.meter.down svg {
+  animation: meter-down 0.4s var(--ease);
+}
+@keyframes meter-up {
+  35% {
+    transform: translateY(-3px) scale(1.5);
+  }
+}
+@keyframes meter-down {
+  30% {
+    transform: translateX(-3px);
+  }
+  65% {
+    transform: translateX(2px);
+  }
+}
+.msgline:is(.has-action, .long, [data-kind='error']) .meters {
+  display: none;
+}
 .msg-action .btn {
   height: 100%;
   min-height: 40px;
@@ -243,6 +351,9 @@ main {
   }
   .msgline[data-kind='error'] {
     background-color: #c9352c;
+  }
+  .meter-bar::after {
+    background: repeating-linear-gradient(90deg, transparent 0 8.5px, #efe6d6 8.5px 10.5px);
   }
 }
 
@@ -412,6 +523,13 @@ main {
   height: 36px;
   border: 0;
   box-shadow: none;
+}
+[data-layout='phone'] .msg-live {
+  gap: 7px;
+  padding: 0 8px;
+}
+[data-layout='phone'] .meters {
+  padding: 0 8px 0 7px;
 }
 [data-layout='phone']:not([data-view='geraet']) .msg-body {
   font-size: 0.95rem;

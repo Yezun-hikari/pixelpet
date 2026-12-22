@@ -6,6 +6,7 @@ import { accountUrl, chipLabel, getClient, loginUrl, safeConfigured } from './on
 import { supabaseTransport } from './online/live.ts';
 import { h, setFocusFallback, setMessageSink } from './ui/dom.ts';
 import { coinMark, icon } from './ui/icons.ts';
+import { calm, onMoment, play as playOnce, toss } from './ui/motion.ts';
 import type { LineState } from './ui/msgline.ts';
 import { Nav } from './ui/nav.ts';
 import { Panel } from './ui/panel.ts';
@@ -28,7 +29,8 @@ setMessageSink((msg, ico, error) => line.post(msg, error ? 'error' : 'event', ic
 const brand = document.querySelector<HTMLAnchorElement>('.topbar .brand')!;
 brand.replaceChildren(h('span', { class: 'brand-name', text: 'Pixelpet' }));
 brand.after(shelfThings());
-const coinCount = h('span', { class: 'n' });
+// (the running digits are for the eye; assistive tech gets the final number)
+const coinCount = h('span', { class: 'n', 'aria-hidden': 'true' });
 const coins = h('span', { class: 'coins', role: 'status', 'aria-label': 'Münzen' }, coinMark(), coinCount);
 const chipText = h('span', { class: 'chip-text' });
 const chipDot = h('span', { class: 'chip-dot', 'aria-hidden': 'true' });
@@ -43,6 +45,7 @@ const homeTitle = h('h2', { class: 'sr-only', id: 'geraet-title', tabindex: -1, 
 const play = h('section', { class: 'play', 'aria-labelledby': 'geraet-title' }, homeTitle, h('span', { class: 'hook', 'aria-hidden': 'true' }), app.device.el, line.el);
 const root = document.querySelector<HTMLElement>('#app')!;
 root.append(play, panel.el);
+root.before(app.fete.el);
 // live visits: friends' online status, going over to them, guests in the own room, duels
 const visits = new Visits(app, {
   // (nav exists by the time anything is visited)
@@ -61,17 +64,44 @@ line.onActionDone = () => {
 };
 let bannerKey: string | null = null;
 
-let lastCoins = -1;
+// earned coins fly from the LCD to the counter, which counts along as they land
+let coinsShown = -1;
+let coinsGoal = -1;
+let coinsRaf = 0;
+let coinsFlying = 0;
+const COIN_FLIGHT = 620;
+function showCoins(n: number): void {
+  coinsShown = n;
+  coinCount.textContent = n.toLocaleString('de-DE');
+}
+function countTo(goal: number, delay: number): void {
+  cancelAnimationFrame(coinsRaf);
+  if (coinsShown < 0 || calm() || document.hidden || coins.offsetWidth === 0) return showCoins(goal);
+  const from = coinsShown;
+  const ms = Math.min(700, 180 + Math.abs(goal - from) * 14);
+  const t0 = performance.now() + delay;
+  const step = (now: number) => {
+    const k = Math.min(1, Math.max(0, (now - t0) / ms));
+    const n = Math.round(from + (goal - from) * (1 - (1 - k) ** 2));
+    if (n !== coinsShown) showCoins(n);
+    if (k < 1) coinsRaf = requestAnimationFrame(step);
+  };
+  coinsRaf = requestAnimationFrame(step);
+  if (goal < from) playOnce(coins, 'spend', 400);
+}
+onMoment((m, i) => {
+  if (m !== 'coins' || calm()) return;
+  const lcd = app.device.el.querySelector('.screen-lcd')!;
+  const n = Math.min(6, Math.ceil((i.amount ?? 1) / 4));
+  coinsFlying = Date.now();
+  for (let c = 0; c < n; c++) void toss(coinMark(), lcd, coins.querySelector('.coin')!, { size: 24, ms: COIN_FLIGHT, delay: c * 75, lift: 60 + c * 9 }).then(() => playOnce(coins, 'bump', 260));
+});
+
 function renderHeader(): void {
   const g = app.g;
-  if (g.coins !== lastCoins) {
-    if (lastCoins >= 0 && g.coins > lastCoins) {
-      coins.classList.remove('bump');
-      void coins.offsetWidth;
-      coins.classList.add('bump');
-    }
-    lastCoins = g.coins;
-    coinCount.textContent = g.coins.toLocaleString('de-DE');
+  if (g.coins !== coinsGoal) {
+    countTo(g.coins, g.coins > coinsGoal && Date.now() - coinsFlying < 200 ? COIN_FLIGHT : 0);
+    coinsGoal = g.coins;
     coins.title = `${g.coins} Münzen`;
     coins.setAttribute('aria-label', `${g.coins} Münzen`);
   }

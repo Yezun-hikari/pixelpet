@@ -7,7 +7,7 @@
  */
 import { h } from './dom.ts';
 import { icon, type IconName } from './icons.ts';
-
+import { Meters } from './meters.ts';
 import { MsgQueue, type MsgKind, type PostOpts } from './msgqueue.ts';
 
 export type { MsgKind } from './msgqueue.ts';
@@ -38,6 +38,8 @@ if (typeof window !== 'undefined') {
 
 export class MessageLine {
   readonly el: HTMLElement;
+  /** Hunger, mood and health at the end of the line. */
+  readonly meters = new Meters();
   private readonly live: HTMLElement;
   private readonly ico: HTMLElement;
   private readonly text: HTMLElement;
@@ -56,7 +58,7 @@ export class MessageLine {
     this.hint = h('span', { class: 'msg-hint' });
     this.live = h('div', { class: 'msg-live', role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' }, this.ico, h('span', { class: 'msg-body' }, this.text, this.hint));
     this.actionBox = h('div', { class: 'msg-action' });
-    this.el = h('div', { class: 'msgline', id: 'msgline' }, this.live, this.actionBox);
+    this.el = h('div', { class: 'msgline', id: 'msgline' }, this.live, this.meters.el, this.actionBox);
     // a new width (rotation, layout change) can change whether the text fits on one line
     if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => this.fit()).observe(this.el);
   }
@@ -141,7 +143,7 @@ export class MessageLine {
     this.live.setAttribute('aria-live', m?.kind === 'error' ? 'assertive' : 'polite');
     this.el.dataset.kind = kind;
     this.ico.replaceChildren(icon(state.icon));
-    this.text.textContent = state.text;
+    this.text.replaceChildren(...withGains(state.text));
     this.hint.textContent = state.hint ? ` · ${state.hint}` : '';
     this.el.title = state.text + (state.hint ? ` · ${state.hint}` : '');
     if (m) {
@@ -176,10 +178,18 @@ export class MessageLine {
   /** Called after a banner button did its job and disappeared (focus handling of the page). */
   onActionDone: (() => void) | null = null;
 
-  /** One line if it fits, otherwise two smaller lines (same height); the full text is in the title. */
+  /** One line if it fits, otherwise two smaller lines (same height; a very long text borrows the room of the gauges). */
   private fit(): void {
     const body = this.text.parentElement!;
     body.classList.remove('two');
-    if (body.scrollWidth > body.clientWidth + 1) body.classList.add('two');
+    this.el.classList.remove('long');
+    if (body.scrollWidth <= body.clientWidth + 1) return;
+    body.classList.add('two');
+    if (body.scrollHeight > body.clientHeight + 1) this.el.classList.add('long');
   }
+}
+
+/** "Hunger +25": what an action changed is set apart from the sentence. */
+function withGains(text: string): (Node | string)[] {
+  return text.split(/((?:Hunger|Laune|Gesundheit|Disziplin) [+−]\d+)/).map((t, i) => (i % 2 ? h('span', { class: t.includes('+') ? 'gain' : 'gain less', text: t }) : t));
 }
