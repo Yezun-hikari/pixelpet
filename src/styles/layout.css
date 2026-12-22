@@ -41,11 +41,12 @@
   line-height: 1;
   /* the baseline sits on the board */
   margin-bottom: -0.17em;
-  color: #fff8e6;
+  /* dark painted front, bare wood at the sides: at least 4:1 on the wall of every shell colour */
+  color: #552a1c;
   text-shadow:
-    1px 1px 0 var(--sh-side),
-    2px 1px 0 var(--sh-side),
-    3px 2px 0 var(--sh-side);
+    1px 1px 0 #dda066,
+    2px 1px 0 #dda066,
+    3px 2px 0 #dda066;
 }
 .shelf-row {
   position: absolute;
@@ -343,9 +344,6 @@ main {
   .msgline {
     background-color: #efe6d6;
   }
-  .brand-name {
-    color: #e2d6c4;
-  }
   .msgline {
     border-color: #a7a6b8 #63627a #52516a #918fa6;
   }
@@ -355,6 +353,14 @@ main {
   .meter-bar::after {
     background: repeating-linear-gradient(90deg, transparent 0 8.5px, #efe6d6 8.5px 10.5px);
   }
+}
+/* on a dark wall (night, or the light is off) the wood is pale */
+:is([data-time='night'], [data-lights='off']) .brand-name {
+  color: #f0e2cb;
+  text-shadow:
+    1px 1px 0 var(--sh-side),
+    2px 1px 0 var(--sh-side),
+    3px 2px 0 var(--sh-side);
 }
 
 /* ---------- wide ---------- */

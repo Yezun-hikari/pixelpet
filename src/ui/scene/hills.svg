@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-640 58 486 366" class="view-layer">
+  <path class="hill-far" d="M-640 318c70-46 130-52 206-18c60-40 150-52 280-8v132h-486z"/>
+  <path class="hill" d="M-640 362c90-30 170-20 240 6c80-34 160-30 246-10v66h-486z"/>
+  <path class="hill-shade" d="M-400 368c80-34 160-30 246-10v66h-140c-20-30-56-50-106-56z"/>
+  <!-- the neighbour's house -->
+  <path class="house-shade" d="M-226 330h52v94h-52z"/>
+  <path class="house" d="M-292 330 -259 296 -226 330v94h-66z"/>
+  <path class="roof" d="M-259 286h56l37 46h-55z"/>
+  <path class="roof-edge" d="M-259 286 -221 332h-9l-29-34-32 34h-9z"/>
+  <path class="roof-edge" d="M-200 270h14v28h-9l-5-8z"/>
+  <path class="pane" d="M-271 344h22v22h-22z"/><path class="pane" d="M-212 350h18v18h-18z"/><path class="pane" d="M-271 384h22v24h-22z"/>
+  <path class="tree" d="M-330 424v-60c-16-4-22-20-14-32c0-16 14-24 24-16c14-2 22 12 18 24c8 14-2 26-16 26v58z"/>
+  <path class="house" d="M-560 372 -520 336 -480 372v52h-80z"/>
+  <path class="roof" d="M-520 326h70l44 48h-68z"/>
+  <path class="roof-edge" d="M-520 326 -474 374h-10l-36-37-38 37h-10z"/>
+  <path class="pane" d="M-532 384h22v22h-22z"/>
+</svg>

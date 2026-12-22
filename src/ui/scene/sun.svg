@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1400 0 2800 1600" class="room-layer sun">
+  <!-- sunlight on the wall, at night with the lamp off: moonlight -->
+  <g class="patch-of-sun">
+    <path d="M60 236 186 214 262 398 136 420z"/>
+    <path d="M200 211.500 326 189.500 402 373.500 276 395.500z"/>
+    <path d="M142 434 268 412 344 596 218 618z"/>
+    <path d="M282 409.500 408 387.500 484 571.500 358 593.500z"/>
+    <path d="M1040 276 1166 254 1242 438 1116 460z"/>
+    <path d="M1180 251.500 1306 229.500 1382 413.500 1256 435.500z"/>
+    <path d="M1122 474 1248 452 1324 636 1198 658z"/>
+  </g>
+</svg>
