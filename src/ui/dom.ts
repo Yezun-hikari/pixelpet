@@ -1,5 +1,6 @@
 /** Tiny DOM helpers. User data only ever goes through textContent (shared origin: no innerHTML with user data). */
 import { icon, type IconName } from './icons.ts';
+import { calm } from './motion.ts';
 
 type Child = Node | string | null | undefined | false;
 type Attrs = Record<string, string | number | boolean | null | undefined | EventListener> & { text?: string };
@@ -28,6 +29,48 @@ export function button(label: string | Node, onClick: (e: MouseEvent) => void, a
   return b;
 }
 
+/**
+ * Runs what a button asks of the network: the button says so (`busy`, a second tap does nothing), then briefly that it
+ * worked (`done`). It keeps its width and the focus. On an error it is ready for another try and the error is thrown on.
+ * False: it was busy already, nothing was started.
+ */
+export async function working(b: HTMLButtonElement, task: () => Promise<void>, busy = 'Moment …', done = ''): Promise<boolean> {
+  if (b.getAttribute('aria-busy') === 'true') return false;
+  const label = b.textContent;
+  b.style.minWidth = `${b.offsetWidth}px`;
+  b.classList.remove('done');
+  b.classList.add('busy');
+  b.setAttribute('aria-busy', 'true');
+  b.setAttribute('aria-disabled', 'true');
+  b.textContent = busy;
+  const ready = () => {
+    b.textContent = label;
+    b.style.minWidth = '';
+  };
+  try {
+    await task();
+  } catch (e) {
+    ready();
+    throw e;
+  } finally {
+    b.classList.remove('busy');
+    b.removeAttribute('aria-busy');
+    b.removeAttribute('aria-disabled');
+  }
+  if (!done) ready();
+  else {
+    b.textContent = done;
+    b.classList.add('done');
+    setTimeout(() => {
+      // sent again meanwhile, or the button says something else now
+      if (!b.classList.contains('done') || b.textContent !== done) return;
+      b.classList.remove('done');
+      ready();
+    }, 1600);
+  }
+  return true;
+}
+
 /** Was the last input a key (not a pointer)? Then focus moved by script shows its ring (see Panel.focusTitle). */
 let keyboard = false;
 if (typeof window !== 'undefined') {
@@ -49,7 +92,7 @@ export function setMessageSink(fn: Sink): void {
 /** A short message in the message line under the device. The icon is picked from the text unless given; errors stay longer. */
 export function toast(msg: string, kind?: IconName, opts: { error?: boolean } = {}): void {
   const error = opts.error ?? /nicht möglich|nicht erlaubt|fehlgeschlagen|Fehler|ungültig|kein gültig|konnte nicht|nicht geladen|nicht gespeichert/i.test(msg);
-  const ico: IconName = kind ?? (error ? 'alert' : /Münze/.test(msg) ? 'coin' : /Erfolg|geschafft/i.test(msg) ? 'star' : 'check');
+  const ico: IconName = kind ?? (error ? 'alert' : /schenkt dir/.test(msg) ? 'gift' : /Heiratsantr/.test(msg) ? 'ring' : /zu Besuch|Besuche!/.test(msg) ? 'freunde' : /Münze/.test(msg) ? 'coin' : /Erfolg|geschafft/i.test(msg) ? 'star' : 'check');
   if (sink) sink(msg, ico, error);
   else pending.push([msg, ico, error]);
 }
@@ -69,6 +112,39 @@ export function setFocusFallback(fn: () => void): void {
   focusFallback = fn;
 }
 
+/** How long a closed dialog is still seen going away. */
+const LEAVE_MS = 200;
+
+/**
+ * A closed dialog goes away as a mere picture (nothing in it can be reached, no ids): the dialog itself is over,
+ * nobody waits for this.
+ */
+function leave(dlg: HTMLElement): void {
+  if (calm() || document.hidden) return;
+  for (const el of dlg.querySelectorAll('[id]')) el.removeAttribute('id');
+  const out = h('div', { class: 'dialog-out', 'aria-hidden': 'true', inert: true }, dlg);
+  document.body.append(out);
+  setTimeout(() => out.remove(), LEAVE_MS);
+}
+
+/** Phones: the on-screen keyboard covers the lower part of the page; `--kb` is how much (the dialog stays above it). */
+function aboveKeyboard(dlg: HTMLElement): () => void {
+  const vv = window.visualViewport;
+  if (!vv) return () => undefined;
+  const fit = () => {
+    const covered = vv.scale > 1.01 ? 0 : Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+    dlg.style.setProperty('--kb', `${covered}px`);
+    if (covered && dlg.contains(document.activeElement)) document.activeElement?.scrollIntoView({ block: 'nearest' });
+  };
+  fit();
+  vv.addEventListener('resize', fit);
+  vv.addEventListener('scroll', fit);
+  return () => {
+    vv.removeEventListener('resize', fit);
+    vv.removeEventListener('scroll', fit);
+  };
+}
+
 /** A modal dialog; resolves with the value passed to close(). */
 export function modal<T>(
   build: (close: (v: T) => void) => (Node | null | false)[],
@@ -78,18 +154,21 @@ export function modal<T>(
     const dlg = h('dialog', { class: opts.wide ? 'dialog wide' : 'dialog' });
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     let done = false;
+    let keyboardOff = () => {};
     const cancel = () => close(opts.onCancel);
     const close = (v: T) => {
       if (done) return;
       done = true;
       cancels.delete(cancel);
+      keyboardOff();
       dlg.close();
       dlg.remove();
-      // the opener may have been hidden meanwhile (another view): focus the current view instead of the page body
-      const visible = !!opener && opener.isConnected && opener.getClientRects().length > 0;
+      // the opener may have been hidden or replaced meanwhile (another view, a new list): focus the current view instead of the page body
+      const visible = !!opener && opener !== document.body && opener.isConnected && opener.getClientRects().length > 0;
       if (!visible) focusFallback?.();
       else if (document.activeElement === document.body || document.activeElement === null) opener.focus({ preventScroll: true });
       resolve(v);
+      leave(dlg);
     };
     if (!opts.explicit) cancels.add(cancel);
     const body = h('div', { class: 'dialog-body' });
@@ -113,6 +192,7 @@ export function modal<T>(
     });
     document.body.append(dlg);
     dlg.showModal();
+    keyboardOff = aboveKeyboard(dlg);
   });
 }
 

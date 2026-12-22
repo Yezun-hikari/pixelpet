@@ -59,6 +59,8 @@ import { setSound } from './sound.ts';
 import { goods, patch, petShape, petSticker, poster } from './stickers.ts';
 import { lookOf, moodOf, type Visits } from './visit.ts';
 import { PRESENCE_REFRESH_MS } from '../online/presence.ts';
+import { working } from './dom.ts';
+import { play, toss } from './motion.ts';
 
 export type Tab = 'laden' | 'schrank' | 'lexikon' | 'erfolge' | 'tagebuch' | 'freunde' | 'rangliste' | 'optionen' | 'hilfe';
 /** A view of the panel: one of the sections, the "Mehr" list (phones) or the short how-to next to the device (phone landscape). */
@@ -135,6 +137,13 @@ export class Panel {
   /** Last loaded open friend requests (both directions), so a re-render does not flash "Lade …". */
   private requestsCache: { user: string; list: FriendRequest[] } | null = null;
   private requestsSeq = 0;
+  /** The friends and boards loaded last: shown at once, while the current ones are on their way. */
+  private friendsCache: { user: string; list: Profile[] } | null = null;
+  private readonly boardCache = new Map<string, Profile[]>();
+  /** Friends seen online last (null: not known yet): only who comes in later is worth a hint. */
+  private onlineBefore: Set<string> | null = null;
+  /** Cards that were on the board already: only a new one is pinned on visibly. */
+  private readonly pinned = new Set<string>();
   /** Live visits (set by the page): online status of friends, going over to them. */
   visits: Visits | null = null;
 
@@ -873,24 +882,26 @@ export class Panel {
     const lead = signedIn
       ? 'Deine Freunde sehen, wann du online bist – sonst niemand. Besuchen kannst du Freunde, die gerade zu Hause sind; dann könnt ihr auch zusammen spielen.'
       : 'Mit einem Konto besuchst du Freunde, wenn sie zu Hause sind: einmal am Tag gibt es Münzen und gute Laune – für beide.';
-    const out: Node[] = [h('p', { class: 'lead', text: lead }), this.accountBox()];
-    if (!signedIn || !app.social) return out;
+    const out: Node[] = [h('p', { class: 'lead', text: lead })];
+    if (!signedIn || !app.social) return [...out, this.accountBox()];
+    // all is well with the account: its box waits at the end, the friends come first
+    const trouble = app.sync.cloudError || !!app.profileError;
+    if (trouble) out.push(this.accountBox());
     const me = app.online.userId!;
     if (!app.g.settings.listed) {
       out.push(h('p', { class: 'note', text: 'Dein Haustier ist verborgen (Optionen). Freunde können es nicht finden und nicht besuchen.' }));
     }
 
-    const input = h('input', { type: 'text', id: 'friend-name', placeholder: 'Benutzername', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', maxlength: 20 });
-    const err = h('p', { class: 'error small', role: 'alert' });
-    let sending = false;
+    const input = h('input', { type: 'text', id: 'friend-name', placeholder: 'Benutzername', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', maxlength: 20, enterkeyhint: 'send', 'aria-describedby': 'friend-err' });
+    const err = h('p', { class: 'error small', role: 'alert', id: 'friend-err' });
     const add = async () => {
       const name = input.value.trim().toLowerCase();
-      if (!name || sending) return;
-      sending = true;
-      sendBtn.disabled = true;
-      err.textContent = '';
+      if (sendBtn.getAttribute('aria-busy') === 'true') return;
+      err.textContent = name ? '' : 'Gib zuerst einen Benutzernamen ein.';
+      if (!name) return input.focus();
       try {
-        const result = await app.social!.addFriend(name);
+        let result: AddFriendResult = 'requested';
+        await working(sendBtn, async () => void (result = await app.social!.addFriend(name)), 'Sende …');
         input.value = '';
         // the list below is reloaded by render(); drop the old one so it cannot show the state before this request
         if (result === 'requested') this.requestsCache = null;
@@ -903,37 +914,42 @@ export class Panel {
           else this.visits?.refreshFriends();
         }
         toast(this.friendResult(result, name), 'freunde');
-        this.render();
+        this.rerender();
       } catch (e) {
-        err.textContent = await errorMessage(e, 'Anfrage fehlgeschlagen.');
-      } finally {
-        sending = false;
-        sendBtn.disabled = false;
+        err.textContent = await errorMessage(e, 'Die Anfrage kam nicht durch. Versuch es noch einmal.');
+        // the name is still there: correct it, or send it again
+        input.focus();
       }
     };
-    const sendBtn = button('Anfrage senden', () => void add(), { class: 'btn primary' });
+    const sendBtn = button('Anfrage senden', () => void add(), { class: 'btn primary', 'data-focus': 'friend-send' });
     input.addEventListener('keydown', (e) => e.key === 'Enter' && void add());
     const mine = app.online.username ?? '';
     const copy = button(
       'Kopieren',
       () => {
         void navigator.clipboard?.writeText(mine).then(
-          () => toast('Benutzername kopiert.'),
+          () => {
+            copy.textContent = 'Kopiert';
+            copy.classList.add('done');
+            toast('Benutzername kopiert.');
+            setTimeout(() => {
+              copy.textContent = 'Kopieren';
+              copy.classList.remove('done');
+            }, 1600);
+          },
           () => toast('Kopieren nicht möglich.', 'alert', { error: true }),
         );
       },
       { class: 'btn small ghost', 'aria-label': `Deinen Benutzernamen ${mine} kopieren` },
     );
-    out.push(
-      h(
-        'section',
-        { class: 'form-card' },
-        h('label', { for: 'friend-name', class: 'form-title', text: 'Freund hinzufügen' }),
-        h('p', { class: 'small muted', text: 'Du schickst eine Anfrage. Sobald die andere Person sie annimmt, seid ihr beide Freunde.' }),
-        h('div', { class: 'field-row' }, input, sendBtn),
-        err,
-        h('p', { class: 'small muted my-name' }, 'Dein Benutzername zum Weitergeben: ', h('strong', { text: mine }), copy),
-      ),
+    const form = h(
+      'section',
+      { class: 'form-card' },
+      h('label', { for: 'friend-name', class: 'form-title', text: 'Freund hinzufügen' }),
+      h('p', { class: 'small muted', text: 'Du schickst eine Anfrage. Sobald die andere Person sie annimmt, seid ihr beide Freunde.' }),
+      h('div', { class: 'field-row' }, input, sendBtn),
+      err,
+      h('p', { class: 'small muted my-name' }, 'Dein Benutzername zum Weitergeben: ', h('strong', { text: mine }), copy),
     );
 
     const props = h('section', { class: 'group proposals', hidden: true });
@@ -948,8 +964,8 @@ export class Panel {
     showProposals(app.proposals);
     void app.marriageProposals().then((l) => props.isConnected && showProposals(l), () => {});
 
-    // incoming requests (only when there are any), then the requests I sent: always shown once loaded,
-    // directly under the form, so a fresh request is visible right where it was sent
+    // what waits for an answer first (only when there is something), then the friends; the requests I sent are always
+    // shown once loaded, directly under the form, so a fresh request is visible right where it was sent
     const incoming = h('section', { class: 'group friend-requests', hidden: true, 'aria-labelledby': 'requests-in-title' });
     const sentBody = h('div', { class: 'sent-body' });
     const outgoing = h(
@@ -958,8 +974,12 @@ export class Panel {
       h('h3', { id: 'requests-out-title', text: 'Gesendete Anfragen' }),
       sentBody,
     );
-    out.push(incoming, outgoing);
+    let listed = '';
     const showRequests = (all: FriendRequest[] | null, error?: string) => {
+      // nothing new: the cards (and the focus on them) stay
+      const key = JSON.stringify([all, error]);
+      if (all && key === listed) return;
+      listed = key;
       const inc = (all ?? app.friendRequests).filter((r) => r.incoming);
       incoming.hidden = !inc.length;
       incoming.replaceChildren(
@@ -968,8 +988,8 @@ export class Panel {
       );
       // newest first: a request just sent is at the top of the list
       const sent = (all?.filter((r) => !r.incoming) ?? []).sort((x, y) => y.created_at.localeCompare(x.created_at));
-      if (error) sentBody.replaceChildren(h('p', { class: 'error small', role: 'alert', text: error }));
-      else if (!all) sentBody.replaceChildren(h('p', { class: 'small muted loading', role: 'status', text: 'Lade Anfragen …' }));
+      if (error) sentBody.replaceChildren(this.failed(error, 'requests'));
+      else if (!all) sentBody.replaceChildren(h('p', { class: 'sr-only', role: 'status', text: 'Lade Anfragen …' }), h('div', { class: 'proposal-list', 'aria-hidden': 'true' }, blankCard('proposal')));
       else if (!sent.length) sentBody.replaceChildren(h('p', { class: 'small muted sent-empty', text: 'Keine offenen Anfragen. Wenn du jemandem eine Anfrage schickst, steht sie hier, bis sie angenommen wird.' }));
       else sentBody.replaceChildren(h('div', { class: 'proposal-list' }, ...sent.map((r) => this.requestCard(r))));
     };
@@ -990,18 +1010,76 @@ export class Panel {
       },
     );
 
-    const list = h('div', { class: 'friends' }, h('p', { class: 'muted loading', role: 'status', text: 'Lade Freunde …' }));
-    const count = h('p', { class: 'small muted friends-online', role: 'status' });
-    out.push(h('section', { class: 'group', 'aria-labelledby': 'friends-title' }, h('div', { class: 'group-head' }, h('h3', { id: 'friends-title', text: 'Deine Freunde' }), count), list));
+    // loading: about as many blank cards as there are friends (everyone known by friendship points)
+    const blanks = Math.min(6, Math.max(1, Object.keys(app.g.friendship).length));
+    const list = h('div', { class: 'friends' }, ...Array.from({ length: blanks }, () => blankCard('friend')));
+    const count = h('p', { class: 'small muted friends-online', role: 'status', text: 'Lade Freunde …' });
+    out.push(
+      incoming,
+      h('section', { class: 'group', 'aria-labelledby': 'friends-title' }, h('div', { class: 'group-head' }, h('h3', { id: 'friends-title', text: 'Deine Freunde' }), count), list),
+      form,
+      outgoing,
+    );
+    if (!trouble) out.push(this.accountBox());
     const token = ++this.req;
     const visits = this.visits;
     // the online status comes with the list (a card must not jump from "zuletzt …" to "online" right after showing)
     const presence = visits ? visits.refreshPresence() : Promise.resolve();
+    let friends: Profile[] = [];
+    // the cards follow the online status and the visit in place (no re-render of the whole view)
+    let cardStops: (() => void)[] = [];
+    let shown = '';
+    const paint = () => {
+      const key = friends.map((f) => `${JSON.stringify(f)}:${visits?.presenceText(f) ?? ''}:${visits?.at === f.user_id}:${visits?.visitOff(f) ?? ''}:${visits?.checking(f.user_id) ?? ''}`).join('|');
+      if (!friends.length || key === shown) return;
+      shown = key;
+      const active = document.activeElement;
+      const focusKey = active instanceof HTMLElement && list.contains(active) ? active.dataset.focus : undefined;
+      cardStops.forEach((stop) => stop());
+      cardStops = [];
+      list.replaceChildren(...friends.map((f) => this.friendCard(f, true, cardStops)));
+      if (focusKey) {
+        let el = list.querySelector<HTMLElement>(`[data-focus="${CSS.escape(focusKey)}"]`);
+        // "Besuchen" is off now (the friend went offline): the focus stays on the card, on its Profil button
+        if (el instanceof HTMLButtonElement && el.disabled && focusKey.startsWith('go:')) el = list.querySelector<HTMLElement>(`[data-focus="${CSS.escape(`profile:${focusKey.slice(3)}`)}"]`);
+        el?.focus();
+      }
+      if (!visits) return;
+      const online = new Set(friends.filter((f) => visits.isOnline(f.user_id)).map((f) => f.user_id));
+      const text = online.size === 0 ? 'Gerade ist niemand online' : online.size === 1 ? '1 ist online' : `${online.size} sind online`;
+      if (count.textContent !== text) count.textContent = text;
+      // someone came online since the last look
+      friends.forEach((f, i) => {
+        if (this.onlineBefore && online.has(f.user_id) && !this.onlineBefore.has(f.user_id)) play(list.children[i], 'came', 1600);
+      });
+      this.onlineBefore = visits.presenceKnown ? online : null;
+    };
+    /** Who is online comes first; the order stays while the list is open (no card moves away under the finger), new friends go on top. */
+    const showFriends = (all: Profile[]) => {
+      const place = new Map(friends.map((f, i) => [f.user_id, i]));
+      const rank = (f: Profile) => (friends.length ? (place.get(f.user_id) ?? -1) : visits?.isOnline(f.user_id) ? 0 : 1);
+      friends = [...all].sort((a, b) => rank(a) - rank(b));
+      paint();
+    };
+    const known = this.friendsCache?.user === me ? this.friendsCache.list : null;
+    if (!known) this.onlineBefore = null;
+    else if (known.length) showFriends(known);
+    const off = visits?.onChange(paint);
+    const timer = visits ? setInterval(() => void visits.refreshPresence().then(() => token === this.req && paint()), PRESENCE_REFRESH_MS) : null;
+    this.stops.push(() => {
+      off?.();
+      if (timer !== null) clearInterval(timer);
+      cardStops.forEach((stop) => stop());
+    });
     void Promise.all([app.social.friends(me), presence]).then(
-      ([friends]) => {
+      ([all]) => {
         if (token !== this.req || !list.isConnected) return;
-        if (!friends.length) {
-          list.replaceChildren(empty('Noch keine Freunde. Schick jemandem eine Anfrage über den Benutzernamen.'));
+        const before = known ? new Set(known.map((f) => f.user_id)) : null;
+        this.friendsCache = { user: me, list: all };
+        if (!all.length) {
+          friends = [];
+          count.textContent = '';
+          list.replaceChildren(empty('Noch keine Freunde. Frag jemanden nach dem Benutzernamen und schick eine Anfrage.', () => input.focus(), 'Freund hinzufügen'));
           return;
         }
         // a request of ours may have been accepted meanwhile: the first friendship counts here at the latest
@@ -1010,45 +1088,37 @@ export class Panel {
           A.unlockFriend(app.g, ev);
           app.act(ev);
         }
-        // the cards follow the online status and the visit in place (no re-render of the whole view)
-        let cardStops: (() => void)[] = [];
-        let shown = '';
-        const paint = () => {
-          if (!list.isConnected) return;
-          const key = friends.map((f) => `${f.user_id}:${visits?.presenceText(f) ?? ''}:${visits?.at === f.user_id}:${visits?.visitOff(f) ?? ''}:${visits?.checking(f.user_id) ?? ''}`).join('|');
-          if (key === shown) return;
-          shown = key;
-          const active = document.activeElement;
-          const focusKey = active instanceof HTMLElement && list.contains(active) ? active.dataset.focus : undefined;
-          cardStops.forEach((stop) => stop());
-          cardStops = [];
-          list.replaceChildren(...friends.map((f) => this.friendCard(f, true, cardStops)));
-          if (focusKey) {
-            let el = list.querySelector<HTMLElement>(`[data-focus="${CSS.escape(focusKey)}"]`);
-            // "Besuchen" is off now (the friend went offline): the focus stays on the card, on its Profil button
-            if (el instanceof HTMLButtonElement && el.disabled && focusKey.startsWith('go:')) el = list.querySelector<HTMLElement>(`[data-focus="${CSS.escape(`profile:${focusKey.slice(3)}`)}"]`);
-            el?.focus();
-          }
-          if (visits) {
-            const n = friends.filter((f) => visits.isOnline(f.user_id)).length;
-            count.textContent = n === 0 ? 'Gerade ist niemand online' : n === 1 ? '1 ist online' : `${n} sind online`;
-          }
-        };
-        paint();
-        const off = visits?.onChange(paint);
-        const timer = visits ? setInterval(() => void visits.refreshPresence().then(paint), PRESENCE_REFRESH_MS) : null;
-        this.stops.push(() => {
-          off?.();
-          if (timer !== null) clearInterval(timer);
-          cardStops.forEach((stop) => stop());
-        });
+        showFriends(all);
+        // a new friendship: its card is pinned to the board
+        friends.forEach((f, i) => before && !before.has(f.user_id) && play(list.children[i], 'pinned'));
       },
       async (e) => {
         const text = await errorMessage(e, 'Freunde konnten nicht geladen werden.');
-        if (token === this.req) list.replaceChildren(h('p', { class: 'error', text }));
+        if (token !== this.req) return;
+        // friends loaded before stay on the board
+        if (!friends.length) {
+          count.textContent = '';
+          list.replaceChildren(this.failed(text, 'friends'));
+        } else count.replaceChildren(this.failed(text, 'friends'));
       },
     );
     return out;
+  }
+
+  /** Something could not be loaded: what, and another try. */
+  private failed(text: string, key: string): HTMLElement {
+    const again = () => {
+      this.render();
+      this.focusTitle();
+    };
+    return h('div', { class: 'load-failed' }, h('p', { class: 'error', role: 'alert', text }), button('Noch einmal versuchen', again, { class: 'btn small', 'data-focus': `retry-${key}` }));
+  }
+
+  /** Shows the view again after an answer; if the button that asked is gone, the focus goes to the view's title. */
+  private rerender(): void {
+    const had = this.body.contains(document.activeElement);
+    this.render();
+    if (had && !this.body.contains(document.activeElement)) this.focusTitle();
   }
 
   /** A friend's card: its pet as it is now (asleep in the dark, sad …), online or when last seen, Besuchen and Profil. */
@@ -1103,7 +1173,7 @@ export class Panel {
     const off = visits.visitOff(f);
     const busy = !off && visits.checking(f.user_id);
     return button(busy ? 'Schaue nach …' : 'Besuchen', () => !visits.checking(f.user_id) && go(), {
-      class: cls,
+      class: busy ? `${cls} busy` : cls,
       'data-focus': `go:${f.user_id}`,
       'aria-label': busy ? `Schaue nach, ob ${f.username} zu Hause ist …` : `${f.pet_name} von ${f.username} besuchen`,
       disabled: !!off,
@@ -1144,23 +1214,24 @@ export class Panel {
     const app = this.app;
     const err = h('p', { class: 'error small', role: 'alert' });
     let busy = false;
-    const run = async (task: () => Promise<void>, done: string | null, fallback: string) => {
+    const run = async (b: HTMLButtonElement, task: () => Promise<void>, done: string, fallback: string) => {
       if (busy) return;
       busy = true;
       err.textContent = '';
       try {
-        await task();
+        await working(b, task);
         this.forgetRequest(r.user_id);
-        if (done) toast(done, 'freunde');
-        this.render();
+        toast(done, 'freunde');
+        this.rerender();
       } catch (e) {
         err.textContent = await errorMessage(e, fallback);
       } finally {
         busy = false;
       }
     };
-    const accept = () =>
+    const accept = (b: HTMLButtonElement) =>
       run(
+        b,
         async () => {
           await app.social!.acceptFriend(r.user_id);
           this.visits?.friendAdded(r.user_id);
@@ -1169,27 +1240,32 @@ export class Panel {
           app.act(ev);
         },
         `Du und ${r.username} seid jetzt Freunde!`,
-        'Annehmen fehlgeschlagen.',
+        'Annehmen fehlgeschlagen. Versuch es noch einmal.',
       );
-    const decline = () => run(() => app.social!.declineFriend(r.user_id), null, 'Ablehnen fehlgeschlagen.');
-    const cancel = () => run(() => app.social!.cancelFriendRequest(r.user_id), null, 'Zurückziehen fehlgeschlagen.');
+    const decline = (b: HTMLButtonElement) => run(b, () => app.social!.declineFriend(r.user_id), `Anfrage von ${r.username} abgelehnt.`, 'Ablehnen fehlgeschlagen. Versuch es noch einmal.');
+    const cancel = (b: HTMLButtonElement) => run(b, () => app.social!.cancelFriendRequest(r.user_id), `Anfrage an ${r.username} zurückgezogen.`, 'Zurückziehen fehlgeschlagen. Versuch es noch einmal.');
     const who = `${r.username} · ${r.pet_name}`;
     // not a friend yet: its profile can be looked at (like from the leaderboard)
-    const look = async () => {
+    const look = async (b: HTMLButtonElement) => {
       if (busy) return;
       busy = true;
       err.textContent = '';
       try {
-        const p = await app.social!.profile(r.user_id);
+        let p: Profile | null = null;
+        await working(b, async () => void (p = await app.social!.profile(r.user_id)));
         if (p) void this.showProfile(p, false);
         else err.textContent = `${r.username} hat gerade kein sichtbares Haustier.`;
       } catch (e) {
-        err.textContent = await errorMessage(e, 'Profil konnte nicht geladen werden.');
+        err.textContent = await errorMessage(e, 'Profil konnte nicht geladen werden. Versuch es noch einmal.');
       } finally {
         busy = false;
       }
     };
-    return h(
+    const act = (label: string, run: (b: HTMLButtonElement) => Promise<void>, cls: string, aria: string) => {
+      const b = button(label, () => void run(b), { class: cls, 'aria-label': aria });
+      return b;
+    };
+    const card = h(
       'article',
       { class: `postcard proposal request${r.incoming ? '' : ' sent'}` },
       h('span', { class: 'board-art' }, petSticker({ form: (PETS[r.form] ? r.form : 'egg') as FormId, hat: null, bg: null, senior: r.stage === 'senior' }, 2)),
@@ -1205,22 +1281,34 @@ export class Panel {
         ? h(
             'div',
             { class: 'proposal-actions' },
-            button('Ablehnen', () => void decline(), { class: 'btn small ghost', 'aria-label': `Anfrage von ${who} ablehnen` }),
-            button('Annehmen', () => void accept(), { class: 'btn small primary', 'aria-label': `Anfrage von ${who} annehmen` }),
+            act('Ablehnen', decline, 'btn small ghost', `Anfrage von ${who} ablehnen`),
+            act('Annehmen', accept, 'btn small primary', `Anfrage von ${who} annehmen`),
           )
         : h(
             'div',
             { class: 'proposal-actions' },
-            button('Ansehen', () => void look(), { class: 'btn small', 'aria-label': `Profil von ${r.pet_name} (${r.username}) ansehen` }),
-            button('Zurückziehen', () => void cancel(), { class: 'btn small ghost', 'aria-label': `Anfrage an ${who} zurückziehen` }),
+            act('Ansehen', look, 'btn small', `Profil von ${r.pet_name} (${r.username}) ansehen`),
+            act('Zurückziehen', cancel, 'btn small ghost', `Anfrage an ${who} zurückziehen`),
           ),
     );
+    // one that just came in or was just sent is pinned on visibly; the others hang there already
+    const fresh = r.incoming || Date.now() - Date.parse(r.created_at) < 60_000;
+    return this.pinOn(card, `request|${r.user_id}|${r.created_at}`, fresh);
+  }
+
+  /** Pins a card to the board: seen the first time only. */
+  private pinOn(card: HTMLElement, key: string, fresh = true): HTMLElement {
+    if (fresh && !this.pinned.has(key)) requestAnimationFrame(() => play(card, 'pinned'));
+    this.pinned.add(key);
+    return card;
   }
 
   private proposalCard(pr: Proposal): HTMLElement {
     const app = this.app;
     const err = h('p', { class: 'error small', role: 'alert' });
     const accept = async () => {
+      if (acceptBtn.getAttribute('aria-busy') === 'true' || declineBtn.getAttribute('aria-busy') === 'true') return;
+      err.textContent = '';
       const ok = await confirmDialog(
         `${pr.pet_name} heiraten?`,
         `${app.g.pet.name} und ${pr.pet_name} (von ${pr.username}): Beide Haustiere ziehen zusammen aus, und ihr bekommt beide ein Ei der nächsten Generation.`,
@@ -1228,22 +1316,30 @@ export class Panel {
       );
       if (!ok) return;
       try {
-        await app.acceptMarriage(pr.id);
-        toast(`${app.g.pet.name} hat geheiratet!`, 'ring');
-        this.render();
+        const name = app.g.pet.name;
+        if (!(await working(acceptBtn, () => app.acceptMarriage(pr.id)))) return;
+        toast(`${name} hat geheiratet!`, 'ring');
+        this.rerender();
+        // the wedding is on the device
+        this.visits?.showDevice();
       } catch (e) {
-        err.textContent = await errorMessage(e, 'Annehmen fehlgeschlagen.');
+        err.textContent = await errorMessage(e, 'Annehmen fehlgeschlagen. Versuch es noch einmal.');
       }
     };
     const decline = async () => {
+      if (acceptBtn.getAttribute('aria-busy') === 'true') return;
+      err.textContent = '';
       try {
-        await app.declineMarriage(pr.id);
-        this.render();
+        if (!(await working(declineBtn, () => app.declineMarriage(pr.id)))) return;
+        toast(`Antrag von ${pr.username} abgelehnt.`, 'ring');
+        this.rerender();
       } catch (e) {
-        err.textContent = await errorMessage(e, 'Ablehnen fehlgeschlagen.');
+        err.textContent = await errorMessage(e, 'Ablehnen fehlgeschlagen. Versuch es noch einmal.');
       }
     };
-    return h(
+    const declineBtn = button('Ablehnen', () => void decline(), { class: 'btn small ghost', 'aria-label': `Antrag von ${pr.username} ablehnen` });
+    const acceptBtn = button('Annehmen', () => void accept(), { class: 'btn small primary', 'aria-label': `Antrag von ${pr.username} annehmen` });
+    const card = h(
       'article',
       { class: 'postcard proposal' },
       h('span', { class: 'board-art' }, petSticker({ form: (PETS[pr.form] ? pr.form : 'egg') as FormId, hat: null, bg: null, senior: false }, 2)),
@@ -1254,11 +1350,12 @@ export class Panel {
         h('p', { class: 'small muted', text: `von ${pr.username} · ${formatTime(pr.created_at)}` }),
         err,
       ),
-      h('div', { class: 'proposal-actions' }, button('Ablehnen', () => void decline(), { class: 'btn small ghost' }), button('Annehmen', () => void accept(), { class: 'btn small primary' })),
+      h('div', { class: 'proposal-actions' }, declineBtn, acceptBtn),
     );
+    return this.pinOn(card, `proposal|${pr.id}`);
   }
 
-  private async propose(f: Profile, msg: HTMLElement): Promise<void> {
+  private async propose(f: Profile, msg: HTMLElement, b: HTMLButtonElement): Promise<void> {
     const app = this.app;
     const ok = await confirmDialog(
       'Heiratsantrag machen?',
@@ -1267,11 +1364,15 @@ export class Panel {
     );
     if (!ok) return;
     try {
-      await app.proposeMarriage(f);
+      if (!(await working(b, () => app.proposeMarriage(f)))) return;
+      // asked once is enough
+      b.textContent = 'Antrag verschickt';
+      b.disabled = true;
+      b.closest('dialog')?.querySelector('h2')?.focus();
       msg.textContent = `Antrag verschickt! ${f.username} kann ihn im Bereich „Freunde“ annehmen.`;
       msg.className = 'small visit-msg ok';
     } catch (e) {
-      msg.textContent = await errorMessage(e, 'Antrag fehlgeschlagen.');
+      msg.textContent = await errorMessage(e, 'Antrag fehlgeschlagen. Versuch es noch einmal.');
       msg.className = 'small visit-msg error';
     }
   }
@@ -1311,40 +1412,52 @@ export class Panel {
       );
     await modal<void>(
       (close) => {
+        // the title takes the focus first: else a select would have it
+        const title = h('h2', { text: f.pet_name, tabindex: -1, autofocus: true });
         const giftItems = GIFT_ITEMS.filter((i) => (app.g.inventory[i] ?? 0) > 0);
         const sel = h('select', { id: 'gift-item' }, ...giftItems.map((i) => h('option', { value: i, text: `${ITEM[i].name} (${app.g.inventory[i]})` })));
         const sticker = h('select', { id: 'gift-msg' }, ...STICKERS.map((s, i) => h('option', { value: String(i), text: s })));
         const msg = h('p', { role: 'status', class: 'small visit-msg' });
-        let sending = false;
         const send = async () => {
           const item = sel.value;
-          if (sending || !item || !(app.g.inventory[item] > 0)) return;
-          sending = true;
-          sendBtn.disabled = true;
+          if (!item || !(app.g.inventory[item] > 0)) return;
+          msg.textContent = '';
           try {
-            await app.social!.sendGift(f.user_id, item, Number(sticker.value));
+            if (!(await working(sendBtn, () => app.social!.sendGift(f.user_id, item, Number(sticker.value)), 'Packe ein …', 'Verschickt'))) return;
             app.act(A.giftSent(app.g, item, f.username));
+            const picture = goods(item, 3);
+            if (picture) void toss(picture, sendBtn, mini.el, { size: 48, lift: 40 });
             msg.textContent = `${ITEM[item].name} ist unterwegs zu ${f.pet_name}!`;
             msg.className = 'small visit-msg ok';
-            sel.querySelector(`option[value="${item}"]`)!.textContent = `${ITEM[item].name} (${app.g.inventory[item] ?? 0})`;
+            const option = sel.querySelector(`option[value="${item}"]`)!;
+            const left = app.g.inventory[item] ?? 0;
+            if (left > 0) option.textContent = `${ITEM[item].name} (${left})`;
+            else option.remove();
+            // the last one is given away
+            if (!sel.options.length) {
+              sel.append(h('option', { value: '', text: 'Nichts mehr da' }));
+              sel.disabled = sendBtn.disabled = true;
+              title.focus();
+            }
           } catch (e) {
-            msg.textContent = await errorMessage(e, 'Senden fehlgeschlagen.');
+            msg.textContent = await errorMessage(e, 'Das Geschenk ging nicht raus. Versuch es noch einmal.');
             msg.className = 'small visit-msg error';
-          } finally {
-            sending = false;
-            sendBtn.disabled = false;
           }
         };
         const sendBtn = button('Schicken', () => void send(), { class: 'btn primary' });
+        const removeBtn = button('Freund entfernen', () => void remove(), { class: 'btn quiet danger' });
         const remove = async () => {
-          if (!(await confirmDialog('Freund entfernen?', `${f.username} als Freund entfernen? Ihr seid dann beide keine Freunde mehr.`, 'Entfernen', true))) return;
+          if (removeBtn.getAttribute('aria-busy') === 'true' || !(await confirmDialog('Freund entfernen?', `${f.username} als Freund entfernen? Ihr seid dann beide keine Freunde mehr.`, 'Entfernen', true))) return;
           try {
-            await app.social!.removeFriend(f.user_id);
+            if (!(await working(removeBtn, () => app.social!.removeFriend(f.user_id)))) return;
             this.visits?.friendRemoved(f.user_id);
+            if (this.friendsCache) this.friendsCache = { ...this.friendsCache, list: this.friendsCache.list.filter((x) => x.user_id !== f.user_id) };
             close();
-            this.render();
+            toast(`Du und ${f.username} seid keine Freunde mehr.`, 'freunde');
+            this.rerender();
           } catch (e) {
-            msg.textContent = await errorMessage(e, 'Entfernen fehlgeschlagen.');
+            msg.textContent = await errorMessage(e, 'Entfernen fehlgeschlagen. Versuch es noch einmal.');
+            msg.className = 'small visit-msg error';
           }
         };
         let asking = false;
@@ -1358,9 +1471,10 @@ export class Panel {
         const addFriend = async () => {
           if (asking) return;
           asking = true;
+          msg.textContent = '';
           try {
             if (theyAsked) {
-              await app.social!.acceptFriend(f.user_id);
+              await working(addBtn, () => app.social!.acceptFriend(f.user_id));
               this.forgetRequest(f.user_id);
               this.visits?.friendAdded(f.user_id);
               const ev: GameEvent[] = [];
@@ -1369,7 +1483,8 @@ export class Panel {
               msg.textContent = `Du und ${f.username} seid jetzt Freunde!`;
               setAdd('Ihr seid Freunde', `Ihr seid Freunde, du und ${f.username}`, true);
             } else {
-              const result = await app.social!.addFriend(f.username);
+              let result: AddFriendResult = 'requested';
+              await working(addBtn, async () => void (result = await app.social!.addFriend(f.username)), 'Sende …');
               msg.textContent = this.friendResult(result, f.username);
               if (result === 'requested' || result === 'pending') {
                 this.requestsCache = null;
@@ -1385,13 +1500,13 @@ export class Panel {
             void app.social!.friendRequests().then((all) => app.setFriendRequests(all, false), () => {});
             if (this.view === 'freunde') this.render();
           } catch (e) {
-            msg.textContent = await errorMessage(e, theyAsked ? 'Annehmen fehlgeschlagen.' : 'Anfrage fehlgeschlagen.');
+            msg.textContent = await errorMessage(e, theyAsked ? 'Annehmen fehlgeschlagen. Versuch es noch einmal.' : 'Die Anfrage kam nicht durch. Versuch es noch einmal.');
             msg.className = 'small visit-msg error';
           } finally {
             asking = false;
           }
         };
-        const addBtn = button('Freundschaftsanfrage', () => void addFriend(), { 'aria-label': `Freundschaftsanfrage an ${f.username} senden` });
+        const addBtn = button('Freundschaftsanfrage', () => void addFriend(), { class: 'btn primary', 'aria-label': `Freundschaftsanfrage an ${f.username} senden` });
         void pending.then((r) => {
           if (!r || asking || addBtn.disabled) return;
           if (r.incoming) {
@@ -1402,20 +1517,17 @@ export class Panel {
         const own = f.user_id === app.online.userId;
         const alive = f.stage !== 'gone' && f.stage !== 'egg';
         const marryWhy = own ? null : app.marriageCheck(f);
+        const marryBtn = button('Heiratsantrag', () => void this.propose(f, msg, marryBtn), { class: 'btn', disabled: !!marryWhy, 'aria-describedby': marryWhy ? 'marry-why' : undefined });
         const marry = own
           ? null
           : h(
               'div',
               { class: 'marry' },
-              button('Heiratsantrag', () => void this.propose(f, msg), {
-                class: 'btn',
-                disabled: !!marryWhy,
-                'aria-describedby': marryWhy ? 'marry-why' : undefined,
-              }),
+              marryBtn,
               marryWhy ? h('p', { class: 'small muted', id: 'marry-why', text: marryWhy }) : null,
             );
         return [
-          h('h2', { text: f.pet_name }),
+          title,
           h('p', { class: 'muted visit-sub', text: `von ${f.username} · ${FORMS[f.form]?.name ?? '?'} · ${STAGE_NAME[f.stage]} · Generation ${f.generation}` }),
           h(
             'div',
@@ -1456,14 +1568,15 @@ export class Panel {
               ? h('p', { class: 'small muted', text: 'Kauf im Laden Essen, um es zu verschenken (höchstens 5 Geschenke am Tag).' })
               : null,
           marry,
-          msg,
-          visits && !own && visits.at !== f.user_id ? this.visitOffNote(f, visits, 'profile-visit-off') : null,
+          !own && isFriend ? h('p', { class: 'visit-more' }, removeBtn) : null,
           h(
             'div',
             { class: 'toolbar' },
-            !own && isFriend ? button('Freund entfernen', () => void remove(), { class: 'btn danger ghost' }) : null,
+            // answers and reasons stand with the buttons: these are always in sight
+            msg,
+            visits && !own && visits.at !== f.user_id ? this.visitOffNote(f, visits, 'profile-visit-off') : null,
+            button('Schließen', () => close(), { class: own ? 'btn primary' : 'btn' }),
             !own && !isFriend ? addBtn : null,
-            button('Schließen', () => close(), { class: visits && !own ? 'btn' : 'btn primary' }),
             // from the profile over to the friend's room (the profile itself is no visit)
             visits && !own
               ? visits.at === f.user_id
@@ -1484,7 +1597,7 @@ export class Panel {
     // profiles need a confirmed account: only then the rows are buttons
     const canVisit = status === 'active';
     const out: Node[] = [];
-    if (status === 'unconfigured') return [...out, this.accountBox()];
+    if (status === 'unconfigured') return [...out, h('div', { class: 'board-login' }, this.accountBox())];
     if (status === 'signedOut') {
       // the account may still be checked right after the start: a found session re-renders this view (onChange)
       const slot = h('div', { class: 'board-login' }, h('p', { class: 'muted loading', role: 'status', text: 'Lade …' }));
@@ -1519,58 +1632,86 @@ export class Panel {
       this.render();
     });
     out.push(seg);
-    const table = h('div', { class: 'board-wrap' }, h('p', { class: 'muted loading', text: 'Lade …' }));
+    const cacheKey = `${app.online.userId ?? ''}|${this.board}`;
+    const table = h('div', { class: 'board-wrap' }, h('p', { class: 'sr-only', role: 'status', text: 'Lade Bestenliste …' }), blankBoard());
     out.push(table);
     if (!canVisit) {
       out.push(h('p', { class: 'small muted board-note', text: 'Mit einem bestätigten Konto erscheint auch dein Haustier hier, und du kannst dir die Profile der anderen ansehen.' }), this.accountBox());
     }
-    void (async () => {
-      if (!app.social || !(canVisit || (await readSession()))) {
-        table.replaceChildren(h('p', { class: 'error', text: 'Bestenliste gerade nicht erreichbar.' }));
+    const board = this.board;
+    const token = this.req;
+    const showBoard = (rows: Profile[]) => {
+      if (!rows.length) {
+        table.replaceChildren(empty('Noch niemand hier – sei die oder der Erste!'));
         return;
       }
-      try {
-        const rows = await app.social.leaderboard(this.board);
-        if (!rows.length) {
-          table.replaceChildren(empty('Noch niemand hier – sei die oder der Erste!'));
-          return;
+      const value = (r: Profile) =>
+        this.board === 'age_min'
+          ? petAge(r.age_min)
+          : this.board === 'generation'
+            ? `Gen. ${r.generation}`
+            : this.board === 'lexicon'
+              ? `${r.lexicon}/${FORM_IDS.length}`
+              : r.coins.toLocaleString('de-DE');
+      const ol = h('ol', { class: 'board' });
+      rows.forEach((r, i) => {
+        const me = r.user_id === app.online.userId;
+        const li = h(
+          'li',
+          { class: `${i < 3 ? `top top${i + 1}` : ''}${me ? ' me' : ''}` },
+          h('span', { class: 'rank', 'aria-label': `Platz ${i + 1}`, text: String(i + 1) }),
+          h('span', { class: 'board-art' }, petSticker({ form: (PETS[r.form] ? r.form : 'egg') as FormId, hat: r.hat, bg: null, senior: false }, 2)),
+          h('span', { class: 'who' }, h('strong', { text: r.pet_name }), h('span', { class: 'small muted', text: r.username }), me ? h('span', { class: 'me-chip', text: 'Du' }) : null),
+          h('span', { class: 'val', text: value(r) }),
+        );
+        if (me) li.setAttribute('aria-current', 'true');
+        if (canVisit && !me) {
+          li.tabIndex = 0;
+          li.setAttribute('role', 'button');
+          li.setAttribute('aria-label', `Platz ${i + 1}: ${r.pet_name} von ${r.username}, ${value(r)} – Profil ansehen`);
+          li.title = 'Profil ansehen';
+          const go = () => void this.showProfile(r, false);
+          li.addEventListener('click', go);
+          li.addEventListener('keydown', (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), go()));
         }
-        const value = (r: Profile) =>
-          this.board === 'age_min'
-            ? petAge(r.age_min)
-            : this.board === 'generation'
-              ? `Gen. ${r.generation}`
-              : this.board === 'lexicon'
-                ? `${r.lexicon}/${FORM_IDS.length}`
-                : r.coins.toLocaleString('de-DE');
-        const ol = h('ol', { class: 'board' });
-        rows.forEach((r, i) => {
-          const me = r.user_id === app.online.userId;
-          const li = h(
-            'li',
-            { class: `${i < 3 ? `top top${i + 1}` : ''}${me ? ' me' : ''}` },
-            h('span', { class: 'rank', 'aria-label': `Platz ${i + 1}`, text: String(i + 1) }),
-            h('span', { class: 'board-art' }, petSticker({ form: (PETS[r.form] ? r.form : 'egg') as FormId, hat: r.hat, bg: null, senior: false }, 2)),
-            h('span', { class: 'who' }, h('strong', { text: r.pet_name }), h('span', { class: 'small muted', text: r.username }), me ? h('span', { class: 'me-chip', text: 'Du' }) : null),
-            h('span', { class: 'val', text: value(r) }),
-          );
-          if (canVisit && !me) {
-            li.tabIndex = 0;
-            li.setAttribute('role', 'button');
-            li.setAttribute('aria-label', `Platz ${i + 1}: ${r.pet_name} von ${r.username}, ${value(r)} – Profil ansehen`);
-            li.title = 'Profil ansehen';
-            const go = () => void this.showProfile(r, false);
-            li.addEventListener('click', go);
-            li.addEventListener('keydown', (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), go()));
-          }
-          ol.append(li);
-        });
-        table.replaceChildren(ol);
+        ol.append(li);
+      });
+      table.replaceChildren(ol);
+      if (canVisit && !rows.some((r) => r.user_id === app.online.userId)) table.append(this.ownRow(board, rows.length));
+    };
+    const cached = this.boardCache.get(cacheKey);
+    if (cached) showBoard(cached);
+    void (async () => {
+      try {
+        if (!app.social || !(canVisit || (await readSession()))) throw new Error('no session');
+        const rows = await app.social.leaderboard(board);
+        this.boardCache.set(cacheKey, rows);
+        if (token !== this.req || JSON.stringify(rows) === JSON.stringify(cached)) return;
+        const focused = table.contains(document.activeElement);
+        showBoard(rows);
+        if (focused) this.focusTitle();
       } catch (e) {
-        table.replaceChildren(h('p', { class: 'error', text: await errorMessage(e, 'Bestenliste konnte nicht geladen werden.') }));
+        const text = await errorMessage(e, 'Die Bestenliste ist gerade nicht erreichbar.');
+        // the list loaded before stays
+        if (token === this.req && !cached) table.replaceChildren(this.failed(text, 'board'));
       }
     })();
     return out;
+  }
+
+  /** Not among the best: the own pet under the list, with its number. */
+  private ownRow(board: Board, rows: number): HTMLElement {
+    const g = this.app.g;
+    const p = g.pet;
+    const value = board === 'age_min' ? petAge(p.ageMin) : board === 'generation' ? `Gen. ${p.generation}` : board === 'lexicon' ? `${g.lexicon.length}/${FORM_IDS.length}` : g.coins.toLocaleString('de-DE');
+    const why = !g.settings.listed ? 'verborgen (Optionen)' : rows < BOARD_ROWS ? 'erscheint hier bald' : `noch nicht unter den ersten ${BOARD_ROWS}`;
+    return h(
+      'div',
+      { class: 'board-own' },
+      h('span', { class: 'board-art' }, petSticker({ form: p.form, hat: g.hat, bg: null, senior: false }, 2)),
+      h('span', { class: 'who' }, h('strong', { text: p.name }), h('span', { class: 'me-chip', text: 'Du' }), h('span', { class: 'small muted', text: why })),
+      h('span', { class: 'val', text: value }),
+    );
   }
 
   private optionen(): Node[] {
@@ -1795,6 +1936,39 @@ function count(n: number, max: number, word: string): HTMLElement {
 
 function empty(text: string, action?: () => void, actionLabel?: string): HTMLElement {
   return h('div', { class: 'empty' }, h('p', { text }), action && actionLabel ? button(actionLabel, action, { class: 'btn' }) : null);
+}
+
+/** The best this many are on a board (Social.leaderboard). */
+const BOARD_ROWS = 25;
+
+/** A card whose content is still on its way: screen, lines and button as empty places. */
+function blankCard(kind: 'friend' | 'proposal'): HTMLElement {
+  const line = (w: number) => h('span', { class: 'blank-line', style: `width:${w}%` });
+  return h(
+    'article',
+    { class: `postcard ${kind} blank`, 'aria-hidden': 'true' },
+    kind === 'friend' ? h('div', { class: 'mini-screen' }) : h('span', { class: 'board-art' }),
+    h('div', { class: `${kind}-body` }, line(55), line(85), line(40)),
+    h('div', { class: `${kind}-actions` }, h('span', { class: 'blank-btn' })),
+  );
+}
+
+/** The empty score sheet: places without names. */
+function blankBoard(): HTMLElement {
+  return h(
+    'ol',
+    { class: 'board blank', 'aria-hidden': 'true' },
+    ...Array.from({ length: 10 }, (_, i) =>
+      h(
+        'li',
+        { class: i < 3 ? `top top${i + 1}` : '' },
+        h('span', { class: 'rank', text: String(i + 1) }),
+        h('span', { class: 'blank-pet' }),
+        h('span', { class: 'who' }, h('span', { class: 'blank-line', style: `width:${62 - ((i * 17) % 30)}%` })),
+        h('span', { class: 'blank-line val' }),
+      ),
+    ),
+  );
 }
 
 function friendChip(g: Game, username: string): HTMLElement {

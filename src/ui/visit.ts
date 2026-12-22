@@ -57,6 +57,7 @@ import { button, h, modal, toast } from './dom.ts';
 import type { IconName } from './icons.ts';
 import type { LineState } from './msgline.ts';
 import { sfx } from './sound.ts';
+import { petSticker } from './stickers.ts';
 
 const OUT_MS = 1500;
 const TRIP_MS = 1800;
@@ -284,6 +285,7 @@ abstract class Scene implements DeviceOverlay {
     if (a) {
       this.send({ k: 'answer', duel: a.duel, yes: true });
       this.startCount(a.game, a.duel, a.seed, now + YES_MS);
+      this.news('Revanche! Gleich geht’s los.', 'play');
       return;
     }
     if (!this.peerHere) {
@@ -328,7 +330,9 @@ abstract class Scene implements DeviceOverlay {
         this.asked = { duel: m.duel, t0, close };
         return [
           h('h2', { text: `${peer.name} fordert dich heraus` }),
+          h('div', { class: 'versus', 'aria-hidden': 'true' }, petSticker({ ...this.myLook, bg: null }, 3), h('span', { class: 'versus-vs', text: 'gegen' }), petSticker({ ...peer.look, bg: null }, 3)),
           h('p', { text: this.inviteText(m.game) }),
+          h('div', { class: 'invite-time' }, h('p', { class: 'small muted', text: `Die Einladung gilt ${EXPIRE_MS / 1000} Sekunden.` }), h('span', { class: 'invite-bar', 'aria-hidden': 'true', style: `animation-duration:${EXPIRE_MS}ms` })),
           h('div', { class: 'toolbar' }, button('Später', () => close(false), { class: 'btn' }), button('Annehmen', () => close(true), { class: 'btn primary' })),
         ];
       },
@@ -394,7 +398,7 @@ abstract class Scene implements DeviceOverlay {
         else if (p.k === 'end' && p.id === m.prev && !this.againIn) {
           this.againIn = { duel: m.duel, game: m.game, seed: m.seed };
           sfx.call();
-          this.news(`${peer} will eine Revanche!`, 'play');
+          this.news(`${peer} will eine Revanche! A: ja · B: nein`, 'play');
         } else if (p.k === 'ask' && p.again && p.prev === m.prev) {
           // both want one: the smaller duel id is the one both play
           const pick = m.duel < p.duel ? { game: m.game, duel: m.duel, seed: m.seed } : { game: p.game, duel: p.duel, seed: p.seed };
@@ -555,7 +559,10 @@ abstract class Scene implements DeviceOverlay {
         this.app.device.line.dropSays();
         if (k === 'a') this.revanche(p);
         else {
-          if (this.againIn) this.send({ k: 'answer', duel: this.againIn.duel, yes: false });
+          if (this.againIn) {
+            this.send({ k: 'answer', duel: this.againIn.duel, yes: false });
+            this.news(`Keine Revanche – ${this.peer?.name ?? ''} bekommt Bescheid.`, 'play');
+          }
           this.againIn = null;
           this.set({ k: 'idle', t0: now });
         }
@@ -1026,13 +1033,18 @@ class GuestScene extends Scene {
     const social = this.app.social;
     if (this.sending || !social || !(this.app.g.inventory[item] > 0)) return;
     this.sending = true;
+    // a slow answer: the menu stays, the line says that something happens
+    const slow = setTimeout(() => this.say(`Packe ${accusative(item)} ein …`, 'gift'), 400);
     try {
       // "Hallo!" as the note (the gift dialog of the profile offers the other ones)
       await social.sendGift(f.id, item, 0);
     } catch (e) {
       this.sending = false;
-      this.say(await errorMessage(e, 'Senden fehlgeschlagen.'), 'alert');
+      sfx.bad();
+      this.app.device.line.post(await errorMessage(e, 'Senden fehlgeschlagen.'), 'error');
       return;
+    } finally {
+      clearTimeout(slow);
     }
     this.sending = false;
     if (this.friend !== f || this.app.device.overlaid !== this) return;
@@ -1513,7 +1525,8 @@ export class Visits {
   /** The note on the daily duel limit was shown (once per session). */
   private noted = false;
   private tallies = new Map<string, DuelTally>();
-  private loading = false;
+  /** The question for the friends' online status that is under way. */
+  private asking: Promise<void> | null = null;
   /**
    * The own friends: ids (also friends whose pet is hidden) and their usernames where known. Only they get into the
    * own room, and only under their own name (a peer's presence key and name are chosen by its client).
@@ -1777,10 +1790,20 @@ export class Visits {
   // ---------- friends list ----------
 
   /** Asks again who of the friends is online (Freunde page: when it opens and every 30 s). */
-  async refreshPresence(): Promise<void> {
+  refreshPresence(): Promise<void> {
+    // the page opens on "Freunde": the list asks before this controller has heard of the account
+    if (!this.account && this.app.online.status === 'active') this.sync();
+    return (this.asking ??= this.askPresence().finally(() => (this.asking = null)));
+  }
+
+  /** The friends' online status is known (it was asked for at least once). */
+  get presenceKnown(): boolean {
+    return this.seenAt > 0;
+  }
+
+  private async askPresence(): Promise<void> {
     const social = this.app.social;
-    if (!this.account || !social || this.loading || navigator.onLine === false) return;
-    this.loading = true;
+    if (!this.account || !social || navigator.onLine === false) return;
     const account = this.account;
     try {
       const m = await social.friendPresence();
@@ -1790,8 +1813,6 @@ export class Visits {
       this.emit();
     } catch {
       /* backend without the live migration, or offline: no online status */
-    } finally {
-      this.loading = false;
     }
   }
 
@@ -1894,7 +1915,7 @@ export class Visits {
     this.endProbe(null);
     const room = this.openRoom(f.user_id);
     if (!room) {
-      toast('Gerade keine Verbindung – versuch es gleich noch einmal.', 'alert');
+      toast('Gerade keine Verbindung – versuch es gleich noch einmal.', 'alert', { error: true });
       return;
     }
     this.probe = { room, friend: f, timer: setTimeout(() => this.endProbe('error'), PROBE_MS) };
@@ -1940,7 +1961,7 @@ export class Visits {
     if (result === 'away') {
       this.away.set(id, Date.now());
       toast(this.isOnline(id) ? `${f.pet_name} ist gerade unterwegs.` : `${f.username} ist gerade nicht zu Hause.`, 'freunde');
-    } else if (result === 'error') toast(`Ob ${f.username} zu Hause ist, ließ sich gerade nicht prüfen – versuch es gleich noch einmal.`, 'alert');
+    } else if (result === 'error') toast(`Ob ${f.username} zu Hause ist, ließ sich gerade nicht prüfen – versuch es gleich noch einmal.`, 'alert', { error: true });
     this.emit();
   }
 

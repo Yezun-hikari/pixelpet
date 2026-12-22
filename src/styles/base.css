@@ -162,14 +162,14 @@ canvas.pix {
   .btn:hover {
     background: var(--quiet-hover);
   }
-  .btn.primary:hover {
+  .btn.primary:not(:disabled, [aria-disabled='true']):hover {
     background: color-mix(in srgb, var(--btn) 86%, var(--btn-fg));
   }
   .btn.quiet:hover,
   .btn.danger:hover {
     background: var(--quiet);
   }
-  .btn.danger.solid:hover {
+  .btn.danger.solid:not(:disabled, [aria-disabled='true']):hover {
     background: color-mix(in srgb, var(--red) 86%, #000);
   }
 }

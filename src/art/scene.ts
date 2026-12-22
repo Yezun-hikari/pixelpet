@@ -374,7 +374,8 @@ export function drawRoom(lcd: Lcd, g: Game, st: SceneState, anim: Anim | null, n
     drawFx(lcd, st, now, dt);
     return { dark: false };
   }
-  if (p.stage === 'egg') {
+  // (a wedding is seen first: the new egg is there already)
+  if (p.stage === 'egg' && a?.kind !== 'marry') {
     drawEgg(lcd, look, p.stageMin, now);
     return { dark: false };
   }
