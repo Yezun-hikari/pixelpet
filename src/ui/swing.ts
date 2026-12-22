@@ -73,6 +73,13 @@ export class Swing {
   }
 
   private readonly step = (now: number): void => {
+    // while day and night meet at the edge of the lamp's circle the device waits: half of it is a picture there
+    if (document.documentElement.dataset.change === 'lamp') {
+      this.shakeAt += now - this.last;
+      this.last = now;
+      this.raf = requestAnimationFrame(this.step);
+      return;
+    }
     let dt = Math.min(0.05, Math.max(0, (now - this.last) / 1000));
     this.last = now;
     if (this.held !== null) {

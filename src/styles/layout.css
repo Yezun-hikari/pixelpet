@@ -133,6 +133,15 @@
   white-space: nowrap;
 }
 
+/* The swinging device reaches past the edge: cut off at the page, it must not make the page wider (a phone would lay out
+   the pictures of a view transition for the wider page: the desk jumps). */
+:root {
+  overflow: hidden;
+}
+body {
+  overflow: clip;
+}
+
 /* ---------- device view ---------- */
 main {
   min-width: 0;
