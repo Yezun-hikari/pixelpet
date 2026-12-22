@@ -404,8 +404,11 @@ export class App {
     }
     this.known = new Set(g.lexicon);
     if (coins) {
-      sfx.coin();
-      moment('coins', { amount: coins });
+      const pay = () => {
+        sfx.coin();
+        moment('coins', { amount: coins });
+      };
+      if (device.told(pay)) pay();
       toast(`+${coins} Münzen (${[...new Set(coinWhy)].join(', ')})`);
     }
   }

@@ -107,7 +107,7 @@ onMoment((m, i) => {
 
 function renderHeader(): void {
   const g = app.g;
-  if (g.coins !== coinsGoal) {
+  if (g.coins !== coinsGoal && app.device.told(renderHeader)) {
     countTo(g.coins, g.coins > coinsGoal && Date.now() - coinsFlying < 200 ? COIN_FLIGHT : 0);
     coinsGoal = g.coins;
     coins.title = `${g.coins} Münzen`;

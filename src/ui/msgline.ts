@@ -59,8 +59,8 @@ export class MessageLine {
     this.live = h('div', { class: 'msg-live', role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' }, this.ico, h('span', { class: 'msg-body' }, this.text, this.hint));
     this.actionBox = h('div', { class: 'msg-action' });
     this.el = h('div', { class: 'msgline', id: 'msgline' }, this.live, this.meters.el, this.actionBox);
-    // a new width (rotation, layout change) can change whether the text fits on one line
-    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => this.fit()).observe(this.el);
+    // a new width (rotation, gauges or button coming and going) can change whether the text fits on one line
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => this.fit()).observe(this.live);
   }
 
   /** What the device would say when nothing else happens (needs, hints). */

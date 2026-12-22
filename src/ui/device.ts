@@ -345,8 +345,22 @@ export class Device {
   }
 
   private get secret(): boolean {
+    return this.untilReveal > 0;
+  }
+  private get untilReveal(): number {
     const a = this.anim;
-    return a !== null && clock() - a.start < (REVEAL[a.kind] ?? 0);
+    return a ? (REVEAL[a.kind] ?? 0) - (clock() - a.start) : 0;
+  }
+
+  /**
+   * Whatever would tell the end of a big scene (its coins, a number at "Mehr") waits for it. True if nothing has to wait;
+   * else `run` is called when the scene has shown who it is (which starts later if a game has to end first).
+   */
+  told(run: () => void): boolean {
+    const ms = this.untilReveal;
+    if (ms <= 0) return true;
+    setTimeout(() => this.told(run) && run(), ms);
+    return false;
   }
 
   /** A game, a duel or a big scene is on the LCD: nothing else should ask for attention now. */

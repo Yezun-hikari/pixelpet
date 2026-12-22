@@ -345,6 +345,7 @@ export class Panel {
     if (this.seenOwner === null || this.app.sync.switchingAccount) return;
     const { lexikon, erfolge } = unseen(this.seenOwner, this.app.g);
     if (lexikon.length === this.news.lexikon && erfolge.length === this.news.erfolge) return;
+    if (!this.app.device.told(() => this.countNews())) return;
     this.news = { lexikon: lexikon.length, erfolge: erfolge.length };
     this.tabBadge('lexikon', lexikon.length, newsText(lexikon.length, 0));
     this.tabBadge('erfolge', erfolge.length, newsText(0, erfolge.length));
