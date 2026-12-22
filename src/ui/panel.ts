@@ -402,8 +402,6 @@ export class Panel {
       this.poor = this.bought = null;
       this.fresh.clear();
       this.unstuck.clear();
-      // what is still flying belongs to the shop that is being left
-      for (const el of document.querySelectorAll('.tossed:has(.flying)')) for (const a of el.getAnimations()) a.cancel();
     }
     const tabbed = this.tabs.has(view as Tab);
     for (const [id, b] of this.tabs) {
