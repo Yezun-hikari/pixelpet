@@ -859,6 +859,7 @@ class GuestScene extends Scene {
     this.say(f && !f.mood.asleep ? `Tschüss, ${f.petName}!` : 'Auf nach Hause.');
     this.ctl.leaveVisit();
     this.set({ k: 'out', t0: Date.now(), from: this.here, x0: LEFT_X });
+    this.ctl.emit();
   }
 
   /** The friend whose room the own pet is in (arrived or arriving; not on the way home). */
@@ -980,8 +981,8 @@ class GuestScene extends Scene {
         if (at >= TRIP_MS) {
           if (p.to) {
             this.here = p.to;
-            this.ctl.emit();
             this.set({ k: 'in', t0: now });
+            this.ctl.emit();
           } else {
             this.here = null;
             const x1 = Math.max(14, Math.min(50, this.app.device.petX));
@@ -1670,7 +1671,7 @@ export class Visits {
 
   /** The own pet is in the room of `id` (not on its way there). */
   isIn(id: string): boolean {
-    return this.at === id && this.guestScene.inRoom(id);
+    return this.guestScene.staying === id;
   }
 
   showDevice(): void {
