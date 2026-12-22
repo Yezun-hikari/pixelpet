@@ -9,6 +9,7 @@ import { POOP, type FrameName } from '../art/sprites.ts';
 import { h } from './dom.ts';
 import { icon } from './icons.ts';
 import { calm } from './motion.ts';
+import { sfx } from './sound.ts';
 
 const SYMBOLS = [
   { id: 'feed', name: 'Füttern' },
@@ -109,6 +110,7 @@ export function keyDemo(look: Look): HTMLElement {
   const key = (k: 'a' | 'b' | 'c', does: string) => {
     const b = h('button', { type: 'button', class: 'demo-key', 'aria-label': `Taste ${k.toUpperCase()} ausprobieren: ${does}`, title: 'Ausprobieren', 'data-focus': `demo-${k}` }, h('span', { class: 'howto-key', text: k.toUpperCase() }), h('span', { text: does }));
     b.addEventListener('click', () => {
+      sfx.key();
       clearTimeout(timer);
       timer = 0;
       const text = press(k);

@@ -59,7 +59,7 @@ import { keyDemo } from './keydemo.ts';
 import { calm, play, toss } from './motion.ts';
 import { see, seeAll, unseen, type SeenKind } from './seen.ts';
 import { getShell, onShell, setShell, SHELLS } from './shell.ts';
-import { setSound } from './sound.ts';
+import { setSound, sfx } from './sound.ts';
 import { emptyMotif, goods, patch, petShape, petSticker, poster, type EmptyMotif } from './stickers.ts';
 import { getTime, getTimeChoice, onTime, setTime, type TimeChoice } from './time.ts';
 import { lookOf, moodOf, type Visits } from './visit.ts';
@@ -374,6 +374,7 @@ export class Panel {
           this.unstuck.delete((target as HTMLElement).dataset.new!);
           (target as HTMLElement).style.setProperty('--turn', String(n++));
           play(target, 'stick', 900 + n * 120);
+          if (n === 1) sfx.stick();
         }
       },
       { threshold: 0.6 },
@@ -421,6 +422,7 @@ export class Panel {
    */
   private lift(to: View): (() => void) | null {
     this.ghost?.remove();
+    sfx.page();
     if (calm() || document.hidden) return null;
     const wide = document.documentElement.dataset.layout === 'wide';
     const from = this.view;
@@ -825,6 +827,7 @@ export class Panel {
     this.render();
     const el = this.itemEl(item.id);
     if (el) play(el.querySelector('.buy')!, 'no', 400);
+    sfx.poor();
     const text = `${item.name}: Dir ${missingText(missing)}.`;
     this.app.device.line.post(text, 'event', 'coin', { group: 'poor', merge: () => text });
   }
@@ -877,6 +880,7 @@ export class Panel {
     const keep = this.body.contains(document.activeElement);
     this.app.act(ev);
     if (!ok) return;
+    sfx.buy();
     this.celebrate(item);
     // bought for good: its button is gone, the focus stays with the thing
     if (keep && !this.body.contains(document.activeElement)) (this.itemEl(id)?.querySelector<HTMLElement>(`[data-focus="use-${id}"]`) ?? this.itemEl(id))?.focus({ preventScroll: true });
@@ -945,6 +949,7 @@ export class Panel {
     this.app.act([]);
     this.headMini.refresh();
     if (before !== id) {
+      sfx.toggle();
       // the hook (or poster) that was touched moves, and so does the pet's picture
       const touched = this.body.querySelector(`[data-focus="${kind}-${CSS.escape(id ?? before ?? 'none')}"] .peg-art`);
       if (touched) play(touched, 'swing', 900);
@@ -1910,6 +1915,7 @@ export class Panel {
       // the wall is painted over (nav.css), the class has to be there before the colour changes
       play(document.documentElement, 'repaint', 600);
       setShell(id);
+      sfx.toggle();
       const b = swatches.querySelector<HTMLElement>(`[data-shell="${id}"]`)!;
       b.focus({ preventScroll: true });
       play(b.firstElementChild!, 'swing', 900);
@@ -1937,6 +1943,7 @@ export class Panel {
     ];
     const windows = h('div', { class: 'windows', role: 'radiogroup', 'aria-label': 'Zimmer' });
     const pickTime = (c: TimeChoice) => {
+      if (c !== getTimeChoice()) sfx.lamp();
       setTime(c);
       windows.querySelector<HTMLElement>(`[data-choice="${c}"]`)!.focus({ preventScroll: true });
     };
@@ -1966,6 +1973,7 @@ export class Panel {
           box.checked = !v;
           state.textContent = box.checked ? 'An' : 'Aus';
         }
+        if (!error) sfx.toggle();
         said.textContent = error ? answer.error : answer;
         said.className = `small check-said ${error ? 'error' : 'ok'}`;
         play(said, 'said', 300);
