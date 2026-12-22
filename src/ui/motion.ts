@@ -68,7 +68,7 @@ export async function toss(thing: Element, from: Element, to: Element, opts: { s
   const y0 = a.top + a.height / 2 - size / 2;
   const x1 = b.left + b.width / 2 - size / 2;
   const y1 = b.top + b.height / 2 - size / 2;
-  const at = (k: number, s: number) => `translate(${x0 + (x1 - x0) * k}px, ${y0 + (y1 - y0) * k - lift * 4 * k * (1 - k)}px) scale(${s}) rotate(${k * 40 - 10}deg)`;
+  const at = (k: number, s: number) => `translate(${x0 + (x1 - x0) * k}px, ${y0 + (y1 - y0) * k - lift * 4 * k * (1 - k)}px) scale(${s}) rotate(${k * 30}deg)`;
   const steps = 8;
   const frames = Array.from({ length: steps + 1 }, (_, i) => ({ transform: at(i / steps, 1 - 0.45 * (i / steps) ** 2) }));
   try {
