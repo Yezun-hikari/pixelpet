@@ -1314,7 +1314,7 @@ export class Panel {
       const old = cards;
       cards = new Map(
         friends.map((f) => {
-          const key = `${JSON.stringify(f)}:${visits?.presenceText(f) ?? ''}:${visits?.at === f.user_id}:${visits?.visitOff(f) ?? ''}:${visits?.checking(f.user_id) ?? ''}`;
+          const key = `${JSON.stringify(f)}:${visits?.presenceText(f) ?? ''}:${visits?.isIn(f.user_id)}:${visits?.visitOff(f) ?? ''}:${visits?.checking(f.user_id) ?? ''}`;
           const was = old.get(f.user_id);
           if (was?.key === key) return [f.user_id, was];
           const stops: (() => void)[] = [];
@@ -1438,7 +1438,7 @@ export class Panel {
       );
     }
     chips.append(...stateChips(f).childNodes);
-    const isHere = visits.at === f.user_id;
+    const isHere = visits.isIn(f.user_id);
     if (isHere) chips.prepend(h('span', { class: 'chip-s here', text: 'Du bist hier' }));
     const on = visits.isOnline(f.user_id);
     const presence = h('p', { class: `presence ${on ? 'on' : 'off'}` }, h('span', { class: 'presence-dot', 'aria-hidden': 'true' }), h('span', { text: visits.presenceText(f) }));
