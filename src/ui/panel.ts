@@ -164,10 +164,14 @@ export class Panel {
   /** The friends and boards loaded last: shown at once, while the current ones are on their way. */
   private friendsCache: { user: string; list: Profile[] } | null = null;
   private readonly boardCache = new Map<string, Profile[]>();
+  /** The order of the friends' cards while the view is open (also when it is painted again). */
+  private friendOrder: string[] = [];
   /** Friends seen online last (null: not known yet): only who comes in later is worth a hint. */
   private onlineBefore: Set<string> | null = null;
   /** Cards that were on the board already: only a new one is pinned on visibly. */
   private readonly pinned = new Set<string>();
+  /** Cards that move right now (pinned on, just came online), by their key. */
+  private readonly moving = new Map<string, { cls: string; ms: number; t0: number }>();
   /** Live visits (set by the page): online status of friends, going over to them. */
   visits: Visits | null = null;
   /** New stickers and patches nobody has looked at yet (for the badges; also in the tab bar, see nav.ts). */
@@ -1328,19 +1332,37 @@ export class Panel {
     // the online status comes with the list (a card must not jump from "zuletzt …" to "online" right after showing)
     const presence = visits ? visits.refreshPresence() : Promise.resolve();
     let friends: Profile[] = [];
+    if (this.body.dataset.tab !== 'freunde') this.friendOrder = [];
     // the cards follow the online status and the visit in place (no re-render of the whole view)
-    let cardStops: (() => void)[] = [];
-    let shown = '';
+    let cards = new Map<string, { key: string; el: HTMLElement; stops: (() => void)[] }>();
     const paint = () => {
-      const key = friends.map((f) => `${JSON.stringify(f)}:${visits?.presenceText(f) ?? ''}:${visits?.at === f.user_id}:${visits?.visitOff(f) ?? ''}:${visits?.checking(f.user_id) ?? ''}`).join('|');
-      if (!friends.length || key === shown) return;
-      shown = key;
+      if (!friends.length) return;
+      // only a card that says something else is made anew: the others stay as they are (their picture, a movement, the focus)
+      const old = cards;
+      cards = new Map(
+        friends.map((f) => {
+          const key = `${JSON.stringify(f)}:${visits?.presenceText(f) ?? ''}:${visits?.at === f.user_id}:${visits?.visitOff(f) ?? ''}:${visits?.checking(f.user_id) ?? ''}`;
+          const was = old.get(f.user_id);
+          if (was?.key === key) return [f.user_id, was];
+          const stops: (() => void)[] = [];
+          const el = this.friendCard(f, true, stops);
+          this.goOn(el, `friend|${f.user_id}`);
+          return [f.user_id, { key, el, stops }];
+        }),
+      );
       const active = document.activeElement;
       const focusKey = active instanceof HTMLElement && list.contains(active) ? active.dataset.focus : undefined;
-      cardStops.forEach((stop) => stop());
-      cardStops = [];
-      list.replaceChildren(...friends.map((f) => this.friendCard(f, true, cardStops)));
-      if (focusKey) {
+      for (const [id, c] of old) if (cards.get(id) !== c) c.stops.forEach((stop) => stop());
+      const els = [...cards.values()].map((c) => c.el);
+      const there = [...list.children] as HTMLElement[];
+      if (there.length === els.length && there.every((c, i) => c === els[i] || !els.includes(c))) {
+        // one for one: a card that stays is not even taken out
+        there.forEach((c, i) => c !== els[i] && c.replaceWith(els[i]));
+      } else {
+        list.replaceChildren(...els);
+        for (const [id, c] of cards) this.goOn(c.el, `friend|${id}`);
+      }
+      if (focusKey && !list.contains(document.activeElement)) {
         let el = list.querySelector<HTMLElement>(`[data-focus="${CSS.escape(focusKey)}"]`);
         // "Besuchen" is off now (the friend went offline): the focus stays on the card, on its Profil button
         if (el instanceof HTMLButtonElement && el.disabled && focusKey.startsWith('go:')) el = list.querySelector<HTMLElement>(`[data-focus="${CSS.escape(`profile:${focusKey.slice(3)}`)}"]`);
@@ -1351,16 +1373,15 @@ export class Panel {
       const text = online.size === 0 ? 'Gerade ist niemand online' : online.size === 1 ? '1 ist online' : `${online.size} sind online`;
       if (count.textContent !== text) count.textContent = text;
       // someone came online since the last look
-      friends.forEach((f, i) => {
-        if (this.onlineBefore && online.has(f.user_id) && !this.onlineBefore.has(f.user_id)) play(list.children[i], 'came', 1600);
-      });
+      for (const id of online) if (this.onlineBefore && !this.onlineBefore.has(id)) this.move(cards.get(id)!.el, `friend|${id}`, 'came', 1600);
       this.onlineBefore = visits.presenceKnown ? online : null;
     };
     /** Who is online comes first; the order stays while the list is open (no card moves away under the finger), new friends go on top. */
     const showFriends = (all: Profile[]) => {
-      const place = new Map(friends.map((f, i) => [f.user_id, i]));
-      const rank = (f: Profile) => (friends.length ? (place.get(f.user_id) ?? -1) : visits?.isOnline(f.user_id) ? 0 : 1);
+      const place = new Map(this.friendOrder.map((id, i) => [id, i]));
+      const rank = (f: Profile) => (place.size ? (place.get(f.user_id) ?? -1) : visits?.isOnline(f.user_id) ? 0 : 1);
       friends = [...all].sort((a, b) => rank(a) - rank(b));
+      this.friendOrder = friends.map((f) => f.user_id);
       paint();
     };
     const known = this.friendsCache?.user === me ? this.friendsCache.list : null;
@@ -1371,7 +1392,7 @@ export class Panel {
     this.stops.push(() => {
       off?.();
       if (timer !== null) clearInterval(timer);
-      cardStops.forEach((stop) => stop());
+      for (const c of cards.values()) c.stops.forEach((stop) => stop());
     });
     void Promise.all([app.social.friends(me), presence]).then(
       ([all]) => {
@@ -1392,7 +1413,7 @@ export class Panel {
         }
         showFriends(all);
         // a new friendship: its card is pinned to the board
-        friends.forEach((f, i) => before && !before.has(f.user_id) && play(list.children[i], 'pinned'));
+        for (const [id, c] of cards) if (before && !before.has(id)) this.move(c.el, `friend|${id}`, 'pinned');
       },
       async (e) => {
         const text = await errorMessage(e, 'Freunde konnten nicht geladen werden.');
@@ -1600,9 +1621,28 @@ export class Panel {
 
   /** Pins a card to the board: seen the first time only. */
   private pinOn(card: HTMLElement, key: string, fresh = true): HTMLElement {
-    if (fresh && !this.pinned.has(key)) requestAnimationFrame(() => play(card, 'pinned'));
+    if (fresh && !this.pinned.has(key)) this.move(card, key, 'pinned');
+    else this.goOn(card, key);
     this.pinned.add(key);
     return card;
+  }
+
+  private move(card: HTMLElement, key: string, cls: string, ms = 1200): void {
+    this.moving.set(key, { cls, ms, t0: Date.now() });
+    this.goOn(card, key);
+  }
+
+  /** A card made anew while it moves (the view was painted again) goes on where the old one was. */
+  private goOn(card: HTMLElement, key: string): void {
+    const m = this.moving.get(key);
+    if (!m) return;
+    const at = Date.now() - m.t0;
+    if (at >= m.ms) {
+      this.moving.delete(key);
+      return;
+    }
+    card.style.setProperty('--at', `${-at}ms`);
+    play(card, m.cls, m.ms - at);
   }
 
   private proposalCard(pr: Proposal): HTMLElement {
@@ -1621,9 +1661,9 @@ export class Panel {
         const name = app.g.pet.name;
         if (!(await working(acceptBtn, () => app.acceptMarriage(pr.id)))) return;
         toast(`${name} hat geheiratet!`, 'ring');
-        this.rerender();
         // the wedding is on the device
         this.visits?.showDevice();
+        this.rerender();
       } catch (e) {
         err.textContent = await errorMessage(e, 'Annehmen fehlgeschlagen. Versuch es noch einmal.');
       }

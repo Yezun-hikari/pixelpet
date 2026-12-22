@@ -41,54 +41,44 @@
 :where(:root[data-time='night']) .dialog {
   --tape: #a08a4c;
 }
+/* The sheet comes up from below the page and goes back there, a solid thing all the way: nothing shines through it. */
 .dialog::backdrop,
-.dialog-out::before {
+.dialog-shade {
   background: rgb(33 20 48 / 0.6);
 }
 .dialog[open] {
-  animation: sheet-in 260ms var(--ease-back);
+  animation: sheet-up 300ms var(--ease);
 }
 .dialog[open]::backdrop {
   animation: shade-in 200ms ease-out;
 }
-/* closed: only its picture goes (src/ui/dom.ts) */
-.dialog-out {
-  position: fixed;
-  inset: 0;
-  z-index: 80;
-  pointer-events: none;
-}
-.dialog-out::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  animation: shade-in 190ms ease-in reverse forwards;
-}
-.dialog-out > .dialog {
-  animation: sheet-out 190ms var(--ease-in) forwards;
-}
-@keyframes sheet-in {
+@keyframes sheet-up {
   from {
-    transform: translateY(34px) rotate(-1.6deg);
-    opacity: 0;
-  }
-  45% {
-    opacity: 1;
-  }
-}
-@keyframes sheet-out {
-  55% {
-    opacity: 1;
-  }
-  to {
-    transform: translateY(60px) rotate(1.6deg);
-    opacity: 0;
+    transform: translateY(calc(50vh + 50% + 20px));
   }
 }
 @keyframes shade-in {
   from {
     opacity: 0;
   }
+}
+/* closed: only its picture goes (src/ui/dom.ts) */
+.dialog-out {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  background: none;
+  pointer-events: none;
+}
+.dialog-shade {
+  position: absolute;
+  inset: 0;
 }
 .dialog-body {
   display: grid;
@@ -106,7 +96,8 @@
   z-index: 2;
   margin: 0 -26px -4px;
   padding: 26px 70px 4px 26px;
-  background: var(--paper);
+  /* an image, not a colour: the edge of a plain colour lets a hairline of the room through while the sheet moves */
+  background: linear-gradient(var(--paper) 0 0);
   font-size: 1.6rem;
   font-weight: 700;
   line-height: 1.12;
@@ -150,7 +141,7 @@
   justify-content: flex-end;
   margin: 0 -26px;
   padding: 12px 26px 24px;
-  background: var(--paper);
+  background: linear-gradient(var(--paper) 0 0);
 }
 
 /* phones: the sheet comes up from below, its buttons under the thumb */
@@ -163,12 +154,6 @@
     margin: auto 0 0;
     border-radius: 12px 12px 0 0;
     box-shadow: none;
-  }
-  .dialog[open] {
-    animation: sheet-up 300ms var(--ease);
-  }
-  .dialog-out > .dialog {
-    animation-name: sheet-down;
   }
   .dialog > .dialog-body {
     padding: 0 18px;
@@ -186,16 +171,6 @@
     min-height: 50px;
   }
 }
-@keyframes sheet-up {
-  from {
-    transform: translateY(100%);
-  }
-}
-@keyframes sheet-down {
-  to {
-    transform: translateY(100%);
-  }
-}
 [data-layout='land'] {
   .dialog,
   .dialog.wide {
@@ -206,6 +181,12 @@
   }
   .dialog h2 {
     padding-top: 18px;
+  }
+  .versus {
+    padding-top: 0;
+  }
+  .invite-time {
+    margin-top: -6px;
   }
   .visit-top {
     grid-template-columns: 190px minmax(0, 1fr);
@@ -387,7 +368,11 @@
 .toolbar > :is(.visit-msg, .visit-off) {
   flex: 1 1 100%;
 }
-.visit-msg:empty,
+/* its place is kept: the sheet does not grow when an answer comes */
+.visit-msg {
+  min-height: 1.5em;
+}
+.visit-msg:empty:has(+ .visit-off),
 .visit-msg:not(:empty) + .visit-off {
   display: none;
 }
