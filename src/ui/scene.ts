@@ -16,7 +16,6 @@ import sky from './scene/sky.svg?raw';
 import sun from './scene/sun.svg?raw';
 import wall from './scene/wall.svg?raw';
 import { h } from './dom.ts';
-import { calm } from './motion.ts';
 import { swingLamp } from './scene/things.ts';
 import { sfx } from './sound.ts';
 import { getTime, onTime, setTime } from './time.ts';
@@ -42,38 +41,8 @@ export function room(): HTMLElement {
     drawing(desk),
     h('div', { class: 'dim' }),
   );
-  onTime((t) => {
-    if (t === el.dataset.time) return;
-    if (!calm() && !document.hidden) leaveBehind(el);
-    el.dataset.time = t;
-  });
+  onTime((t) => (el.dataset.time = t));
   return el;
-}
-
-let past: HTMLElement | null = null;
-/**
- * Day turns to night or back: a copy of the room as it was lies over the new one and fades away. In the copy the lamp
- * has already been switched – so first the lamp goes on, then it gets dark (or it goes off, and then the day comes).
- * Only the room does this; device and panel have changed already and can be used all the time.
- */
-function leaveBehind(el: HTMLElement): void {
-  past?.remove();
-  const old = (past = el.cloneNode(true) as HTMLElement);
-  old.dataset.lamp = el.dataset.time === 'day' ? 'on' : 'off';
-  // the colours of the wood belong to the time (tokens.css): keep the old ones
-  const root = document.documentElement;
-  const now = root.dataset.time;
-  root.dataset.time = el.dataset.time;
-  const css = getComputedStyle(root);
-  for (const v of ['--wood', '--wood-lit', '--wood-edge', '--wood-front', '--wood-dark']) old.style.setProperty(v, css.getPropertyValue(v));
-  root.dataset.time = now;
-  // the clouds go on where they are
-  const drift = (e: Element) => [...e.querySelectorAll('.drift')].map((c) => c.getAnimations()[0]);
-  const at = drift(el).map((a) => a?.currentTime);
-  el.after(old);
-  drift(old).forEach((a, i) => a && at[i] && (a.currentTime = at[i]));
-  const gone = () => old.remove();
-  void old.animate({ opacity: [1, 0] }, { duration: 520, delay: 120, easing: 'ease-in-out' }).finished.then(gone, gone);
 }
 
 /** What stands on the shelf next to the name (wide screens). */
@@ -92,7 +61,7 @@ export function lampSwitch(): HTMLButtonElement {
   b.addEventListener('click', () => {
     sfx.lamp();
     swingLamp();
-    setTime(getTime() === 'day' ? 'night' : 'day');
+    setTime(getTime() === 'day' ? 'night' : 'day', b);
   });
   return b;
 }

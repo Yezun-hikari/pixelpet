@@ -57,6 +57,7 @@ import { button, formatAge, formatTime, h, keyboardInput, modal, toast, working 
 import { coinMark, icon, type IconName } from './icons.ts';
 import { keyDemo } from './keydemo.ts';
 import { calm, play, toss } from './motion.ts';
+import { begin, settle, visible } from './change.ts';
 import { see, seeAll, unseen, type SeenKind } from './seen.ts';
 import { getShell, onShell, setShell, SHELLS } from './shell.ts';
 import { setSound, sfx } from './sound.ts';
@@ -153,7 +154,7 @@ export class Panel {
   /** Room in the view header for the page (phones: the account chip, as the top bar is hidden on subpages). */
   readonly headTools = h('span', { class: 'view-extra' });
   /** Set by the page: views are opened through the navigation (URL hash, history); without it the panel switches itself. */
-  onNavigate: ((v: View) => void) | null = null;
+  onNavigate: ((v: View, then?: () => void) => void) | null = null;
   private stops: (() => void)[] = [];
   /** Bumped on every render: late network answers for an older render are ignored. */
   private req = 0;
@@ -182,8 +183,6 @@ export class Panel {
   private boughtTimer = 0;
   /** Tried to buy without enough coins: its note gets louder. */
   private poor: string | null = null;
-  /** The sheet that is being swapped out (decoration, see lift). */
-  private ghost: HTMLElement | null = null;
 
   constructor(private readonly app: App) {
     const list = h('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Bereiche' });
@@ -229,7 +228,7 @@ export class Panel {
     );
 
     this.body = h('div', { class: 'panel-body', id: 'panel-body', role: 'tabpanel', tabindex: -1, 'aria-labelledby': 'view-title' });
-    this.el = h('section', { class: 'panel', 'aria-labelledby': 'view-title' }, list, this.head, this.body);
+    this.el = h('section', { class: 'panel', 'aria-labelledby': 'view-title' }, list, h('div', { class: 'sheet' }, this.head, this.body));
     let requests = '';
     const accountKey = () => `${app.online.status}:${app.online.userId ?? ''}`;
     let account = accountKey();
@@ -262,10 +261,11 @@ export class Panel {
     this.findOwner();
   }
 
-  /** Open a view through the page navigation (URL hash), or directly without one. */
-  go(v: View): void {
-    if (this.onNavigate) this.onNavigate(v);
-    else this.show(v);
+  /** Open a view through the page navigation (URL hash), or directly without one. `then`: once it is shown. */
+  go(v: View, then?: () => void): void {
+    if (this.onNavigate) return this.onNavigate(v, then);
+    this.show(v);
+    then?.();
   }
 
   get current(): View {
@@ -391,11 +391,10 @@ export class Panel {
 
   // ---------- changing sections ----------
 
-  /** `move`: the sheets are swapped visibly. `place`: what the page changes around the panel, once the old sheet is measured. */
-  show(view: View, { move = false, place }: { move?: boolean; place?: () => void } = {}): void {
+  /** `push`: next to the device the new sheet pushes the old one out, from the side it lies on. */
+  show(view: View, push?: 'next' | 'prev'): void {
     const changed = view !== this.view;
-    const swap = changed && move ? this.lift(view) : null;
-    place?.();
+    const old = changed && push && visible() ? this.leaveBehind() : null;
     this.view = view;
     if (changed) {
       this.setTry(null);
@@ -418,59 +417,42 @@ export class Panel {
     // a new view starts at its top (on phones the panel itself scrolls, on wide screens its page)
     if (changed) this.el.scrollTop = this.body.scrollTop = 0;
     this.countNews();
-    swap?.();
+    if (!old) return;
+    if (this.tabs.has(view as Tab)) play(this.tabs.get(view as Tab)!, 'rise', 320);
+    // both move as one strip, each cut off at the edges of the sheet
+    const side = push === 'next' ? 100 : -100;
+    const away = (x: number): Keyframe => ({ transform: `translateX(${x}%)` });
+    const timing: KeyframeAnimationOptions = { duration: 260, easing: 'cubic-bezier(0.3, 0.1, 0.2, 1)', fill: 'both' };
+    const strip = [old.firstElementChild!.animate([away(0), away(-side)], timing), ...[this.head, this.body].map((el) => el.animate([away(side), away(0)], timing))];
+    const gone = () => {
+      old.remove();
+      for (const a of strip) a.cancel();
+      ended();
+    };
+    const ended = begin(gone);
+    strip[0].finished.then(gone, () => undefined);
   }
 
-  /**
-   * Swapping the sheets: the new one is complete and usable at once and slides the last bit into place, over the old
-   * one – from the side it lies on, or from below when it is opened from the device or the "Mehr" list. On the way
-   * back the old sheet sinks and uncovers what was there. Returns the second half, to run once the new view is shown.
-   */
-  private lift(to: View): (() => void) | null {
-    this.ghost?.remove();
-    sfx.page();
-    if (calm() || document.hidden) return null;
+  /** The sheet as it is now, scrolled as it is, lies as a picture over the place of the new one. */
+  private leaveBehind(): HTMLElement {
+    settle();
     const wide = document.documentElement.dataset.layout === 'wide';
-    const from = this.view;
-    const inMore = (v: View) => MORE.some((m) => m.id === v);
-    const down = !wide && (to === 'geraet' || (to === 'mehr' && inMore(from)));
-    const up = !wide && (from === 'geraet' || (from === 'mehr' && inMore(to)));
-    const order: View[] = wide ? TABS.map(([id]) => id) : ['laden', 'schrank', 'freunde', 'mehr'];
-    const rank = (v: View) => order.indexOf(!wide && inMore(v) ? 'mehr' : v);
-    const side = rank(to) < rank(from) ? -1 : 1;
-
-    const top = (wide ? this.head : this.el).getBoundingClientRect();
-    let old: HTMLElement | null = null;
-    if (top.width) {
-      const scroll = [this.el.scrollTop, this.body.scrollTop];
-      const head = this.head.cloneNode(true) as HTMLElement;
-      const pics = this.head.querySelectorAll('canvas');
-      head.querySelectorAll('canvas').forEach((c, i) => pics[i].width && c.getContext('2d')!.drawImage(pics[i], 0, 0));
-      const body = this.body.cloneNode(false) as HTMLElement;
-      const sheet = this.el.cloneNode(false) as HTMLElement;
-      for (const el of [sheet, body, head, ...head.querySelectorAll('[id]')]) el.removeAttribute('id');
-      // the old content itself moves over: it is about to be thrown away anyway
-      body.append(...this.body.childNodes);
-      sheet.append(head, body);
-      // (on phones the device view hides every panel)
-      sheet.style.display = 'flex';
-      old = h('div', { class: 'sheet-ghost', 'aria-hidden': 'true', inert: true, style: `left:${top.left}px;top:${top.top}px;width:${top.width}px;height:${this.el.getBoundingClientRect().bottom - top.top}px` }, sheet);
-      if (down) this.el.after(old);
-      else this.el.before(old);
-      [sheet.scrollTop, body.scrollTop] = scroll;
-      this.ghost = old;
-    }
-    return () => {
-      const done = () => old?.remove();
-      const slide = (el: Element, a: string, b: string, easing: string) => el.animate([{ transform: a }, { transform: b }], { duration: 260, easing }).finished.then(done, done);
-      if (down) {
-        if (old) void slide(old.firstElementChild!, 'none', 'translateY(100%)', 'cubic-bezier(0.5, 0, 0.9, 0.6)');
-        return;
-      }
-      const start = up ? 'translateY(110px)' : `translateX(${side * (wide ? 48 : 90)}px)`;
-      for (const el of wide ? [this.head, this.body] : [this.el]) void slide(el, start, 'none', 'cubic-bezier(0.2, 0.7, 0.2, 1)');
-      if (wide) play(this.tabs.get(to as Tab)!, 'rise', 320);
-    };
+    const { left, top, width } = (wide ? this.head : this.el).getBoundingClientRect();
+    const height = this.el.getBoundingClientRect().bottom - top;
+    const scroll = [this.el.scrollTop, this.body.scrollTop];
+    const head = this.head.cloneNode(true) as HTMLElement;
+    const pics = this.head.querySelectorAll('canvas');
+    head.querySelectorAll('canvas').forEach((c, i) => pics[i].width && c.getContext('2d')!.drawImage(pics[i], 0, 0));
+    const body = this.body.cloneNode(false) as HTMLElement;
+    const sheet = this.el.cloneNode(false) as HTMLElement;
+    for (const el of [sheet, body, head, ...head.querySelectorAll('[id]')]) el.removeAttribute('id');
+    // the old content itself moves over: it is about to be thrown away anyway
+    body.append(...this.body.childNodes);
+    sheet.append(head, body);
+    const old = h('div', { class: 'sheet-ghost', 'aria-hidden': 'true', inert: true, style: `left:${left}px;top:${top}px;width:${width}px;height:${height}px` }, sheet);
+    this.el.after(old);
+    [sheet.scrollTop, body.scrollTop] = scroll;
+    return old;
   }
 
   render(): void {
@@ -715,12 +697,11 @@ export class Panel {
   }
 
   /** Scrolls to a topic of the how-to and moves the focus to its heading (opens the how-to first if needed). */
-  private openTopic(id: string): void {
-    const there = this.view === 'hilfe';
-    if (!there) this.go('hilfe');
+  private openTopic(id: string, glide = !calm()): void {
+    if (this.view !== 'hilfe') return this.go('hilfe', () => this.view === 'hilfe' && this.openTopic(id, false));
     const title = this.body.querySelector<HTMLElement>(`#hilfe-${id}`);
     if (!title) return;
-    title.scrollIntoView({ block: 'start', behavior: calm() || !there ? 'auto' : 'smooth' });
+    title.scrollIntoView({ block: 'start', behavior: glide ? 'smooth' : 'auto' });
     title.classList.toggle('no-ring', !keyboardInput());
     title.focus({ preventScroll: true });
   }
@@ -2074,8 +2055,9 @@ export class Panel {
     const windows = h('div', { class: 'daytimes', role: 'radiogroup', 'aria-label': 'Zimmer' });
     const pickTime = (c: TimeChoice) => {
       if (c !== getTimeChoice()) sfx.lamp();
-      setTime(c);
-      windows.querySelector<HTMLElement>(`[data-choice="${c}"]`)!.focus({ preventScroll: true });
+      const b = windows.querySelector<HTMLElement>(`[data-choice="${c}"]`)!;
+      setTime(c, b);
+      b.focus({ preventScroll: true });
     };
     for (const [c, label] of times) {
       const b = h('button', { type: 'button', role: 'radio', class: 'daytime', 'data-choice': c, 'data-focus': `time-${c}` }, h('span', { class: 'daytime-pane', 'aria-hidden': 'true' }, h('span', { class: 'daytime-sun' }), h('span', { class: 'daytime-moon' })), h('span', { text: label }));
