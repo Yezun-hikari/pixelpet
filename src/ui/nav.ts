@@ -4,10 +4,12 @@
  * opening one from the device pushes a history entry, so the back button / gesture returns to the device.
  * Wide screens: device and panel side by side, the panel's own tabs choose the section (hash replaced, no history).
  */
+import { settle, swap, type Way } from './change.ts';
 import type { Device } from './device.ts';
 import { closeDialogs, h } from './dom.ts';
 import { thing } from './icons.ts';
 import { MORE, TABS, type Panel, type Tab, type View } from './panel.ts';
+import { sfx } from './sound.ts';
 
 export type Route = '' | Tab | 'mehr';
 type Layout = 'wide' | 'phone' | 'land';
@@ -24,6 +26,10 @@ const BAR: { route: Route; label: string; icon: 'geraet' | 'laden' | 'schrank' |
   { route: 'freunde', label: 'Freunde', icon: 'freunde' },
   { route: 'mehr', label: 'Mehr', icon: 'mehr' },
 ];
+
+/** Which section lies next to which: as in the tab bar, behind "Mehr" its list. */
+const ORDER: View[] = ['geraet', 'laden', 'schrank', 'freunde', 'mehr', ...MORE.map((m) => m.id)];
+const ORDER_WIDE: View[] = TABS.map(([id]) => id);
 
 function rawHash(): string {
   try {
@@ -58,6 +64,10 @@ export class Nav {
   private backTimer = 0;
   /** Depth of the entry shown now (to number entries the browser adds by itself, e.g. a typed #laden). */
   private depthNow = 0;
+  /** The view that is about to be shown gets the focus. */
+  private toFocus = false;
+  /** What the one who opened it does next. */
+  private then?: () => void;
 
   constructor(
     private readonly panel: Panel,
@@ -85,11 +95,11 @@ export class Nav {
       this.bar.append(a);
     }
 
-    panel.onNavigate = (v: View) => this.go(v === 'geraet' ? '' : v);
+    panel.onNavigate = (v, then) => this.go(v === 'geraet' ? '' : v, then);
     panel.onNews = () => this.showNews();
     this.showNews();
 
-    window.addEventListener('popstate', () => this.popped());
+    window.addEventListener('popstate', (e) => this.popped(!e.hasUAVisualTransition));
     const relayout = () => {
       this.setLayout();
       this.apply(this.route, false, false);
@@ -118,7 +128,7 @@ export class Nav {
   }
 
   /** Back / forward, or a hash typed or linked by hand (the browser adds an entry without our state). */
-  private popped(): void {
+  private popped(move: boolean): void {
     const route = readHash();
     // an open dialog belongs to the page being left: it is cancelled, never left open over another view
     closeDialogs();
@@ -134,13 +144,13 @@ export class Nav {
     this.backing = false;
     this.after = null;
     clearTimeout(this.backTimer);
-    this.apply(route, after === null || after === route);
+    this.apply(route, after === null || after === route, move);
     // a tab chosen while going back: now that the device entry is reached
     if (wasBacking && after !== null && after !== route) this.go(after);
   }
 
   /** Open a view (from the tab bar, the panel tabs, the Mehr list or a link inside a view). */
-  go(route: Route): void {
+  go(route: Route, then?: () => void): void {
     if (this.backing) {
       // history.back() has not landed yet: remember the last choice
       this.after = route;
@@ -148,8 +158,10 @@ export class Nav {
     }
     if (route === this.route) {
       this.focus();
+      then?.();
       return;
     }
+    this.then = then;
     if (this.layout === 'wide') {
       // side by side: the panel tabs keep the focus (tab pattern), the URL follows without history entries
       history.replaceState({ pp: 0 }, '', url(route));
@@ -222,13 +234,10 @@ export class Nav {
     return cur === 'geraet' || cur === 'mehr' ? 'laden' : cur;
   }
 
-  /** `move`: the player went there, so the sheets change visibly (not at the start or when the window is turned). */
+  /** `move`: the player went there, so the views change visibly (not at the start or when the window is turned). */
   private apply(route: Route, focus: boolean, move = true): void {
     this.route = route;
-    const place = () => (document.documentElement.dataset.view = route || 'geraet');
-    const v = this.panelView(route);
-    if (this.panel.current !== v) this.panel.show(v, { move, place });
-    else place();
+    this.toFocus ||= focus;
     // device shortcuts only while the device is the active view (always on wide screens)
     this.device.keysActive = this.layout !== 'phone' || route === '';
     const active: Route = MORE.some((m) => m.id === route) ? 'mehr' : route;
@@ -236,7 +245,37 @@ export class Nav {
       if (r === active) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
     }
-    if (focus) this.focus();
+    const way = this.way();
+    if (move && way) sfx.page();
+    // phones: the whole page changes, next to the device only the sheet
+    if (move && way && this.layout === 'phone') swap(() => this.way(), () => this.show());
+    else {
+      if (!move) settle();
+      this.show(move);
+    }
+  }
+
+  /** The way from the view on the screen to the current route (null: it is there). */
+  private way(): Exclude<Way, 'lamp'> | null {
+    const from = this.panel.current;
+    const to = this.panelView(this.route);
+    if (from === to) return null;
+    if (this.layout === 'phone' && from === 'geraet') return 'up';
+    if (this.layout === 'phone' && to === 'geraet') return 'down';
+    const order = this.layout === 'wide' ? ORDER_WIDE : ORDER;
+    return order.indexOf(to) > order.indexOf(from) ? 'next' : 'prev';
+  }
+
+  /** Puts the current route on the screen. */
+  private show(push = false): void {
+    const way = this.way();
+    document.documentElement.dataset.view = this.route || 'geraet';
+    if (way) this.panel.show(this.panelView(this.route), push && (way === 'next' || way === 'prev') ? way : undefined);
+    if (this.toFocus) this.focus();
+    this.toFocus = false;
+    const then = this.then;
+    this.then = undefined;
+    then?.();
   }
 
   /** Focus the heading of the view shown now (e.g. after a dialog whose opener is gone or hidden). */

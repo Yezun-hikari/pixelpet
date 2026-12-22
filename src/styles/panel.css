@@ -2,6 +2,7 @@
 .panel {
   --sheet: var(--c-optionen);
   position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -124,6 +125,16 @@
   z-index: -1;
   background: var(--shadow);
 }
+/* (cuts off what is on its way in when sections change) */
+[data-layout='wide'] .sheet {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: clip;
+}
 [data-layout='wide'] .panel-body {
   flex: 1;
   min-height: 0;
@@ -138,12 +149,15 @@
 }
 
 :is([data-layout='phone'], [data-layout='land']) .panel {
-  overflow-y: auto;
+  overflow: hidden auto;
   overscroll-behavior: contain;
   background: var(--sheet);
 }
 :is([data-layout='phone'], [data-layout='land']) .tabs {
   display: none;
+}
+:is([data-layout='phone'], [data-layout='land']) .sheet {
+  display: contents;
 }
 :is([data-layout='phone'], [data-layout='land']) .view-head {
   position: sticky;
@@ -296,11 +310,16 @@
 [data-layout='phone']:not([data-view='geraet']) main {
   overflow-x: clip;
 }
-/* the old sheet while sections change (panel.ts, lift) */
+/* the old sheet while sections change next to the device (panel.ts, leaveBehind) */
 .sheet-ghost {
   position: fixed;
+  z-index: 1;
   overflow: hidden;
   pointer-events: none;
+}
+.sheet-ghost * {
+  animation: none !important;
+  transition: none !important;
 }
 .sheet-ghost .panel {
   height: 100%;

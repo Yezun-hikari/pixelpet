@@ -2,26 +2,44 @@
 @font-face {
   font-family: Signika;
   font-weight: 400;
-  font-display: swap;
+  font-display: fallback;
   src: url('/fonts/signika-latin-400-normal.woff2') format('woff2');
 }
 @font-face {
   font-family: Signika;
   font-weight: 600;
-  font-display: swap;
+  font-display: fallback;
   src: url('/fonts/signika-latin-600-normal.woff2') format('woff2');
 }
 @font-face {
   font-family: Signika;
   font-weight: 700;
-  font-display: swap;
+  font-display: fallback;
   src: url('/fonts/signika-latin-700-normal.woff2') format('woff2');
 }
 @font-face {
   font-family: 'Dela Gothic One';
   font-weight: 400;
-  font-display: swap;
+  font-display: fallback;
   src: url('/fonts/dela-gothic-one-latin-400-normal.woff2') format('woff2');
+}
+
+/* the same widths and lines from what every system has, should our own ones be late */
+@font-face {
+  font-family: 'Signika Ersatz';
+  src: local('Arial'), local('Liberation Sans'), local('Roboto');
+  size-adjust: 93%;
+  ascent-override: 101%;
+  descent-override: 31%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Dela Ersatz';
+  src: local('Arial Bold'), local('Arial-BoldMT'), local('Liberation Sans Bold'), local('Roboto Bold');
+  size-adjust: 121%;
+  ascent-override: 96%;
+  descent-override: 24%;
+  line-gap-override: 0%;
 }
 
 :root {
@@ -34,8 +52,8 @@
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   --ease-back: cubic-bezier(0.3, 1.5, 0.5, 1);
   --ease-in: cubic-bezier(0.6, 0, 0.9, 0.5);
-  --font: Signika, 'Segoe UI', system-ui, sans-serif;
-  --font-display: 'Dela Gothic One', Signika, system-ui, sans-serif;
+  --font: Signika, 'Signika Ersatz', 'Segoe UI', system-ui, sans-serif;
+  --font-display: 'Dela Gothic One', 'Dela Ersatz', system-ui, sans-serif;
 
   /* ink and paper */
   --ink: #33233a;
