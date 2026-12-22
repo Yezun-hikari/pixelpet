@@ -412,18 +412,22 @@ export class Panel {
     this.title.textContent = VIEW_TITLE[view];
     this.back.hidden = !MORE.some((m) => m.id === view);
     this.paintHead();
-    this.headMini.refresh();
+    // (hidden next to the device: to draw it would only hold up the click)
+    if (document.documentElement.dataset.layout === 'phone') this.headMini.refresh();
     this.render();
     // a new view starts at its top (on phones the panel itself scrolls, on wide screens its page)
     if (changed) this.el.scrollTop = this.body.scrollTop = 0;
     this.countNews();
     if (!old) return;
-    if (this.tabs.has(view as Tab)) play(this.tabs.get(view as Tab)!, 'rise', 320);
+    // chosen: pulled up out of the row
+    this.tabs.get(view as Tab)?.animate({ transform: ['translateY(11px)', 'none'] }, { duration: 280, easing: 'cubic-bezier(0.3, 1.5, 0.5, 1)' });
     // both move as one strip, each cut off at the edges of the sheet
     const side = push === 'next' ? 100 : -100;
     const away = (x: number): Keyframe => ({ transform: `translateX(${x}%)` });
     const timing: KeyframeAnimationOptions = { duration: 260, easing: 'cubic-bezier(0.3, 0.1, 0.2, 1)', fill: 'both' };
     const strip = [old.firstElementChild!.animate([away(0), away(-side)], timing), ...[this.head, this.body].map((el) => el.animate([away(side), away(0)], timing))];
+    // the first picture is already a moving one: the click is answered a frame earlier
+    for (const a of strip) a.currentTime = 16;
     const gone = () => {
       old.remove();
       for (const a of strip) a.cancel();

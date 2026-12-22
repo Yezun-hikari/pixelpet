@@ -525,13 +525,14 @@
   .shelf-shadow {
     fill: color-mix(in srgb, var(--wall) 34%, #1c1430);
   }
-  .dark,
-  .cone {
+  .dark {
     fill: #150f2c;
     opacity: 0.42;
   }
+  /* (lamplight is dimmer and warmer than the day) */
   .cone {
-    opacity: 0;
+    fill: #8a4004;
+    opacity: 0.26;
   }
   .sky {
     fill: #2f3f96;
@@ -610,6 +611,7 @@
 }
 [data-lights='off'] .scene[data-time='night'] {
   .cone {
+    fill: #150f2c;
     opacity: 0.42;
   }
   .sun {
@@ -706,6 +708,11 @@
     .scene:has(~ .lamp-switch:hover) .on-joint {
       transform: rotate(-4deg);
     }
+  }
+  /* pressed: it answers before the light does */
+  .scene:has(~ .lamp-switch:active) .on-joint {
+    transform: rotate(7deg);
+    transition-duration: var(--t-press);
   }
   .drift {
     animation: drift 260s linear infinite;

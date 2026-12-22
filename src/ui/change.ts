@@ -32,6 +32,19 @@ export function begin(end: () => void): () => void {
 export const visible = (): boolean => !calm() && !document.hidden && !document.querySelector('dialog[open]');
 
 /**
+ * What moves on its own way across the room stands still until the new light is everywhere: the old picture cannot
+ * follow it, it would be cut in two at the edge of the light. (The device: swing.ts.) Returns what lets it go on.
+ */
+const MOVING = '.tossed, .fete *, :is(.scene, .shelf-row) :is([data-thing], [data-thing] *)';
+function holdStill(): () => void {
+  const held = document.getAnimations().filter((a) => a.playState === 'running' && (a.effect as KeyframeEffect).target?.matches(MOVING));
+  for (const a of held) a.pause();
+  return () => {
+    for (const a of held) if (a.playState === 'paused') a.play();
+  };
+}
+
+/**
  * Changes the whole page with `commit`, visibly where the browser can (nav.css has the movements). `commit` runs a frame
  * later, or at once if nothing is to be seen. `way` is asked again then: meanwhile the player may have chosen something else.
  */
@@ -43,6 +56,7 @@ export function swap(way: () => Way | null, commit: () => void): void {
     return;
   }
   root.dataset.change = kind;
+  const goOn = kind === 'lamp' ? holdStill() : () => undefined;
   const t = document.startViewTransition(() => {
     const as = way();
     commit();
@@ -50,11 +64,15 @@ export function swap(way: () => Way | null, commit: () => void): void {
   });
   const end = () => {
     delete root.dataset.change;
+    goOn();
     t.skipTransition();
   };
   const ended = begin(end);
   const done = () => {
-    if (running === end) delete root.dataset.change;
+    if (running === end) {
+      delete root.dataset.change;
+      goOn();
+    }
     ended();
   };
   t.ready.catch(() => undefined);
