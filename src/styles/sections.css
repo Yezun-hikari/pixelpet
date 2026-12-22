@@ -71,22 +71,12 @@
     transform: rotate(-4deg);
   }
 }
-.item:focus-within .item-art > * {
+.item:has(:focus-visible) .item-art > * {
   transform: translateY(-7px);
 }
 .item:has(:is(.buy, .item-art):active:not([aria-disabled='true'])) .item-art > * {
   transform: scale(1.06, 0.92);
   transition-duration: var(--t-press);
-}
-/* the next one is put on the shelf */
-.item-art.restock > * {
-  animation: restock 0.3s 0.18s var(--ease-back) backwards;
-}
-@keyframes restock {
-  from {
-    transform: translateY(-26px) scale(0.8);
-    opacity: 0;
-  }
 }
 /* whatever hangs (price tags, hats, posters, devices) swings out */
 @keyframes swing {
@@ -105,6 +95,11 @@
 }
 .tag.swing {
   animation: swing 0.8s ease-in-out;
+}
+/* one of the goods on its way to the wardrobe, as large as on the shelf */
+.flying {
+  display: grid;
+  place-content: center;
 }
 /* the board runs from edge to edge: every piece reaches far past its column, the page cuts it */
 .plank {
@@ -180,6 +175,7 @@
   color: #1d5e33;
 }
 .item-state {
+  min-height: 1.4em;
   margin-top: 5px;
   font-size: 0.95rem;
   color: var(--fg-2);
@@ -189,15 +185,35 @@
   color: var(--fg);
 }
 /* ("Kaufen" and "Gekauft" with its check have the same width) */
+.item-foot .buy[aria-disabled='true'] {
+  color: color-mix(in srgb, var(--fg) 92%, var(--sheet));
+}
 .item-foot .buy {
   min-width: 98px;
 }
 .item-foot {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 4px 16px;
   margin-top: auto;
   padding-top: 11px;
+}
+/* (toys have no button any more once they are bought: the line stands in its place) */
+.item-foot > .item-state {
+  min-height: 40px;
+  margin: 0;
+  line-height: 1.3;
+}
+.item-foot .quiet {
+  justify-content: flex-start;
+  min-width: 90px;
+  padding-inline: 0;
+}
+@media (hover: hover) {
+  .item-foot .quiet:hover {
+    background: none;
+    text-decoration-thickness: 2px;
+  }
 }
 .is-trying h3 {
   text-decoration: underline;
@@ -213,6 +229,23 @@
   }
   .tag:not(.sold, .trying) {
     background: #efe6d6;
+  }
+}
+/* names, descriptions, notes and buttons of neighbours start at the same height */
+@supports (grid-template-rows: subgrid) {
+  .item {
+    grid-row: span 8;
+    display: grid;
+    grid-template-rows: subgrid;
+    align-items: start;
+    justify-items: start;
+  }
+  .item > :is(.item-art, .plank) {
+    justify-self: stretch;
+  }
+  .item-foot {
+    grid-row: 8;
+    margin: 0;
   }
 }
 @container panel (max-width: 460px) {
@@ -231,6 +264,17 @@
   .seg {
     font-size: clamp(0.93rem, 4.4cqw, 1.08rem);
   }
+}
+
+/* at night the dark outline of the pixel pictures would sink into the paper: they get a thin light rim */
+:where(:root[data-time='night']) .item-art:not(.bg) canvas {
+  filter: drop-shadow(2px 0 var(--rim)) drop-shadow(-2px 0 var(--rim)) drop-shadow(0 2px var(--rim)) drop-shadow(0 -2px var(--rim));
+}
+:where(:root[data-time='night']) :is(.stock-art, .empty) canvas {
+  filter: drop-shadow(1px 0 var(--rim)) drop-shadow(-1px 0 var(--rim)) drop-shadow(0 1px var(--rim)) drop-shadow(0 -1px var(--rim));
+}
+.panel-body {
+  --rim: color-mix(in srgb, var(--fg) 45%, var(--sheet));
 }
 
 /* ---------- Schrank: a rail with hooks, posters inside the door, two boards ---------- */
@@ -301,6 +345,9 @@
 }
 .rail.hat .peg-art canvas {
   filter: drop-shadow(5px 5px 0 var(--shadow));
+}
+:where(:root[data-time='night']) .rail.hat .peg-art canvas {
+  filter: drop-shadow(2px 0 var(--rim)) drop-shadow(-2px 0 var(--rim)) drop-shadow(0 2px var(--rim)) drop-shadow(0 -2px var(--rim)) drop-shadow(5px 5px 0 var(--shadow));
 }
 .rail .peg-art > * {
   transform-origin: 50% 0;
@@ -448,7 +495,10 @@ button.slot-art:active canvas {
   scale: 0.96;
   transition-duration: var(--t-press);
 }
-/* a new one: held above the page, laid on from its lower edge, pressed down */
+/* a new one: its place is empty until it is laid on from its lower edge and pressed down */
+:is(.slot-art, .ach-look).waiting :is(canvas, .patch) {
+  visibility: hidden;
+}
 .slot-art.stick canvas,
 .ach-look.stick .patch {
   transform-origin: 50% 100%;
@@ -456,14 +506,14 @@ button.slot-art:active canvas {
 }
 @keyframes stick-in {
   0% {
-    transform: perspective(420px) translate(16px, -44px) rotate(-14deg) scale(1.4);
+    transform: perspective(420px) translate(6px, -14px) rotate(-10deg) scale(1.12);
     opacity: 0;
   }
   28% {
     opacity: 1;
   }
   52% {
-    transform: perspective(420px) translateY(-5px) rotateX(-42deg) scale(1.16);
+    transform: perspective(420px) translateY(-3px) rotateX(-32deg) scale(1.06);
   }
   78% {
     transform: perspective(420px) rotateX(0deg) scale(0.95);
@@ -579,9 +629,27 @@ button.slot-art:active canvas {
 .large-art .patch canvas {
   margin-top: -8px;
 }
-.large-art > * {
-  transform-origin: 50% 100%;
-  animation: stick-in 0.5s var(--ease) backwards;
+/* little height: the picture stands beside the text, so that nothing has to be scrolled */
+[data-layout='land'] :has(> .large-art) {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto auto 1fr auto;
+  column-gap: 20px;
+}
+[data-layout='land'] :has(> .large-art) > :not(.large-art) {
+  grid-column: 2;
+}
+[data-layout='land'] .large-art {
+  grid-area: 1 / 1 / -1 / 2;
+  align-self: start;
+  margin: 0;
+}
+[data-layout='land'] .large-art > * {
+  /* whole pixels */
+  zoom: calc(2 / 3);
+}
+.large-art ~ .facts dt {
+  flex: none;
 }
 .ach {
   position: relative;
@@ -596,7 +664,7 @@ button.slot-art:active canvas {
   place-items: center;
   width: 116px;
   height: 120px;
-  margin-bottom: 8px;
+  margin-bottom: 12px;
 }
 .patch svg {
   position: absolute;
@@ -700,22 +768,20 @@ button.slot-art:active canvas {
 }
 [data-tab='tagebuch'] {
   padding-top: 0;
+  /* the red line runs down the whole page and scrolls with it */
+  background: linear-gradient(var(--margin-line) 0 0) var(--margin) 0 / 2px 100% no-repeat local, var(--sheet);
   line-height: var(--rule-h);
+}
+[data-tab='tagebuch'] .group {
+  margin-top: var(--rule-h);
+}
+[data-tab='tagebuch'] .group:first-child {
+  margin-top: 0;
 }
 .timeline {
   margin: 0 -28px;
   padding: 0 28px;
   background: repeating-linear-gradient(transparent 0 calc(var(--rule-h) - 1px), var(--rule) calc(var(--rule-h) - 1px) var(--rule-h));
-}
-/* the red line runs down the whole page */
-[data-tab='tagebuch']::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: var(--margin);
-  width: 2px;
-  background: var(--margin-line);
 }
 .tl-day {
   padding-left: calc(var(--margin) - 28px + 16px);
@@ -770,6 +836,11 @@ button.slot-art:active canvas {
 }
 .ancestor strong {
   font-size: 1.2rem;
+  line-height: 1.2;
+}
+.ancestor > :last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .photo {
   position: relative;
@@ -899,16 +970,16 @@ button.slot-art:active canvas {
 .swatch-dev.swing {
   animation: swing 0.8s ease-in-out;
 }
-:is(.swatch, .window)[aria-checked='true'] {
+:is(.swatch, .daytime)[aria-checked='true'] {
   font-weight: 700;
   box-shadow: inset 0 -4px 0 var(--fg);
 }
 /* the window of the room: by itself, always day, always night */
-.windows {
+.daytimes {
   display: flex;
   gap: 18px;
 }
-.window {
+.daytime {
   display: grid;
   justify-items: center;
   gap: 6px;
@@ -918,7 +989,7 @@ button.slot-art:active canvas {
   background: none;
   cursor: pointer;
 }
-.window-pane {
+.daytime-pane {
   position: relative;
   overflow: hidden;
   width: 84px;
@@ -927,16 +998,16 @@ button.slot-art:active canvas {
   background: linear-gradient(#58a86c 0 0) 0 100% / 100% 12px no-repeat #8ccff0;
   box-shadow: 3px 3px 0 var(--shadow);
 }
-.window[data-choice='night'] .window-pane {
+.daytime[data-choice='night'] .daytime-pane {
   background: linear-gradient(#1d4a45 0 0) 0 100% / 100% 12px no-repeat #27306a;
 }
-.window[data-choice='auto'] .window-pane {
+.daytime[data-choice='auto'] .daytime-pane {
   background:
     linear-gradient(90deg, #58a86c 50%, #1d4a45 50%) 0 100% / 100% 12px no-repeat,
     linear-gradient(90deg, #8ccff0 50%, #27306a 50%);
 }
-.window-sun,
-.window-moon {
+.daytime-sun,
+.daytime-moon {
   position: absolute;
   top: 7px;
   width: 17px;
@@ -946,19 +1017,19 @@ button.slot-art:active canvas {
   transform: translateY(17px);
   transition: transform var(--t-show) var(--ease-back);
 }
-.window-sun {
+.daytime-sun {
   left: 10px;
   background: #ffd45c;
 }
-.window-moon {
+.daytime-moon {
   right: 10px;
   box-shadow: inset -5px -2px 0 #ffeeb0;
 }
-.window[data-choice='day'] .window-moon,
-.window[data-choice='night'] .window-sun {
+.daytime[data-choice='day'] .daytime-moon,
+.daytime[data-choice='night'] .daytime-sun {
   display: none;
 }
-.window[aria-checked='true'] :is(.window-sun, .window-moon) {
+.daytime[aria-checked='true'] :is(.daytime-sun, .daytime-moon) {
   transform: none;
 }
 .check {
@@ -990,22 +1061,6 @@ button.slot-art:active canvas {
   min-width: 2.2em;
   font-weight: 700;
   text-align: right;
-}
-.check-said {
-  font-weight: 600;
-}
-.check-said:empty,
-.backup-said:empty {
-  display: none;
-}
-:is(.check-said, .backup-said).said {
-  animation: said var(--t-move) var(--ease);
-}
-@keyframes said {
-  from {
-    transform: translateX(-8px);
-    opacity: 0;
-  }
 }
 .opt-group.opt-danger {
   margin-top: 34px;
@@ -1260,6 +1315,8 @@ button.slot-art:active canvas {
   --sheet: transparent;
 }
 [data-view='mehr'] .view-head {
+  /* (no paper behind it: it scrolls away with the stack) */
+  position: static;
   color: var(--room-fg, var(--ink));
   background: none;
 }

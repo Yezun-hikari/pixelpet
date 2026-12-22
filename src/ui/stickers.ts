@@ -83,8 +83,8 @@ function over(base: Cell[][], top: Cell[][], x: number, y: number): Cell[][] {
   return out;
 }
 
-/** `cut`: a paper edge of that many pixels around the figure (a die-cut sticker). */
-function toCanvas(cells: Cell[][], scale: number, cut = 0, paper = '#ffffff'): HTMLCanvasElement {
+/** `name`: what is drawn (`data-pic`; the same name and size: the same picture). `cut`: a paper edge of that many pixels around the figure (a die-cut sticker). */
+function toCanvas(name: string, cells: Cell[][], scale: number, cut = 0, paper = '#ffffff'): HTMLCanvasElement {
   const w = cells[0].length + 2 * cut;
   const ht = cells.length + 2 * cut;
   const dpr = Math.min(3, Math.max(1, Math.ceil(window.devicePixelRatio || 1)));
@@ -95,6 +95,7 @@ function toCanvas(cells: Cell[][], scale: number, cut = 0, paper = '#ffffff'): H
   c.style.width = `${w * scale}px`;
   c.style.height = `${ht * scale}px`;
   c.className = 'pix';
+  c.dataset.pic = `${name} ${k}`;
   c.setAttribute('aria-hidden', 'true');
   const ctx = c.getContext('2d')!;
   if (cut) {
@@ -136,12 +137,13 @@ function petCells(look: Look): Cell[][] {
 
 /** A pet in colour, as a die-cut sticker (`cut` = 1) or bare (0). */
 export function petSticker(look: Look, scale = 4, cut = 1): HTMLCanvasElement {
-  return toCanvas(petCells(look), scale, cut);
+  return toCanvas(`${look.form} ${look.hat ?? ''} ${look.senior ? 'senior' : ''}`, petCells(look), scale, cut);
 }
 
 /** A form nobody has seen yet: only its shape, printed on the page (the colour comes from CSS). */
 export function petShape(form: FormId, scale = 4): HTMLCanvasElement {
   const c = toCanvas(
+    `${form} shape`,
     silhouette(PETS[form]).map((r) => [...r].map((ch) => (ch === '.' ? null : '#000000'))),
     scale,
     1,
@@ -159,7 +161,7 @@ export function goods(id: string, scale = 5): HTMLCanvasElement | null {
   const rows = s.filter((r, i) => /[^.]/.test(r) || (s.slice(0, i).some((q) => /[^.]/.test(q)) && s.slice(i).some((q) => /[^.]/.test(q))));
   const cutTop = s.findIndex((r) => /[^.]/.test(r));
   const t = ITEM_TINT[id] ?? { fill: '#ffffff', shade: '#b9b3c4' };
-  return toCanvas(paint(rows, { ...t, bands: t.bands?.map(([a, z, ...c]) => [a - cutTop, z - cutTop, ...c]) }), scale);
+  return toCanvas(id, paint(rows, { ...t, bands: t.bands?.map(([a, z, ...c]) => [a - cutTop, z - cutTop, ...c]) }), scale);
 }
 
 /** A background as a poster. */
@@ -169,7 +171,7 @@ export function poster(id: string, scale = 2): HTMLCanvasElement {
   drawBackground(lcd, id, 0);
   const [paper, half, ink] = POSTER[id] ?? ['#dfe6ea', '#7f93a3', '#33233a'];
   const cells: Cell[][] = Array.from({ length: H }, (_, y) => Array.from({ length: W }, (_, x) => [paper, ink, half][lcd.get(x, y)]));
-  return toCanvas(cells, scale);
+  return toCanvas(id, cells, scale);
 }
 
 // ---------- drawings for places that are still empty ----------
@@ -185,7 +187,7 @@ export type EmptyMotif = keyof typeof EMPTY;
 
 export function emptyMotif(id: EmptyMotif, scale = 5): HTMLCanvasElement {
   const { art: s, fill, shade } = EMPTY[id];
-  return toCanvas(paint(s, { fill, shade }), scale);
+  return toCanvas(id, paint(s, { fill, shade }), scale);
 }
 
 // ---------- patches ----------
@@ -275,6 +277,6 @@ export function patch(id: string, earned: boolean, zoom = 1): HTMLElement {
     add({ class: 'patch-seam', transform: 'translate(3.500 3.500) scale(.93)' });
   } else add({ class: 'patch-open' });
   el.append(svg);
-  el.append(toCanvas(p.motif(), (p.scale ?? 3) * zoom));
+  el.append(toCanvas(id, p.motif(), (p.scale ?? 3) * zoom));
   return el;
 }
