@@ -66,12 +66,12 @@ Ohne `.env.local` läuft das Spiel im Offline-Modus (nur Browser).
 | `src/minigames/` | die vier Minispiele |
 | `src/online/` | Konto, Cloud-Spielstand, Freunde/Besuche/Geschenke/Bestenliste |
 | `src/ui/` | Gerät, Panel, Dialoge |
-| `supabase/` | Migration + Edge Function – **gehören ins `konto`-Repo**, siehe [`supabase/README.md`](supabase/README.md) |
+| `supabase/README.md` | Beschreibung des Backends; Migrationen und Edge Function selbst liegen im [`konto`-Repo](https://github.com/Yezun-hikari/konto) |
 
 ## Deployment
 
-1. Backend ins `konto`-Repo übernehmen (siehe [`supabase/README.md`](supabase/README.md)); dessen Workflow
-   `supabase.yml` spielt Migration und Edge Function ein.
+1. Das Backend liegt im `konto`-Repo (siehe [`supabase/README.md`](supabase/README.md)); dessen Workflow
+   `supabase.yml` spielt Migrationen und Edge Function ein.
 2. Dieses Repo: Settings → Pages → Source **GitHub Actions**.
 3. Settings → Secrets and variables → Actions → **Variables**: `VITE_SUPABASE_URL` und `VITE_SUPABASE_ANON_KEY`
    (dieselben öffentlichen Werte wie im `konto`- und `handwriting`-Repo).

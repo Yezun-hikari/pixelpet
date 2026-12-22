@@ -1,32 +1,11 @@
-# Backend für Pixelpet – gehört ins `konto`-Repo
+# Backend für Pixelpet – liegt im `konto`-Repo
 
 Alle Seiten auf yezun.de teilen **ein** Supabase-Projekt, und dessen Migrationen und Edge Functions liegen laut
 Konvention im Repo [`Yezun-hikari/konto`](https://github.com/Yezun-hikari/konto) (dessen `supabase.yml` deployt sie).
-Die Dateien hier sind deshalb nur die Vorlage zum Übernehmen:
+Dort liegen auch die Dateien für Pixelpet, hier steht nur ihre Beschreibung:
 
-| Datei hier | Ziel im `konto`-Repo |
-|---|---|
-| `migrations/20261209000000_tamagotchi.sql` | `supabase/migrations/20261209000000_tamagotchi.sql` |
-| `migrations/20261210000000_tamagotchi_marriage.sql` | `supabase/migrations/20261210000000_tamagotchi_marriage.sql` |
-| `migrations/20261211000000_tamagotchi_friend_requests.sql` | `supabase/migrations/20261211000000_tamagotchi_friend_requests.sql` |
-| `migrations/20261212000000_tamagotchi_error_codes.sql` | `supabase/migrations/20261212000000_tamagotchi_error_codes.sql` |
-| `migrations/20261213000000_tamagotchi_live_visits.sql` | `supabase/migrations/20261213000000_tamagotchi_live_visits.sql` |
-| `functions/tamagotchi-profile/index.ts` | `supabase/functions/tamagotchi-profile/index.ts` (schreibt jetzt auch `pet_id`) |
-
-**Reihenfolge:** Die Edge Function schreibt die Spalte `pet_id`, die erst die zweite Migration anlegt – Migration und
-Function also zusammen ausrollen (der `supabase.yml`-Workflow im `konto`-Repo macht beides). Der Client kommt mit
-beidem zurecht: Ohne die zweite Migration fehlt nur das Heiraten (er liest die Profile mit `select *`).
-
-Zusätzlich in `supabase/config.toml` des `konto`-Repos (unverändert, die Heirat braucht keine neue Function):
-
-```toml
-# Tamagotchi (yezun.de/tamagotchi): publishes the pet profile (confirmed accounts only, name filter).
-[functions.tamagotchi-profile]
-verify_jwt = true
-```
-
-Die Edge Function benutzt `../_server/http.ts` (CORS nur für `https://yezun.de` und localhost) und
-`../_shared/profanity.ts` (`checkNickname`) aus dem `konto`-Repo.
+- `supabase/migrations/*_tamagotchi*.sql`
+- `supabase/functions/tamagotchi-profile/index.ts` (benutzt `_server/http.ts` und `_shared/profanity.ts`)
 
 ## Was die Migration anlegt
 
