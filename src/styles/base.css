@@ -12,7 +12,7 @@ html {
 }
 html[data-time='night'] {
   /* as dark as the wall is where the lamp does not reach */
-  background: color-mix(in srgb, var(--wall) 58%, #150f2c);
+  background: color-mix(in srgb, var(--wall) 34%, #150f2c);
 }
 /* the page is not built yet (index.html) */
 .boot body {
