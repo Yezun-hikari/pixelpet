@@ -15,6 +15,6 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.0",
-    "@yezun/konto": "github:Yezun-hikari/konto#61496cfb09819c41032c328032ad59b0300f4e12"
+    "@yezun/konto": "github:Yezun-hikari/konto#f3b42f2aab7a438ba7bb8f1301af1930d43399d2"
   }
 }

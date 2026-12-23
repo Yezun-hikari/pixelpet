@@ -2,7 +2,7 @@
  * Shared yezun.de account (@yezun/konto). No own login form: the chip links to the account page, which returns here.
  * Online features need a registered account with a confirmed email (status 'active').
  */
-import { accountUrl, currentUser, ensureSession, getClient, isConfigured, loginUrl, onAuthChange, ready, refreshUser, type AuthUser } from '@yezun/konto';
+import { accountUrl, currentUser, ensureSession, getClient, isConfigured, loginUrl, onAuthChange, ready, refreshUser, toAuthUser, type AuthUser } from '@yezun/konto';
 
 export type OnlineStatus = 'unconfigured' | 'signedOut' | 'guest' | 'pending' | 'active';
 
@@ -47,10 +47,24 @@ export async function watchAccount(cb: (s: OnlineState) => void): Promise<void> 
   };
   emit(currentUser());
   onAuthChange(emit);
-  const refresh = () => void refreshUser().then(emit, () => undefined);
-  window.addEventListener('pageshow', (e) => e.persisted && refresh());
-  window.addEventListener('storage', (e) => (e.key === null || e.key.startsWith('yezun-games-auth')) && refresh());
-  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && refresh());
+  // Only read the shared session here: refreshUser() writes a new token to localStorage, and answering a storage
+  // event with it makes two open tabs refresh each other's session forever.
+  const read = async () => {
+    try {
+      const { data, error } = await getClient().auth.getSession();
+      if (!error) emit(toAuthUser(data.session?.user)); // error: offline with an expired token, still signed in
+    } catch {
+      /* keep the current state */
+    }
+  };
+  window.addEventListener('pageshow', (e) => e.persisted && void read());
+  window.addEventListener('storage', (e) => (e.key === null || e.key.startsWith('yezun-games-auth')) && void read());
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    // the email may have been confirmed on another device: only a new token shows it
+    if (stateFor(currentUser(), true).status === 'pending') void refreshUser().then(emit, () => undefined);
+    else void read();
+  });
 }
 
 /** A session for reading public data (leaderboard). Guests get an anonymous session from the SDK. */
