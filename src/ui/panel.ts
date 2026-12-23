@@ -2242,6 +2242,17 @@ export class Panel {
       ),
     );
     out.push(group('Konto', this.accountBox()));
+    out.push(
+      group(
+        'Rechtliches',
+        h(
+          'div',
+          { class: 'toolbar wrap' },
+          h('a', { class: 'btn', href: 'https://yezun.de/konto/#/datenschutz', text: 'Datenschutzerklärung' }),
+          h('a', { class: 'btn', href: 'https://yezun.de/konto/#/nutzungsbedingungen', text: 'Nutzungsbedingungen' }),
+        ),
+      ),
+    );
     // far away from everything harmless
     const over = group(
       'Neu anfangen',
