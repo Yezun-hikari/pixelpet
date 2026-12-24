@@ -49,12 +49,14 @@ import { hatched, newGame, normalize } from '../game/sim.ts';
 import type { FormId, Game, GameEvent, Stage } from '../game/types.ts';
 import { currentUser, ready as kontoReady } from '@yezun/konto';
 import { accountUrl, errorMessage, loginUrl, readSession, statusHint } from '../online/account.ts';
+import { PUSH_HINT } from '../online/push.ts';
 import { STICKERS, type AddFriendResult, type Board, type FriendRequest, type Profile, type Proposal } from '../online/social.ts';
 import { closeUp, miniLcd } from './device.ts';
 import { confirmDialog } from './dialogs.ts';
 import { newsText, waitingText } from './nav.ts';
 import { button, formatAge, formatTime, h, keyboardInput, modal, toast, working } from './dom.ts';
 import { coinMark, icon, type IconName } from './icons.ts';
+import { canInstall, install, onInstall } from './install.ts';
 import { keyDemo } from './keydemo.ts';
 import { calm, play, toss } from './motion.ts';
 import { glide, settle, visible } from './change.ts';
@@ -261,6 +263,8 @@ export class Panel {
     });
     onShell((id) => markRadio(this.body, 'data-shell', id));
     onTime(() => this.paintTime());
+    app.onPush = () => this.paintNotify();
+    onInstall(() => this.paintInstall());
     this.show('laden');
     this.findOwner();
   }
@@ -2113,9 +2117,10 @@ export class Panel {
       const paint = () => (state.textContent = box.checked ? 'An' : 'Aus');
       box.addEventListener('change', async () => {
         paint();
-        const error = await on(box.checked);
+        const want = box.checked;
+        const error = await on(want);
         if (error) {
-          box.checked = !box.checked;
+          box.checked = !want;
           paint();
           answer(note, error, false);
         } else {
@@ -2129,6 +2134,23 @@ export class Panel {
       // the whole row is the label: a big touch target
       return h('label', { class: 'check', for: id }, h('span', { class: 'check-text' }, h('span', { class: 'check-label', text: label }), note), h('span', { class: 'check-switch' }, state, box));
     };
+    const notify = toggle(
+      'Benachrichtigungen',
+      app.push.on,
+      async (v) => {
+        if (!v) return app.push.disable();
+        // (called right in the tap, see Push.enable)
+        const answer = await app.push.enable();
+        if (answer === 'denied') return PUSH_HINT.blocked;
+        if (answer !== 'granted') return 'Benachrichtigungen wurden nicht erlaubt.';
+        app.showNotification(`Benachrichtigungen sind an. ${hatched(app.g.pet) ? app.g.pet.name : 'Dein Haustier'} meldet sich hier.`);
+      },
+      '',
+    );
+    notify.classList.add('opt-notify');
+    this.paintNotify(notify);
+    const installBtn = h('div', { class: 'toolbar opt-install' }, button('App installieren', () => void install(), { 'data-focus': 'install' }));
+    this.paintInstall(installBtn);
     out.push(
       group(
         'Einstellungen',
@@ -2142,19 +2164,7 @@ export class Panel {
           },
           'Piepsen wie ein echtes Gerät; auf dem Handy kurzes Vibrieren bei Tastendruck.',
         ),
-        toggle(
-          'Benachrichtigungen',
-          g.settings.notify,
-          async (v) => {
-            if (v && typeof Notification !== 'undefined' && Notification.permission !== 'granted') {
-              const p = await Notification.requestPermission();
-              if (p !== 'granted') return 'Benachrichtigungen wurden im Browser nicht erlaubt.';
-            }
-            app.g.settings.notify = v;
-            app.act([]);
-          },
-          'Meldet sich, wenn dein Haustier ruft – solange die Seite in einem Tab offen ist.',
-        ),
+        notify,
         toggle(
           'Für Freunde und Bestenliste sichtbar',
           g.settings.listed,
@@ -2165,6 +2175,7 @@ export class Panel {
           },
           'Nur mit Konto. Sichtbar sind Name, Form, Alter und Fortschritt deines Haustiers sowie dein Benutzername.',
         ),
+        installBtn,
       ),
     );
 
@@ -2279,6 +2290,25 @@ export class Panel {
     this.countNews();
     if (this.view === 'optionen') this.render();
     return true;
+  }
+
+  /** The switch for notifications: what this device really does now (permission, account and network change by themselves). */
+  private paintNotify(row = this.body.querySelector<HTMLElement>('.opt-notify')): void {
+    if (!row) return;
+    const { on, status } = this.app.push;
+    const box = row.querySelector('input')!;
+    box.checked = on;
+    // nothing to switch here
+    box.disabled = status === 'install' || status === 'old-ios' || status === 'unsupported';
+    row.querySelector('.check-state')!.textContent = on ? 'An' : 'Aus';
+    const note = row.querySelector<HTMLElement>('.check-help')!;
+    if (note.textContent === PUSH_HINT[status]) return;
+    note.className = 'small muted check-help';
+    note.textContent = PUSH_HINT[status];
+  }
+
+  private paintInstall(row = this.body.querySelector<HTMLElement>('.opt-install')): void {
+    if (row) row.hidden = !canInstall();
   }
 
   /** The chosen window in the options, and what "Automatisch" means right now. */

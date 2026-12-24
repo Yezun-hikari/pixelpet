@@ -1108,6 +1108,14 @@ button.slot-art:active canvas {
 .switch:checked::after {
   transform: translateX(24px);
 }
+/* nothing to switch on this device (the help says why) */
+.check:has(.switch:disabled),
+.switch:disabled {
+  cursor: default;
+}
+.switch:disabled {
+  opacity: 0.5;
+}
 @container panel (max-width: 540px) {
   .opt-group {
     grid-template-columns: minmax(0, 1fr);

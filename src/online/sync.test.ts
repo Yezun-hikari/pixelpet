@@ -1,14 +1,17 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as A from '../game/actions.ts';
-import { advance, hatched, newGame } from '../game/sim.ts';
+import { advance, hatched, newGame, startNextGeneration } from '../game/sim.ts';
 import type { Game } from '../game/types.ts';
-import type { Db } from './cloud.ts';
-import { GUEST_KEY, meaningful, playedWith, Sync, type SyncDeps } from './sync.ts';
+import { planNotices } from '../game/plan.ts';
+import { saveCloud, type Db } from './cloud.ts';
+import { GUEST_KEY, meaningful, playedWith, Sync, withPlan, type PushPlan, type SyncDeps } from './sync.ts';
 
 /** In-memory stand-in for the tamagotchi_saves table (only the calls cloud.ts makes). */
 class FakeDb {
   rows = new Map<string, { state: unknown; rev: number }>();
   offline = false;
+  /** The next save is stored, but its answer never arrives. */
+  loseAnswer = false;
   /** While set, every request waits for it (a slow network). */
   hold: Promise<void> | null = null;
 
@@ -17,8 +20,13 @@ class FakeDb {
     const filters: Record<string, unknown> = {};
     let op: 'select' | 'insert' | 'update' = 'select';
     let payload: Record<string, unknown> = {};
-    const run = () => {
+    const run = (): { data: unknown; error: unknown } => {
       if (db.offline) return { data: null, error: { message: 'offline' } };
+      if (db.loseAnswer && op !== 'select') {
+        db.loseAnswer = false;
+        run();
+        return { data: null, error: { message: 'connection lost' } };
+      }
       const uid = (filters.user_id ?? payload.user_id) as string;
       const row = db.rows.get(uid);
       if (op === 'insert') {
@@ -681,5 +689,427 @@ describe('upload retries', () => {
     await sync.flush(true);
     expect((db.rows.get('u1')!.state as Game).coins).toBe(55);
     expect(sync.cloudError).toBe(false);
+  });
+});
+
+describe('plan of the notifications in the cloud save', () => {
+  type Saved = Game & { push?: PushPlan };
+  const row = (db: FakeDb) => db.rows.get('u1')! as { state: Saved; rev: number };
+
+  it('is made for the revision of that very save, and only for the cloud', async () => {
+    const storage = new MemStorage();
+    storage.setItem(GUEST_KEY, JSON.stringify({ game: hatchedGame('Bobo'), rev: null }));
+    const { sync, db } = setup({ storage });
+    await sync.setAccount(active());
+    for (let rev = 1; rev <= 3; rev++) {
+      expect(row(db).rev).toBe(rev);
+      expect(row(db).state.push!.rev).toBe(rev);
+      expect(row(db).state.push!.items).toEqual(planNotices(sync.game, NOW));
+      expect(row(db).state.push!.items.length).toBeGreaterThan(0);
+      A.feed(sync.game, 'meal');
+      sync.changed(true);
+      await sync.flush(true);
+    }
+    expect(sync.game).not.toHaveProperty('push');
+    for (const v of storage.m.values()) expect(v).not.toContain('"push"');
+    // the next device does not carry it along either
+    const b = setup({ db });
+    await b.sync.setAccount(active());
+    expect(b.sync.game.pet.name).toBe('Bobo');
+    expect(b.sync.game).not.toHaveProperty('push');
+  });
+
+  it('fits the new revision after another device saved in between', async () => {
+    const db = new FakeDb();
+    const { sync } = setup({ db });
+    await sync.setAccount(active());
+    row(db).rev = 7; // only simulated: same savedAt
+    A.toggleLight(sync.game);
+    sync.changed(true);
+    await sync.flush(true);
+    expect(row(db).rev).toBe(8);
+    expect(row(db).state.push!.rev).toBe(8);
+  });
+
+  it('never stands in the way of saving', () => {
+    const g = hatchedGame('Bobo');
+    expect(withPlan(g, 2, NOW).push!.rev).toBe(2);
+    g.log = Array.from({ length: 40 }, () => ({ t: 0, text: 'ä'.repeat(500) }));
+    expect(withPlan(g, 2, NOW)).toBe(g); // near the server's limit
+    const broken = { ...hatchedGame('Bobo'), log: null } as unknown as Game;
+    expect(withPlan(broken, 2, NOW)).toBe(broken);
+  });
+
+  it('an action during an upload goes out right after it when the page is hidden', async () => {
+    const db = new FakeDb();
+    const { sync } = setup({ db });
+    await sync.setAccount(active());
+    let go!: () => void;
+    db.hold = new Promise((r) => (go = r));
+    sync.game.coins = 100;
+    sync.changed(true);
+    const first = sync.flush(true);
+    sync.game.coins = 200;
+    sync.changed(true);
+    const second = sync.flush(true, true);
+    go();
+    await Promise.all([first, second]);
+    expect(row(db).state.coins).toBe(200);
+    expect(row(db).state.push!.rev).toBe(row(db).rev);
+    // no endless tries without a network
+    db.offline = true;
+    sync.changed(true);
+    const a = sync.flush(true);
+    sync.changed(true);
+    await Promise.all([a, sync.flush(true, true)]);
+    expect(sync.cloudError).toBe(true);
+  });
+
+  it('a save of a page that closes asks the browser to finish it, if it is small enough', async () => {
+    const sent: (RequestInit | undefined)[] = [];
+    const db = (body: string) => {
+      const b = {
+        fetch: async (_u: string, init?: RequestInit) => void sent.push(init),
+        update: () => b,
+        eq: () => b,
+        select: () => b,
+        then: (res: (v: unknown) => unknown) => b.fetch('x', { method: 'PATCH', body }).then(() => res({ data: [{ rev: 2 }], error: null })),
+      };
+      return { from: () => b } as unknown as Db;
+    };
+    expect(await saveCloud(db('{}'), 'u1', {}, 1, true)).toBe(2);
+    await saveCloud(db('{}'), 'u1', {}, 1);
+    await saveCloud(db('ä'.repeat(30_000)), 'u1', {}, 1, true);
+    expect(sent.map((i) => i?.keepalive)).toEqual([true, undefined, undefined]);
+    expect(sent[0]).toMatchObject({ method: 'PATCH', body: '{}' });
+  });
+});
+
+describe('an upload whose answer never arrived is recognised as the own one', () => {
+  type Row = { state: Game & { upload?: string; push?: PushPlan }; rev: number };
+  const row = (db: FakeDb) => db.rows.get('u1') as Row;
+
+  /** Signed in, with a pet in the account at revision 1. */
+  async function playing() {
+    const storage = new MemStorage();
+    storage.setItem(GUEST_KEY, JSON.stringify({ game: hatchedGame('Bobo'), rev: null }));
+    const db = new FakeDb();
+    const replaced: (string | null)[] = [];
+    const s = setup({ storage, db });
+    s.deps.replaced = (_g, why) => void replaced.push(why);
+    await s.sync.setAccount(active());
+    replaced.length = 0;
+    return { ...s, replaced };
+  }
+  const earn = (s: Sync, coins: number) => {
+    s.game.coins = coins;
+    s.changed(true);
+  };
+  /** The app is started again with what the browser kept. */
+  const reopen = async (storage: MemStorage, db: FakeDb) => {
+    const s = setup({ storage, db });
+    await s.sync.setAccount(active());
+    return s.sync;
+  };
+
+  it('(a) the next action is kept and uploaded on top', async () => {
+    const { sync, db, replaced } = await playing();
+    const g = sync.game;
+    db.loseAnswer = true;
+    earn(sync, 100);
+    await sync.flush(true);
+    expect(sync.cloudError).toBe(true);
+    expect(row(db).rev).toBe(2);
+    earn(sync, 200);
+    await sync.flush(true);
+    expect(sync.game).toBe(g);
+    expect(replaced).toEqual([]);
+    expect(row(db)).toMatchObject({ rev: 3, state: { coins: 200, push: { rev: 3 } } });
+    expect(sync.cloudError).toBe(false);
+    earn(sync, 300);
+    await sync.flush(true);
+    expect(row(db)).toMatchObject({ rev: 4, state: { coins: 300 } });
+  });
+
+  it('(a) without a new action the retry finds it saved already', async () => {
+    const { sync, db, replaced } = await playing();
+    db.loseAnswer = true;
+    earn(sync, 100);
+    await sync.flush(true);
+    await sync.flush(true);
+    expect(replaced).toEqual([]);
+    expect(sync.game.coins).toBe(100);
+    expect(row(db)).toMatchObject({ state: { coins: 100 } });
+    expect(sync.cloudError).toBe(false);
+  });
+
+  it('(a) also for the very first save and for the older of two unanswered uploads', async () => {
+    const storage = new MemStorage();
+    storage.setItem(GUEST_KEY, JSON.stringify({ game: hatchedGame('Bobo'), rev: null }));
+    const { sync, db } = setup({ storage });
+    db.loseAnswer = true;
+    await sync.setAccount(active());
+    expect(row(db).rev).toBe(1);
+    db.offline = true; // the second one does not even get there
+    earn(sync, 100);
+    await sync.flush(true);
+    db.offline = false;
+    await sync.flush(true);
+    expect(row(db)).toMatchObject({ rev: 2, state: { coins: 100 } });
+    expect(sync.game.pet.name).toBe('Bobo');
+    expect(storage.getItem(GUEST_KEY)).toBeNull();
+  });
+
+  it('(b) looking for news during an upload waits for it', async () => {
+    const { sync, db, replaced } = await playing();
+    const g = sync.game;
+    let go!: () => void;
+    db.hold = new Promise((r) => (go = r));
+    earn(sync, 100);
+    const up = sync.flush(true);
+    earn(sync, 200);
+    const pull = sync.pull();
+    go();
+    db.hold = null;
+    await Promise.all([up, pull]);
+    expect(sync.game).toBe(g);
+    expect(replaced).toEqual([]);
+    await sync.flush(true);
+    expect(row(db).state.coins).toBe(200);
+  });
+
+  it('(b) an answer from before an upload is not taken for news', async () => {
+    const { sync, db, replaced } = await playing();
+    let go!: () => void;
+    const slow = new Promise<void>((r) => (go = r));
+    const from = db.from.bind(db);
+    const old = structuredClone(row(db));
+    let first = true;
+    db.from = (t: string) => {
+      const b = from(t);
+      if (first) {
+        first = false;
+        b.maybeSingle = async () => (await slow, { data: old, error: null });
+      }
+      return b;
+    };
+    const pull = sync.pull();
+    earn(sync, 100);
+    await sync.flush(true);
+    go();
+    await pull;
+    expect(sync.game.coins).toBe(100);
+    expect(replaced).toEqual([]);
+    expect(row(db).rev).toBe(2);
+  });
+
+  it('(b) looking for news after a lost answer keeps the game and what was done since', async () => {
+    const { sync, db, replaced } = await playing();
+    db.loseAnswer = true;
+    earn(sync, 100);
+    await sync.flush(true);
+    earn(sync, 200);
+    await sync.pull();
+    expect(replaced).toEqual([]);
+    expect(sync.game.coins).toBe(200);
+    await sync.flush(true);
+    expect(row(db)).toMatchObject({ rev: 3, state: { coins: 200 } });
+  });
+
+  it('(a) also after many tries without connection', async () => {
+    const { sync, db, replaced } = await playing();
+    db.loseAnswer = true;
+    earn(sync, 100);
+    await sync.flush(true);
+    db.offline = true;
+    for (let i = 1; i <= 40; i++) {
+      earn(sync, 100 + i);
+      await sync.flush(true);
+    }
+    db.offline = false;
+    await sync.flush(true);
+    expect(replaced).toEqual([]);
+    expect(sync.game.coins).toBe(140);
+    expect(row(db)).toMatchObject({ rev: 3, state: { coins: 140 } });
+  });
+
+  it('an upload of the last visit is still recognised when the opened copy equals the account', async () => {
+    const { sync, db, storage } = await playing();
+    await sync.flush(true);
+    const at = row(db);
+    const st = JSON.parse(storage.getItem('tamagotchi:u1')!);
+    expect(st).toMatchObject({ rev: at.rev, game: { savedAt: at.state.savedAt } });
+    const late = { id: 'late', savedAt: at.state.savedAt + 5 };
+    storage.setItem('tamagotchi:u1', JSON.stringify({ ...st, sent: [late] }));
+    const next = await reopen(storage, db);
+    db.rows.set('u1', { rev: at.rev + 1, state: { ...at.state, savedAt: late.savedAt, upload: late.id } });
+    earn(next, 200);
+    await next.flush(true);
+    expect(next.game.coins).toBe(200);
+    expect(row(db)).toMatchObject({ rev: at.rev + 2, state: { coins: 200 } });
+  });
+
+  it('(c) closed before the answer came: the newer action counts after opening again', async () => {
+    const { sync, db, storage } = await playing();
+    db.loseAnswer = true;
+    earn(sync, 100);
+    const up = sync.flush(true);
+    earn(sync, 200);
+    const killed = new MemStorage();
+    killed.m = new Map(storage.m); // what the browser had at that moment
+    await up;
+    expect(row(db)).toMatchObject({ rev: 2, state: { coins: 100 } });
+    const next = await reopen(killed, db);
+    expect(next.game.coins).toBe(200);
+    expect(row(db)).toMatchObject({ rev: 3, state: { coins: 200 } });
+  });
+
+  it('(c) also with a new egg since, and when the upload arrives only after opening again', async () => {
+    const { sync, db, storage } = await playing();
+    sync.game.pet.stage = 'gone';
+    db.loseAnswer = true;
+    earn(sync, 100);
+    await sync.flush(true);
+    const late = structuredClone(row(db));
+    startNextGeneration(sync.game, []);
+    sync.changed(true);
+    const next = await reopen(storage, db);
+    expect(next.game.pet.stage).toBe('egg');
+    expect(row(db)).toMatchObject({ rev: 3, state: { pet: { generation: 2 } } });
+
+    const b = await playing();
+    const before = structuredClone(row(b.db));
+    b.db.offline = true;
+    earn(b.sync, 100);
+    await b.sync.flush(true);
+    const sent = JSON.parse(b.storage.getItem('tamagotchi:u1')!).sent[0];
+    b.db.offline = false;
+    const from = b.db.from.bind(b.db);
+    let n = 0;
+    b.db.from = (t: string) => {
+      // the request of the closed page gets there between loading and the first save
+      if (++n === 2) b.db.rows.set('u1', { rev: 2, state: { ...before.state, coins: 100, savedAt: sent.savedAt, upload: sent.id } });
+      return from(t);
+    };
+    const s2 = setup({ storage: b.storage, db: b.db });
+    earnOffline(b.storage, 200);
+    await s2.sync.setAccount(active());
+    expect(s2.sync.game.coins).toBe(200);
+    expect(row(b.db)).toMatchObject({ rev: 3, state: { coins: 200 } });
+    expect(late.rev).toBe(2);
+  });
+  /** One more action in the browser's copy. */
+  function earnOffline(storage: MemStorage, coins: number): void {
+    const st = JSON.parse(storage.getItem('tamagotchi:u1')!);
+    st.game.coins = coins;
+    st.game.savedAt++;
+    storage.setItem('tamagotchi:u1', JSON.stringify(st));
+  }
+
+  it('another device that saved on top of it still wins', async () => {
+    for (const reopened of [false, true]) {
+      const { sync, db, storage, replaced } = await playing();
+      db.loseAnswer = true;
+      earn(sync, 100);
+      await sync.flush(true);
+      const other = setup({ db });
+      await other.sync.setAccount(active());
+      earn(other.sync, 555);
+      await other.sync.flush(true);
+      expect(row(db)).toMatchObject({ rev: 3, state: { coins: 555 } });
+      earn(sync, 200);
+      const now = reopened ? await reopen(storage, db) : sync;
+      if (!reopened) await sync.flush(true);
+      expect(now.game.coins).toBe(555);
+      expect(row(db)).toMatchObject({ rev: 3, state: { coins: 555 } });
+      if (!reopened) expect(replaced).toEqual(['Spielstand von einem anderen Gerät geladen.']);
+    }
+  });
+
+  it('another device with the same savedAt, or an old one that carries the id along, is not taken for this one', async () => {
+    for (const other of [{ upload: 'someone-else' }, { savedAt: 5 }]) {
+      const { sync, db } = await playing();
+      db.loseAnswer = true;
+      earn(sync, 100);
+      await sync.flush(true);
+      const r = row(db);
+      db.rows.set('u1', { rev: 3, state: { ...r.state, coins: 555, ...other } });
+      earn(sync, 200);
+      await sync.flush(true);
+      expect(sync.game.coins).toBe(555);
+    }
+  });
+
+  it('a gift from the time of the lost answer is there exactly once', async () => {
+    const { sync, db, storage } = await playing();
+    const apples = sync.game.inventory.apfel;
+    db.loseAnswer = true;
+    sync.mail({ id: 'g1', kind: 'gift', item: 'apfel', from: 'bob' });
+    const up = sync.flush(true);
+    sync.mail({ id: 'g2', kind: 'gift', item: 'apfel', from: 'bob' });
+    await up;
+    const next = await reopen(storage, db);
+    expect(next.game.inventory.apfel).toBe(apples + 2);
+    await sync.flush(true);
+    expect(sync.game.inventory.apfel).toBe(apples + 2);
+    expect(row(db).state.inventory.apfel).toBe(apples + 2);
+  });
+
+  it('an answer that comes after the account was switched does not touch the other account', async () => {
+    const { sync, db, storage } = await playing();
+    let go!: () => void;
+    db.hold = new Promise((r) => (go = r));
+    earn(sync, 100);
+    const up = sync.flush(true);
+    const sw = sync.setAccount({ status: 'signedOut' });
+    await sw;
+    expect(JSON.parse(storage.getItem('tamagotchi:u1')!).sent).toHaveLength(1);
+    db.hold = null;
+    go();
+    await up;
+    expect(JSON.parse(storage.getItem(GUEST_KEY)!).rev).toBeNull();
+    await sync.setAccount(active());
+    expect(sync.game.coins).toBe(100);
+    expect(row(db).rev).toBe(2);
+  });
+
+  it('a hanging upload does not block looking for news for ever, and its late answer changes nothing', async () => {
+    vi.useFakeTimers();
+    try {
+      const { sync, db } = await playing();
+      let go!: () => void;
+      db.hold = new Promise((r) => (go = r));
+      earn(sync, 100);
+      const up = sync.flush(true);
+      db.hold = null;
+      const r = row(db);
+      db.rows.set('u1', { rev: 2, state: { ...r.state, coins: 555, savedAt: r.state.savedAt + 7, upload: 'other' } });
+      const pull = sync.pull();
+      await vi.advanceTimersByTimeAsync(60_000);
+      await pull;
+      expect(sync.game.coins).toBe(555);
+      go();
+      await up;
+      expect(sync.game.coins).toBe(555);
+      expect(sync.cloudError).toBe(false);
+      earn(sync, 600);
+      await sync.flush(true);
+      expect(row(db)).toMatchObject({ rev: 3, state: { coins: 600 } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('the id stays out of the game; old and damaged copies in the browser load', async () => {
+    const { sync, db, storage } = await playing();
+    expect(typeof row(db).state.upload).toBe('string');
+    expect(sync.game).not.toHaveProperty('upload');
+    expect((await reopen(new MemStorage(), db)).game).not.toHaveProperty('upload');
+    expect(JSON.parse(storage.getItem('tamagotchi:u1')!)).not.toHaveProperty('sent'); // answered
+    for (const sent of [undefined, null, 'x', [null, 5, {}]]) {
+      const st = JSON.parse(storage.getItem('tamagotchi:u1')!);
+      storage.setItem('tamagotchi:u1', JSON.stringify({ ...st, sent }));
+      expect((await reopen(storage, db)).game.pet.name).toBe('Bobo');
+    }
   });
 });

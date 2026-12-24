@@ -7,10 +7,11 @@
  * pet, the player chooses which one to keep (never silently overwritten).
  */
 import { applyMail, type MailOp } from '../game/actions.ts';
+import { planNotices, type Notice } from '../game/plan.ts';
 import { advance, newGame, normalize, ownNumber } from '../game/sim.ts';
 import type { Game, GameEvent } from '../game/types.ts';
 import type { OnlineState } from './account.ts';
-import { loadCloud, saveCloud, StaleSave, type Db } from './cloud.ts';
+import { loadCloud, saveCloud, StaleSave, type CloudSave, type Db } from './cloud.ts';
 
 export const GUEST_KEY = 'tamagotchi';
 const accountKey = (uid: string) => `tamagotchi:${uid}`;
@@ -21,6 +22,56 @@ interface Stored {
   rev: number | null;
   /** Mailbox deliveries not yet confirmed in the cloud save (re-applied if another device's save wins). */
   pending?: MailOp[];
+  /** Uploads of this copy whose answer has not arrived: the account may have one of them already. */
+  sent?: Sent[];
+}
+
+/**
+ * An upload, as it can be recognised in the account: its id travels in the save (`upload`). An old client carries the id
+ * along into its own saves, but then with another savedAt. (savedAt alone could be the same on two devices.)
+ */
+interface Sent {
+  id: string;
+  savedAt: number;
+}
+/** Every try without connection adds one, and it is mostly the first that got through: enough for days (about 50 bytes each). */
+const SENT_MAX = 500;
+
+function isOwn(sent: Sent[], state: unknown): boolean {
+  const st = state as { upload?: unknown; savedAt?: unknown } | null | undefined;
+  return !!st && sent.some((s) => s.id === st.upload && s.savedAt === st.savedAt);
+}
+
+/** A pull waits this long for a running upload (a request can hang for minutes on a phone that was asleep). */
+const PULL_WAIT_MS = 15_000;
+
+function atMost(p: Promise<unknown>, ms: number): Promise<void> {
+  return new Promise((done) => {
+    const timer = setTimeout(done, ms);
+    void p.catch(() => undefined).then(() => (clearTimeout(timer), done()));
+  });
+}
+
+/** The upcoming notices as they travel in the cloud save (Web Push). They only count for the revision they were made for. */
+export interface PushPlan {
+  rev: number;
+  items: Notice[];
+}
+
+/**
+ * The server takes at most 64 KB as jsonb, which is up to half as big again as the JSON text: a save that gets near it
+ * goes without a plan (no notifications while closed, but it is saved).
+ */
+const PLAN_STATE_MAX = 40_000;
+
+/** What is uploaded: the game and what it will have to say, for the revision `rev` this very save gets. */
+export function withPlan(game: Game, rev: number, now: number): Game & { push?: PushPlan } {
+  try {
+    const state = { ...game, push: { rev, items: planNotices(game, now) } };
+    return new TextEncoder().encode(JSON.stringify(state)).length <= PLAN_STATE_MAX ? state : game;
+  } catch {
+    return game; // saving comes first
+  }
 }
 
 export interface SyncDeps {
@@ -59,6 +110,10 @@ export class Sync {
   private busyFrom: string | null = null;
   /** Applied mailbox deliveries that the cloud save does not contain yet. */
   private pending: MailOp[] = [];
+  /** Uploads since `rev` without an answer (see Stored.sent). */
+  private sent: Sent[] = [];
+  /** Changes when another save or account takes over: answers to requests from before do not count any more. */
+  private epoch = 0;
   cloudError = false;
   /** Events of the catch-up since the last visit (taken once by the app for the "while you were away" summary). */
   offline: GameEvent[];
@@ -131,12 +186,13 @@ export class Sync {
     try {
       const raw = this.d.storage.getItem(key);
       if (!raw) return null;
-      const parsed = JSON.parse(raw) as { game?: unknown; rev?: number | null; pending?: unknown } | null;
+      const parsed = JSON.parse(raw) as { game?: unknown; rev?: number | null; pending?: unknown; sent?: unknown } | null;
       // old format: the game itself
       const game = normalize(parsed && 'game' in parsed ? parsed.game : parsed, this.d.now());
       if (!game) return null;
       const pending = parsed && Array.isArray(parsed.pending) ? (parsed.pending as MailOp[]) : [];
-      return { game, rev: parsed && 'rev' in parsed ? (parsed.rev ?? null) : null, pending };
+      const sent = parsed && Array.isArray(parsed.sent) ? (parsed.sent as (Sent | null)[]).filter((x): x is Sent => typeof x?.id === 'string' && typeof x.savedAt === 'number') : [];
+      return { game, rev: parsed && 'rev' in parsed ? (parsed.rev ?? null) : null, pending, sent };
     } catch {
       return null;
     }
@@ -179,90 +235,153 @@ export class Sync {
 
   saveLocal(): void {
     if (this.busy) return;
-    this.write(this.key(), { game: this.game, rev: this.rev, ...(this.online && this.pending.length ? { pending: this.pending } : {}) });
+    this.write(this.key(), { game: this.game, rev: this.rev, ...(this.online && this.pending.length ? { pending: this.pending } : {}), ...(this.online && this.sent.length ? { sent: this.sent } : {}) });
   }
 
-  /** Periodic: uploads if there is an unsaved action (soon after it, or right away with `force`). */
-  async flush(force = false): Promise<void> {
+  /**
+   * Periodic: uploads if there is an unsaved action (soon after it, or right away with `force`). `leaving`: the page is
+   * being hidden or closed.
+   */
+  async flush(force = false, leaving = false): Promise<void> {
     if (!this.online || !this.dirty) return;
     if (!force && this.d.now() - this.dirtySince < 60_000) return;
-    if (this.saving) return this.saving;
-    this.saving = this.upload().finally(() => (this.saving = null));
+    if (this.saving) {
+      await this.saving;
+      // an action made while that upload was under way is not in it; after an error the next try has to wait
+      if (force && !this.cloudError) await this.flush(true, leaving);
+      return;
+    }
+    this.saving = this.upload(leaving).finally(() => (this.saving = null));
     return this.saving;
   }
 
-  private async upload(retry = true): Promise<void> {
+  private async upload(leaving: boolean, retry = true): Promise<void> {
     const uid = this.state.userId!;
     const g = this.game;
+    const epoch = this.epoch;
     // a snapshot: changes made while the request is under way belong to the next upload
     const snap = JSON.parse(JSON.stringify(g)) as Game;
     this.dirty = false;
-    try {
-      this.rev = await saveCloud(this.d.db(), uid, snap, this.rev);
-      this.baseSavedAt = snap.savedAt;
-      this.cloudError = false;
-      this.failures = 0;
-      this.pending = this.pending.filter((op) => !snap.mailSeen.includes(op.id));
-      this.saveLocal();
-      if (this.read(GUEST_KEY)?.game.pet.id === g.pet.id) this.d.storage.removeItem(GUEST_KEY); // moved into the account
-    } catch (e) {
-      if (e instanceof StaleSave) {
-        // Another device saved. If it only simulated (same savedAt as our base, same pet), our game already contains
-        // everything it has: keep ours and save it on top of the new revision.
-        if (retry && this.state.userId === uid && !this.busy) {
-          try {
-            const cloud = await loadCloud(this.d.db(), uid);
-            const st = cloud?.state as Partial<Game> | undefined;
-            if (cloud && st && this.baseSavedAt !== null && st.savedAt === this.baseSavedAt && st.pet?.id === g.pet.id && this.game === g) {
-              this.rev = cloud.rev;
-              return await this.upload(false);
-            }
-          } catch {
-            /* fall through */
-          }
-        }
-        await this.pull('Spielstand von einem anderen Gerät geladen.');
-        return;
-      }
+    // noted in the browser before it is sent: the answer may never arrive (connection lost, app closed)
+    const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    this.sent = [...this.sent, { id, savedAt: snap.savedAt }].slice(-SENT_MAX);
+    this.saveLocal();
+    const failed = () => {
       this.dirty = true;
       this.cloudError = true;
       this.failures++;
       // back off: flush() uploads once dirtySince is 60 s old, so this delays the next automatic try
       this.dirtySince = this.d.now() - 60_000 + Math.min(5_000 * 2 ** (this.failures - 1), 5 * 60_000);
+    };
+    try {
+      const rev = await saveCloud(this.d.db(), uid, { ...withPlan(snap, (this.rev ?? 0) + 1, this.d.now()), upload: id }, this.rev, leaving);
+      if (epoch !== this.epoch) return; // another account or save took over while this was under way
+      this.cloudError = false;
+      this.confirm(rev, snap);
+    } catch (e) {
+      if (epoch !== this.epoch) return;
+      if (!(e instanceof StaleSave)) return failed();
+      let cloud: CloudSave | null;
+      try {
+        cloud = await loadCloud(this.d.db(), uid);
+      } catch {
+        if (epoch === this.epoch) failed();
+        return;
+      }
+      if (epoch !== this.epoch || !cloud) return;
+      const st = cloud.state as Partial<Game> | undefined;
+      if (isOwn(this.sent, st)) {
+        // Nobody else: an earlier upload of ours got through, only its answer was lost. Ours goes on top of it.
+        this.adopt(cloud);
+        if (this.dirty && retry) await this.upload(leaving, false);
+        return;
+      }
+      // Another device saved. If it only simulated (same savedAt as our base, same pet), our game already contains
+      // everything it has: keep ours and save it on top of the new revision.
+      if (retry && st && this.baseSavedAt !== null && st.savedAt === this.baseSavedAt && st.pet?.id === g.pet.id && this.game === g) {
+        this.rev = cloud.rev;
+        this.sent = [];
+        await this.upload(leaving, false);
+        return;
+      }
+      this.take(cloud, 'Spielstand von einem anderen Gerät geladen.');
     }
   }
 
-  /** Loads the account's save if another device saved a newer revision. */
+  /** The account has our save `saved` as revision `rev`. */
+  private confirm(rev: number, saved: Game): void {
+    this.rev = rev;
+    this.baseSavedAt = saved.savedAt;
+    this.sent = []; // (an older one still under way comes too late: its revision is taken)
+    this.failures = 0;
+    this.pending = this.pending.filter((op) => !saved.mailSeen?.includes(op.id));
+    this.saveLocal();
+    if (this.read(GUEST_KEY)?.game.pet.id === saved.pet.id) this.d.storage.removeItem(GUEST_KEY); // moved into the account
+  }
+
+  /** The account's save is an upload of ours without an answer: the game goes on, what came after it is uploaded. */
+  private adopt(cloud: CloudSave): void {
+    const saved = cloud.state as Game;
+    this.epoch++;
+    this.confirm(cloud.rev, saved);
+    this.stillDirty(saved.savedAt);
+  }
+
+  /** Something was done since the save of `savedAt` (every action changes it): it has to be uploaded. */
+  private stillDirty(savedAt: number): void {
+    this.dirty ||= this.game.savedAt !== savedAt;
+    if (this.dirty) this.dirtySince = this.d.now() - 50_000;
+    else this.cloudError = false;
+  }
+
+  /** Loads the account's save if another device saved a newer revision (`why`: in any case, and what the player is told). */
   async pull(why: string | null = null): Promise<void> {
     if (!this.online) return;
     const uid = this.state.userId!;
+    const mine = () => this.online && this.state.userId === uid;
     try {
-      const cloud = await loadCloud(this.d.db(), uid);
-      // reachable again; with an action still waiting for its upload the error stays until that upload succeeds
-      if (!this.dirty) this.cloudError = false;
-      if (!cloud || !this.online || this.state.userId !== uid) return;
-      if (cloud.rev === this.rev && !why) return;
-      const g = normalize(cloud.state, this.d.now());
-      if (!g) return;
-      // another device only simulated since our base: nothing new for us (our game is at least as far)
-      if (!why && g.savedAt === this.baseSavedAt && g.pet.id === this.game.pet.id) {
-        this.rev = cloud.rev;
-        this.saveLocal();
+      for (let i = 0; i < 3; i++) {
+        // an upload under way first: in between, the account may hold a save this device does not know as its own yet
+        if (this.saving) await atMost(this.saving, PULL_WAIT_MS);
+        if (!mine()) return;
+        const { rev, epoch } = this;
+        const cloud = await loadCloud(this.d.db(), uid);
+        if (!mine()) return;
+        // saved meanwhile: this answer may be older than that save
+        if (rev !== this.rev || epoch !== this.epoch || (this.saving && i < 2)) continue;
+        // reachable again; with an action still waiting for its upload the error stays until that upload succeeds
+        if (!this.dirty) this.cloudError = false;
+        if (cloud && (cloud.rev !== this.rev || why)) this.take(cloud, why);
         return;
       }
-      this.baseSavedAt = g.savedAt;
-      const ev = advance(g, this.d.now());
-      // gifts, visits and marriages this device received must not get lost
-      const reapplied = this.reapply(g);
-      this.game = g;
-      this.rev = cloud.rev;
-      this.dirty = false;
-      if (reapplied) this.changed(true);
-      else this.saveLocal();
-      this.d.replaced(g, why ?? 'Spielstand von einem anderen Gerät geladen.', ev);
     } catch {
       this.cloudError = true;
     }
+  }
+
+  /** The account has another revision than the one this device knows. */
+  private take(cloud: CloudSave, why: string | null): void {
+    if (isOwn(this.sent, cloud.state)) return this.adopt(cloud);
+    const g = normalize(cloud.state, this.d.now());
+    if (!g) return;
+    this.epoch++;
+    this.sent = [];
+    this.rev = cloud.rev;
+    // another device only simulated since our base: nothing new for us (our game is at least as far)
+    if (!why && g.savedAt === this.baseSavedAt && g.pet.id === this.game.pet.id) {
+      this.stillDirty(g.savedAt);
+      this.saveLocal();
+      return;
+    }
+    this.baseSavedAt = g.savedAt;
+    const ev = advance(g, this.d.now());
+    // gifts, visits and marriages this device received must not get lost
+    const reapplied = this.reapply(g);
+    this.game = g;
+    this.dirty = false;
+    if (reapplied) this.changed(true);
+    else this.saveLocal();
+    this.d.replaced(g, why ?? 'Spielstand von einem anderen Gerät geladen.', ev);
   }
 
   /**
@@ -310,18 +429,21 @@ export class Sync {
     }
     // From here until finish() nothing touches storage or the cloud: the shown game may be the wrong one.
     this.busy = true;
+    this.epoch++;
     this.busyFrom = wasOnline ? (prevUser ?? null) : null;
     this.state = s;
     this.rev = null;
     this.baseSavedAt = null;
     this.pending = [];
+    this.sent = [];
     this.dirty = false;
-    const finish = (game: Game, rev: number | null, base: number | null, pending: MailOp[], why: string | null, upload: boolean): Promise<void> => {
+    const finish = (game: Game, rev: number | null, base: number | null, pending: MailOp[], why: string | null, upload: boolean, sent: Sent[] = []): Promise<void> => {
       this.busy = false;
       this.busyFrom = null;
       this.rev = rev;
       this.baseSavedAt = base;
       this.pending = pending;
+      this.sent = sent;
       const ev = advance(game, this.d.now());
       // the start's catch-up was the browser pet's: another pet's catch-up comes with replaced()
       if (game !== this.game) this.offline = [];
@@ -343,18 +465,18 @@ export class Sync {
       const guest = this.read(GUEST_KEY);
       // the browser pet as it is on screen right now (more recent than its stored copy)
       const guestGame = guest && !wasOnline && this.game.pet.id === guest.game.pet.id ? this.game : guest?.game;
-      let cloud: { game: Game; rev: number } | null = null;
+      let cloud: { game: Game; rev: number; own: boolean } | null = null;
       try {
         const c = await loadCloud(this.d.db(), uid);
         this.cloudError = false;
         const g = c && normalize(c.state, this.d.now());
-        if (c && g) cloud = { game: g, rev: c.rev };
+        if (c && g) cloud = { game: g, rev: c.rev, own: !!cached && isOwn(cached.sent ?? [], c.state) };
       } catch {
         // offline: play the cached copy, upload later
         this.cloudError = true;
         const g = cached?.game ?? guestGame ?? newGame(this.d.now());
         if (cached) this.dropPlaceholder(guestGame, g);
-        await finish(g, cached?.rev ?? null, null, cached?.pending ?? [], 'Offline – dein Spielstand wird hochgeladen, sobald wieder Verbindung besteht.', false);
+        await finish(g, cached?.rev ?? null, null, cached?.pending ?? [], 'Offline – dein Spielstand wird hochgeladen, sobald wieder Verbindung besteht.', false, cached?.sent);
         this.dirty = true;
         return;
       }
@@ -369,7 +491,10 @@ export class Sync {
         rev = cloud.rev;
         base = cloud.game.savedAt;
         // offline progress of this device, based on the same revision
-        if (cached && cached.rev === cloud.rev && cached.game.pet.id === game.pet.id && cached.game.savedAt > game.savedAt) {
+        const ahead = cached && cached.rev === cloud.rev && cached.game.pet.id === game.pet.id && cached.game.savedAt > game.savedAt;
+        // the account has an upload of this very copy (closed before the answer came): anything done after it counts
+        const after = cached && cloud.own && cached.game.savedAt !== game.savedAt;
+        if (cached && (ahead || after)) {
           game = cached.game;
           dirty = true;
         }
@@ -391,7 +516,9 @@ export class Sync {
       // deliveries this device applied (or parked) before but never uploaded
       this.pending = cached?.pending ?? [];
       if (this.reapply(game)) dirty = true;
-      await finish(game, rev, base, this.pending, why, dirty);
+      // an upload of the last visit may still arrive on top of the same revision
+      const sent = cached && cached.rev === rev ? cached.sent : [];
+      await finish(game, rev, base, this.pending, why, dirty, sent);
     } finally {
       this.busy = false;
       this.busyFrom = null;
