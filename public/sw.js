@@ -3,7 +3,7 @@
 // keep index.html for 10 minutes: an old page would load the old bundle after a deploy); offline the cached copy.
 // Other same-origin assets (hashed by Vite): cache first. Only successful responses are cached.
 // Supabase and other foreign origins are never touched.
-const CACHE = 'pixelpet-v9';
+const CACHE = 'pixelpet-v10';
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => {
@@ -17,6 +17,37 @@ function put(req, res) {
   const copy = res.clone();
   caches.open(CACHE).then((c) => c.put(req, copy));
 }
+
+// Web Push: { title, body, tag } from the server (see README). Browsers want a notification for every push, so one is
+// shown whatever arrives; its content is only ever used as text.
+const TAGS = ['pixelpet', 'pixelpet-social'];
+self.addEventListener('push', (e) => {
+  let msg = null;
+  try {
+    msg = e.data && e.data.json();
+  } catch {
+    /* no JSON */
+  }
+  const text = (v, max, other) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : other);
+  const file = (name) => new URL(name, self.registration.scope).href;
+  const body = text(msg && msg.body, 200, 'Schau mal nach deinem Haustier!');
+  const tag = msg && TAGS.includes(msg.tag) ? msg.tag : TAGS[0];
+  const show = (renotify) =>
+    self.registration.showNotification(text(msg && msg.title, 60, 'Pixelpet'), { body, tag, renotify, lang: 'de', icon: file('icon-192.png'), badge: file('badge-96.png') });
+  // it replaces the one before it: with a sound, unless the open page has just said the same
+  e.waitUntil(
+    self.registration
+      .getNotifications({ tag })
+      .then((old) => !old.some((n) => n.body === body), () => true)
+      .then(show),
+  );
+});
+
+// The browser changed this device's address. Only a page has the session to tell the server: an open one does it now,
+// otherwise the next start (online/push.ts).
+self.addEventListener('pushsubscriptionchange', (e) => {
+  e.waitUntil(self.clients.matchAll({ type: 'window' }).then((list) => list.forEach((c) => c.postMessage('pixelpet-push'))));
+});
 
 // Notifications come from here (Android shows no others): a tap opens the game
 self.addEventListener('notificationclick', (e) => {

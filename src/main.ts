@@ -7,6 +7,7 @@ import { accountUrl, chipLabel, getClient, loginUrl, safeConfigured } from './on
 import { supabaseTransport } from './online/live.ts';
 import { h, setFocusFallback, setMessageSink } from './ui/dom.ts';
 import { coinMark, icon } from './ui/icons.ts';
+import { initInstall } from './ui/install.ts';
 import { calm, onMoment, play as playOnce, toss } from './ui/motion.ts';
 import type { LineState } from './ui/msgline.ts';
 import { Nav } from './ui/nav.ts';
@@ -17,6 +18,8 @@ import { initShell } from './ui/shell.ts';
 import { initTime } from './ui/time.ts';
 import { Visits } from './ui/visit.ts';
 
+// (the browser's offer comes once, early)
+initInstall();
 initShell();
 // (asked later, when the lamp is tapped)
 initTime();

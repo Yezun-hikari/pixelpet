@@ -147,7 +147,7 @@ export function normalize(raw: unknown, now: number): Game | null {
   const arr = <T>(v: T[] | undefined, d: T[]): T[] => (Array.isArray(v) ? v : d);
   const pet = { ...newPet(g.pet.generation ?? 1), ...g.pet };
   if (typeof pet.praisedAt !== 'number' || !Number.isFinite(pet.praisedAt)) pet.praisedAt = null;
-  return {
+  const out = {
     ...base,
     ...g,
     pet,
@@ -165,7 +165,11 @@ export function normalize(raw: unknown, now: number): Game | null {
     gamesToday: Array.isArray(g.gamesToday) && g.gamesToday.length === 2 ? g.gamesToday : base.gamesToday,
     hat: typeof g.hat === 'string' && ITEM[g.hat]?.kind === 'hat' ? g.hat : null,
     bg: typeof g.bg === 'string' && ITEM[g.bg]?.kind === 'bg' ? g.bg : null,
-  } as Game;
+  } as Game & { push?: unknown; upload?: unknown };
+  // the planned notices and the id of an upload belong to that very cloud save (see online/sync.ts), not to the game
+  delete out.push;
+  delete out.upload;
+  return out;
 }
 
 // ---------- helpers ----------

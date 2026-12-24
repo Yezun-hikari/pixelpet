@@ -2,11 +2,13 @@
 import * as A from './game/actions.ts';
 import type { Gain } from './art/scene.ts';
 import { ageText, goneText, marriageFriendshipMissing, ownMarriageBlock, whimText } from './game/info.ts';
-import { ACHIEVEMENT, DIRTY_POOP, FORMS, ITEM, MARRY_STAGES } from './game/rules.ts';
+import { noticeText } from './game/plan.ts';
+import { ACHIEVEMENT, FORMS, ITEM, MARRY_STAGES } from './game/rules.ts';
 import { advance, hatched, localDay, log, startNextGeneration } from './game/sim.ts';
 import type { FormId, Game, GameEvent } from './game/types.ts';
 import type { Result } from './minigames/games.ts';
 import { getClient, safeConfigured, watchAccount, errorMessage, type OnlineState } from './online/account.ts';
+import { browserPush, PUSH_KEY, serviceWorkers, type Push } from './online/push.ts';
 import { profileKey, Social, STICKERS, type FriendRequest, type Profile, type Proposal } from './online/social.ts';
 import { Sync } from './online/sync.ts';
 import { badgePicture, Celebrations, farewellPicture, formPicture, weddingPicture } from './ui/celebrate.ts';
@@ -41,6 +43,8 @@ const mailId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? 
 export class App {
   readonly sync: Sync;
   readonly device: Device;
+  /** Notifications of this device (the player's choice, and Web Push for the time the page is closed). */
+  readonly push: Push;
   online: OnlineState = { status: safeConfigured() ? 'signedOut' : 'unconfigured' };
   social: Social | null = null;
   private listeners = new Set<(full: boolean) => void>();
@@ -67,8 +71,9 @@ export class App {
   private known = new Set<FormId>();
 
   constructor() {
+    const storage = safeStorage();
     this.sync = new Sync({
-      storage: safeStorage(),
+      storage,
       db: () => getClient(),
       now: () => Date.now(),
       choose: (browser, account) => choosePet(browser, account),
@@ -80,11 +85,25 @@ export class App {
         if (ev?.some((e) => e.kind === 'gone' || e.kind === 'evolve' || e.kind === 'hatch' || e.kind === 'sick' || e.kind === 'mistake')) this.summarise(ev);
         this.known = new Set(g.lexicon);
         this.emit(true);
+        this.onPush?.(); // (the older switch comes with the save, see PushDeps.formerly)
         void this.maybeName();
       },
       notify: (m) => toast(m),
     });
     setSound(this.g.settings.sound);
+    this.push = browserPush({
+      storage,
+      invoke: async (body) => {
+        const { data, error } = await getClient().functions.invoke('tamagotchi-push', { body });
+        if (error) throw error;
+        return data;
+      },
+      formerly: () => this.g.settings.notify,
+      sessionStored: () => this.online.status === 'signedOut' && storage.getItem('yezun-games-auth') !== null,
+      changed: () => this.onPush?.(),
+      // the save in the account may be from before: a new one brings the plan
+      registered: () => void this.sync.settled().then(() => this.sync.changed(true)),
+    });
 
     this.device = new Device({
       game: () => this.g,
@@ -121,6 +140,9 @@ export class App {
     return this.sync.game;
   }
 
+  /** The state of the notifications changed (set by the panel). */
+  onPush: (() => void) | null = null;
+
   /** Panel and header listen here. `full` = re-render content, else only live numbers. */
   onChange(cb: (full: boolean) => void): void {
     this.listeners.add(cb);
@@ -136,20 +158,34 @@ export class App {
     void this.sync.settled().then(() => this.welcome());
     this.device.start();
     setInterval(() => this.tick(), 1000);
-    setInterval(() => void this.poll(), 120_000);
+    setInterval(() => {
+      void this.poll();
+      if (!document.hidden) this.push.check();
+    }, 120_000);
     // back online: upload right away instead of waiting for the retry delay
-    window.addEventListener('online', () => void this.sync.flush(true));
+    window.addEventListener('online', () => {
+      void this.sync.flush(true);
+      this.push.check(true);
+    });
+    window.addEventListener('storage', (e) => e.key === PUSH_KEY && this.onPush?.());
+    // the browser gave the device a new address: only the page has the session to pass it on
+    serviceWorkers()?.addEventListener('message', (e) => e.data === 'pixelpet-push' && this.push.check(true));
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
         this.sync.saveLocal();
-        void this.sync.flush(true);
+        void this.sync.flush(true, true);
       } else {
         this.tick();
         void this.sync.pull();
         void this.poll();
+        this.push.check();
+        this.onPush?.(); // (allowed or blocked in the browser's settings meanwhile)
       }
     });
-    window.addEventListener('pagehide', () => this.sync.saveLocal());
+    window.addEventListener('pagehide', () => {
+      this.sync.saveLocal();
+      void this.sync.flush(true, true);
+    });
     void this.maybeName();
 
     void watchAccount((s) => {
@@ -162,6 +198,7 @@ export class App {
       this.online = s;
       this.social = s.status === 'active' || s.status === 'guest' || s.status === 'pending' ? new Social(getClient()) : null;
       this.lastProfile = '';
+      this.push.account(s.status === 'active' ? s.userId! : null);
       void this.sync.setAccount(s).then(() => {
         this.emit(true);
         void this.poll();
@@ -264,7 +301,6 @@ export class App {
           if (p.lightsOn) {
             device.say(`${p.name} ist müde und schläft. Mach das Licht aus!`);
             ring();
-            this.notify(`${p.name} schläft – Licht aus!`);
           } else device.say(`${p.name} schläft. Gute Nacht!`);
           break;
         case 'wake':
@@ -277,21 +313,16 @@ export class App {
           device.say(`${p.name} ist krank – Medizin geben.`);
           sfx.bad();
           device.call();
-          this.notify(`${p.name} ist krank!`);
           break;
         case 'poop':
           if (live) device.say(`${p.name} hat ein Häufchen gemacht.`);
           break;
         case 'call':
           ring();
-          if (p.hunger <= 0) this.notify(`${p.name} hat Hunger!`);
-          else if (p.happy <= 0) this.notify(`${p.name} ist traurig.`);
-          else if (p.poop >= DIRTY_POOP) this.notify(`${p.name} braucht ein sauberes Zuhause.`);
           break;
         case 'whim':
           ring();
           device.say(whimText(p.name));
-          this.notify(whimText(p.name));
           break;
         case 'info':
           if (did === 'medicine') {
@@ -402,6 +433,8 @@ export class App {
           break;
       }
     }
+    const notice = noticeText(ev, p);
+    if (notice) this.notify(notice);
     this.known = new Set(g.lexicon);
     if (coins) {
       const pay = () => {
@@ -469,11 +502,16 @@ export class App {
     this.liveVisitors.set(username, Date.now());
   }
 
-  /** A system notification while the page is hidden (if allowed in the settings). */
+  /** A system notification while the page is hidden (if this device wants them, see the options). */
   notify(text: string): void {
-    if (!document.hidden || !this.g.settings.notify || typeof Notification === 'undefined') return;
-    if (Notification.permission !== 'granted') return;
-    const opts: NotificationOptions = { body: text, tag: 'pixelpet', icon: `${import.meta.env.BASE_URL}icon.svg` };
+    if (document.hidden) this.showNotification(text);
+  }
+
+  /** (the same look and tag as in public/sw.js: a pushed notice and the page's own replace each other) */
+  showNotification(text: string): void {
+    if (!this.push.on) return;
+    const base = import.meta.env.BASE_URL;
+    const opts: NotificationOptions = { body: text, tag: 'pixelpet', lang: 'de', icon: `${base}icon-192.png`, badge: `${base}badge-96.png` };
     const page = () => {
       try {
         new Notification('Pixelpet', opts);
@@ -482,10 +520,16 @@ export class App {
       }
     };
     // Android (Chrome, Brave …) only shows notifications of a service worker: `new Notification` throws there
-    const sw = typeof navigator !== 'undefined' ? navigator.serviceWorker : undefined;
+    const sw = serviceWorkers();
     if (!sw) return page();
     sw.getRegistration()
-      .then((reg) => (reg?.active ? reg.showNotification('Pixelpet', opts) : page()))
+      .then(async (reg) => {
+        if (!reg?.active) return page();
+        // the one it replaces said something else: with a sound again
+        const old = await reg.getNotifications({ tag: opts.tag });
+        const again: NotificationOptions & { renotify?: boolean } = { ...opts, renotify: !old.some((n) => n.body === text) };
+        await reg.showNotification('Pixelpet', again);
+      })
       .catch(page);
   }
 

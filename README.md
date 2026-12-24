@@ -23,7 +23,8 @@ und kann Freunde besuchen.
 - Laden: Essen mit eigenen Wirkungen, Spielzeug, Hüte, Hintergründe
 - Lexikon aller entdeckten Formen, 19 Erfolge, Tagebuch und Ahnengalerie
 - Tagesstätte: Zeit anhalten, z. B. im Urlaub
-- Spielstand herunterladen / laden, installierbar als App (PWA), offline spielbar, Benachrichtigungen
+- Spielstand herunterladen / laden, installierbar als App (PWA), offline spielbar, Benachrichtigungen, solange die
+  Seite geöffnet ist
 
 **Online** (mit bestätigtem yezun.de-Konto)
 - Spielstand im Konto, auf allen Geräten synchron (zwei Geräte überschreiben sich nicht gegenseitig)
@@ -31,6 +32,8 @@ und kann Freunde besuchen.
 - Essen mit einer kleinen Nachricht verschenken
 - Freundschaftsstufen (Bekannte → Freunde → Gute Freunde → Beste Freunde) durch Besuche und Geschenke
 - Heirat: zwei erwachsene Haustiere befreundeter Spieler ziehen zusammen aus, beide bekommen ein Ei der nächsten Generation
+- Benachrichtigungen aufs Handy oder den Rechner, auch wenn Pixelpet geschlossen ist (Hunger, Krankheit, Schlafenszeit,
+  Entwicklung, Freundschaftsanfragen, Heiratsanträge); in den Optionen für jedes Gerät einzeln einschaltbar
 - Bestenlisten: ältestes Haustier, Generationen, Lexikon, Münzen
 - Sichtbarkeit abschaltbar (Optionen)
 
@@ -46,6 +49,22 @@ gibt es dort schon eins, wird gefragt, welches bleibt.
 | **C** (oder Esc, 3) | zurück |
 
 Symbole und Menüzeilen lassen sich auch direkt antippen; in Spielen die linke bzw. rechte Bildschirmhälfte.
+
+## Benachrichtigungen bei geschlossener Seite
+
+GitHub Pages liefert nur Dateien aus; das Verschicken übernimmt das Supabase-Backend per Web Push:
+
+1. Die Simulation ist deterministisch. Bei jedem Speichern im Konto spielt der Browser eine Kopie des Spiels bis zu sieben
+   Tage voraus (`src/game/plan.ts`) und legt die nächsten höchstens 24 Meldungen mit Uhrzeit im Spielstand ab (`state.push`).
+   Der Plan gilt nur für genau diese Revision des Spielstands und wird mit der nächsten Aktion ersetzt.
+2. Der Schalter in den Optionen fragt nach der Erlaubnis und meldet das Gerät beim Konto an (`src/online/push.ts`, Edge
+   Function `tamagotchi-push`). Die Wahl gilt pro Gerät; wird Pixelpet ohne Anmeldung geöffnet, meldet sich das Gerät ab.
+   Wer den früheren Schalter (nur bei geöffneter Seite) an hatte, wird nicht von selbst angemeldet, sondern erst nach
+   erneutem Einschalten.
+3. Der Server verschickt, was fällig ist (`tamagotchi-push-send`); der Service Worker (`public/sw.js`) zeigt es an.
+
+Ohne bestätigtes Konto oder wenn das Backend nicht erreichbar ist, meldet sich nur die geöffnete Seite selbst.
+Auf iPhone und iPad muss Pixelpet auf dem Home-Bildschirm liegen und von dort geöffnet werden (ab iOS 16.4).
 
 ## Entwicklung
 
@@ -64,7 +83,7 @@ Ohne `.env.local` läuft das Spiel im Offline-Modus (nur Browser).
 | `src/game/` | Regeln und Echtzeit-Simulation (rein, deterministisch, getestet) |
 | `src/art/` | Pixelgrafik (eigene Figuren), LCD-Renderer, Szene |
 | `src/minigames/` | die vier Minispiele |
-| `src/online/` | Konto, Cloud-Spielstand, Freunde/Besuche/Geschenke/Bestenliste |
+| `src/online/` | Konto, Cloud-Spielstand, Push, Freunde/Besuche/Geschenke/Bestenliste |
 | `src/ui/` | Gerät, Panel, Dialoge |
 | `supabase/README.md` | Beschreibung des Backends; Migrationen und Edge Function selbst liegen im [`konto`-Repo](https://github.com/Yezun-hikari/konto) |
 
