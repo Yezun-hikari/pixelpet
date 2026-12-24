@@ -42,7 +42,6 @@ function apply(): void {
     turned = window.setTimeout(() => root.classList.remove('turning'), 700);
   }
   root.dataset.time = t;
-  document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.setAttribute('content', t === 'night' ? '#2a2038' : '#7dc4b8');
   for (const cb of listeners) cb(t);
 }
 

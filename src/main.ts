@@ -15,6 +15,7 @@ import { Panel } from './ui/panel.ts';
 import { lampSwitch, room, shelfThings } from './ui/scene.ts';
 import { roomLights, wakeRoom } from './ui/scene/life.ts';
 import { initShell } from './ui/shell.ts';
+import { initStatusBar } from './ui/statusbar.ts';
 import { initTime } from './ui/time.ts';
 import { Visits } from './ui/visit.ts';
 
@@ -23,6 +24,7 @@ initInstall();
 initShell();
 // (asked later, when the lamp is tapped)
 initTime();
+initStatusBar();
 // everything is measured and painted for the first time in its own letters; a slow network does not hold it up for long
 const FONTS = ['400 1em Signika', '600 1em Signika', '700 1em Signika', "1em 'Dela Gothic One'"];
 await Promise.race([Promise.all(FONTS.map((f) => document.fonts.load(f))).catch(() => undefined), new Promise((r) => setTimeout(r, 1200))]);

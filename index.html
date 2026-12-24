@@ -17,6 +17,13 @@
         root.dataset.time = t;
         if (s) root.dataset.shell = s;
         root.classList.add('boot');
+        /* the status bar, until src/ui/statusbar.ts takes over (the walls are those of tokens.css) */
+        var walls = { koralle: '#7dc4b8', minze: '#e58d93', himmel: '#a3c983', lavendel: '#f0a978', sonne: '#74a9dc', perle: '#d9837a', nacht: '#b5a3de' };
+        var wall = walls[s] || walls.koralle;
+        if (t === 'night') wall = '#' + [21, 15, 44].map(function (n, i) {
+          return Math.round(parseInt(wall.substr(1 + 2 * i, 2), 16) * 0.3364 + n * 0.6636).toString(16).padStart(2, '0');
+        }).join('');
+        document.querySelector('meta[name="theme-color"]').content = wall;
         setTimeout(function () { root.classList.remove('boot'); }, 5000);
       })();
     </script>
