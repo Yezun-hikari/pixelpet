@@ -132,6 +132,7 @@
   --wood-lit: #96694a;
   --wood-edge: #57351f;
   --wood-front: #67412a;
+  /* (also Android's navigation bar below the installed app, by day too: manifest.webmanifest) */
   --wood-dark: #2b1a18;
   --c-laden: #6b3f14;
   --c-schrank: #223b52;

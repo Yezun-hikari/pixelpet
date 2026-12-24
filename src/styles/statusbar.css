@@ -1,0 +1,55 @@
+/* The colour at the upper edge of the page: the phone's status bar takes it over (src/ui/statusbar.ts).
+   The numbers are the shadows that scene.css and night.svg lay over the wall. */
+:root {
+  --top-paint: var(--wall);
+  --top-wall: var(--top-paint);
+  --top: var(--top-wall);
+}
+[data-layout='land'] {
+  /* there the shadow of the shelf reaches the edge */
+  --top-paint: var(--wall-shade);
+}
+[data-lights='off'] {
+  --top-wall: color-mix(in srgb, var(--top-paint) 50%, #17102e);
+}
+[data-time='night'] {
+  --top-wall: color-mix(in srgb, var(--top-paint) 33.64%, #150f2c);
+}
+[data-time='night'][data-lights='off'] {
+  --top-wall: color-mix(in srgb, color-mix(in srgb, var(--top-paint) 33.64%, #150f2c) 75%, #17102e);
+}
+/* on phones a section covers the wall (Mehr does not) */
+[data-layout='phone'][data-view='laden'] {
+  --top: var(--c-laden);
+}
+[data-layout='phone'][data-view='schrank'] {
+  --top: var(--c-schrank);
+}
+[data-layout='phone'][data-view='freunde'] {
+  --top: var(--c-freunde);
+}
+[data-layout='phone'][data-view='lexikon'] {
+  --top: var(--c-lexikon);
+}
+[data-layout='phone'][data-view='erfolge'] {
+  --top: var(--c-erfolge);
+}
+[data-layout='phone'][data-view='tagebuch'] {
+  --top: var(--c-tagebuch);
+}
+[data-layout='phone'][data-view='rangliste'] {
+  --top: var(--c-rangliste);
+}
+[data-layout='phone'][data-view='hilfe'] {
+  --top: var(--c-hilfe);
+}
+[data-layout='phone'][data-view='optionen'] {
+  --top: var(--c-optionen);
+}
+.top-probe {
+  display: none;
+  color: var(--top);
+}
+:root:has(dialog[open]) .top-probe {
+  color: color-mix(in srgb, var(--top) 40%, rgb(33 20 48));
+}
